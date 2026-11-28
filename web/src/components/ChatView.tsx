@@ -8,6 +8,7 @@ interface ChatViewProps {
   messages: ChatMessage[];
   empty?: React.ReactNode;
   footer?: React.ReactNode;
+  scrollKey?: number | string;
   onOpenSavedTrace: (traceKey: string) => void;
   onSpeakMessage?: (text: string) => void;
 }
@@ -80,25 +81,40 @@ const ThoughtProcessAccordion: React.FC<{
   const [open, setOpen] = useState(false);
   const thinkParas = thinking ? thinking.split(/\n\n+/).filter((s) => s.trim()).length : 0;
   const totalCount = steps.length > 0 ? steps.length : Math.max(1, thinkParas);
+  const totalDur = steps.reduce((acc, s) => acc + (s.duration || 0), 0);
+  const hasErr = steps.some((s) => s.status === 'error');
+  const titleText = steps.length > 0
+    ? tr(
+        lang,
+        `${totalCount} ${totalCount === 1 ? 'step' : 'steps'} completed${totalDur > 0 ? ` · ${totalDur.toFixed(1)}s` : ''}`,
+        `${totalCount} ${totalCount === 1 ? 'vaihe' : 'vaihetta'} valmis${totalDur > 0 ? ` · ${totalDur.toFixed(1)}s` : ''}`
+      )
+    : tr(
+        lang,
+        `Thought process · ${totalCount} ${totalCount === 1 ? 'part' : 'parts'}`,
+        `Ajattelu · ${totalCount} ${totalCount === 1 ? 'osa' : 'osaa'}`
+      );
 
   return (
-    <div className="mb-1 rounded-[12px] bg-[#191C24]/55 border border-[#2B3140]/60 overflow-hidden transition-colors">
-      <div className="flex items-center gap-1.5 px-2.5 py-1.5">
+    <div className="w-full max-w-[90%] rounded-[14px] bg-[#12141A] border border-[#1E222D] hover:border-[#2B3140] overflow-hidden transition-colors">
+      <div className="flex items-center gap-2 px-3 py-1.5">
         <button
           type="button"
           onClick={(e) => {
             e.stopPropagation();
             setOpen((v) => !v);
           }}
-          className="flex-1 min-w-0 flex items-center gap-1.5 text-left cursor-pointer"
+          className="flex-1 min-w-0 flex items-center gap-2 text-left cursor-pointer"
         >
-          <span className="text-[11px] text-[#FFB020] shrink-0" aria-hidden="true">✦</span>
-          <span className="text-[11.5px] font-semibold text-[#CFD5E2] truncate whitespace-nowrap">
-            {tr(
-              lang,
-              `Thought process · ${totalCount} ${totalCount === 1 ? 'step' : 'steps'}`,
-              `Ajattelu · ${totalCount} ${totalCount === 1 ? 'vaihe' : 'vaihetta'}`
-            )}
+          {steps.length > 0 ? (
+            <span className={`text-[11px] font-extrabold shrink-0 ${hasErr ? 'text-[#FF5A6E]' : 'text-[#B8FF00]'}`} aria-hidden="true">
+              {hasErr ? '✕' : '✓'}
+            </span>
+          ) : (
+            <span className="text-[11px] text-[#FFB020] shrink-0" aria-hidden="true">✦</span>
+          )}
+          <span className="text-[12px] font-semibold text-[#CFD5E2] truncate whitespace-nowrap">
+            {titleText}
           </span>
           <span className="text-[10.5px] text-[#969EAE] shrink-0 ml-auto">{open ? '▴' : '▾'}</span>
         </button>
@@ -118,31 +134,41 @@ const ThoughtProcessAccordion: React.FC<{
       </div>
 
       {open && (
-        <div className="border-t border-[#1E222D] px-2.5 py-2 flex flex-col gap-1.5 orbi-fade-in">
+        <div className="border-t border-[#1E222D] bg-[#0F1117] px-3 py-2 flex flex-col gap-2 max-h-[260px] overflow-y-auto orbi-fade-in">
           {steps.length > 0 && (
-            <div className="flex flex-col gap-1">
-              {steps.map((s, idx) => (
-                <div key={s.id || idx} className="flex items-start gap-1.5 text-[11.5px] leading-snug">
-                  <span className="font-mono text-[10.5px] font-bold text-[#B8FF00] shrink-0 tabular-nums">
-                    {idx + 1}.
-                  </span>
-                  <div className="flex-1 min-w-0">
-                    <span className="text-[#D8FF78]/90 font-medium break-words">{s.desc}</span>
-                    {s.cmd && (
-                      <div className="font-mono text-[10px] text-[#646C7C] truncate mt-0.5">{s.cmd}</div>
+            <div className="flex flex-col gap-1.5">
+              {steps.map((s, idx) => {
+                const isErr = s.status === 'error';
+                return (
+                  <div key={s.id || idx} className="flex items-start gap-2 text-[12px] leading-snug">
+                    <span
+                      className={`w-[16px] h-[16px] rounded-full flex items-center justify-center text-[9.5px] font-extrabold shrink-0 mt-0.5 ${
+                        isErr ? 'text-[#FF5A6E] bg-[#FF5A6E]/15' : 'text-[#B8FF00] bg-[#B8FF00]/15'
+                      }`}
+                    >
+                      {isErr ? '✕' : '✓'}
+                    </span>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-[#D6DCE8] font-medium whitespace-pre-wrap break-words">
+                        <span className="font-mono text-[10.5px] text-[#646C7C] mr-1">{idx + 1}.</span>
+                        {s.desc}
+                      </div>
+                      {s.cmd && (
+                        <div className="font-mono text-[10.5px] text-[#646C7C] whitespace-pre-wrap break-all mt-0.5">{s.cmd}</div>
+                      )}
+                    </div>
+                    {s.duration > 0 && (
+                      <span className="font-mono text-[10.5px] text-[#646C7C] tabular-nums shrink-0">
+                        {s.duration.toFixed(1)}s
+                      </span>
                     )}
                   </div>
-                  {s.duration > 0 && (
-                    <span className="font-mono text-[10px] text-[#646C7C] tabular-nums shrink-0">
-                      {s.duration.toFixed(1)}s
-                    </span>
-                  )}
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
           {thinking && (
-            <div className="text-[11.5px] italic text-[#969EAE] whitespace-pre-wrap leading-relaxed">
+            <div className="text-[11.5px] italic text-[#969EAE] whitespace-pre-wrap break-words leading-relaxed">
               {thinking}
             </div>
           )}
@@ -263,6 +289,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   messages,
   empty,
   footer,
+  scrollKey,
   onOpenSavedTrace,
   onSpeakMessage,
 }) => {
@@ -272,11 +299,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= 110;
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= 140;
     if (nearBottom || messages.length <= 2) {
       el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
     }
-  }, [messages, footer]);
+  }, [messages, footer, scrollKey]);
 
   const copyMessage = (e: React.MouseEvent, msg: ChatMessage) => {
     e.stopPropagation();
@@ -338,17 +365,16 @@ export const ChatView: React.FC<ChatViewProps> = ({
             const hasThoughts = Boolean(msg.thinking || (msg.steps && msg.steps.length > 0));
 
             return (
-              <div key={msg.id} className="flex flex-col items-start gap-1 orbi-fade-in">
+              <div key={msg.id} className="flex flex-col items-start gap-1.5 orbi-fade-in">
+                {hasThoughts && (
+                  <ThoughtProcessAccordion
+                    thinking={msg.thinking}
+                    steps={msg.steps}
+                    lang={lang}
+                    onOpenSide={msg.steps?.length ? () => onOpenSavedTrace(msg.traceKey || msg.id) : undefined}
+                  />
+                )}
                 <div className="max-w-[90%] bg-[#12141A] border border-[#1E222D] rounded-[20px] rounded-bl-[6px] px-4 py-3 flex flex-col gap-1.5 select-text">
-                  {hasThoughts && (
-                    <ThoughtProcessAccordion
-                      thinking={msg.thinking}
-                      steps={msg.steps}
-                      lang={lang}
-                      onOpenSide={msg.steps?.length ? () => onOpenSavedTrace(msg.traceKey || msg.id) : undefined}
-                    />
-                  )}
-
                   {segments.map((seg, idx) =>
                     seg.type === 'code' ? (
                       <CodeBlockCard key={idx} code={seg.content} language={seg.language || 'code'} lang={lang} />

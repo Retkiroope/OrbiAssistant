@@ -134,7 +134,7 @@ class EngineTests(unittest.TestCase):
         self.a.reply = lambda text: f"answer to {text}"
         self.e.send("one")
         self.e.send("two")
-        self.assertEqual(self.e.queue, [("two", False)])
+        self.assertEqual(self.e.queue, [("two", False, False)])
         self.a.gate.set()
         self.assertTrue(wait_for(lambda: len([m for m in self.of("message") if m["role"] == "jarvis"]) == 2))
         answers = [m["text"] for m in self.of("message") if m["role"] == "jarvis"]
@@ -228,6 +228,15 @@ class EngineTests(unittest.TestCase):
                                        {"label": "B", "cmd": "mute", "accent": "weird"}])
         self.assertEqual([q["cmd"] for q in out], ["volume up", "mute"])
         self.assertEqual(out[1]["accent"], "neutral")
+
+    def test_start_can_be_called_twice_for_main_and_popup(self):
+        self.e.log.add("user", "hello")
+        self.e.log.add("jarvis", "hi back", "claude-haiku-5-5")
+        first = self.e.start()
+        second = self.e.start()
+        self.assertIsInstance(first.get("isDev"), bool)
+        self.assertEqual([m["text"] for m in first["messages"]], ["hello", "hi back"])
+        self.assertEqual([m["text"] for m in second["messages"]], ["hello", "hi back"])
 
     def test_close_sends_nothing_more_to_the_page(self):
         self.e.close()

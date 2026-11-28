@@ -101,10 +101,22 @@ const KeyField: React.FC<{
   s: Settings;
   lang: LangCode;
   save: (mode: string, v: string) => void;
-}> = ({ label, hint, mode, s, lang, save }) => {
+  check?: (mode: string) => Promise<{ ok: boolean; text: string }>;
+}> = ({ label, hint, mode, s, lang, save, check }) => {
   const [text, setText] = useState('');
   const [reveal, setReveal] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [checkRes, setCheckRes] = useState<{ ok: boolean; text: string } | null>(null);
   const st = s.keys[mode];
+  const runCheck = async () => {
+    if (!check || checking) return;
+    setChecking(true);
+    try {
+      setCheckRes(await check(mode));
+    } finally {
+      setChecking(false);
+    }
+  };
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center justify-between gap-2">
@@ -145,14 +157,23 @@ const KeyField: React.FC<{
             save(mode, text);
             setText('');
             setReveal(false);
+            setCheckRes(null);
           }}
         >
           {tr(lang, 'Save', 'Tallenna')}
         </Btn>
+        {st?.has && check && (
+          <Btn disabled={checking} onClick={() => void runCheck()}>
+            {checking ? '…' : tr(lang, 'Check', 'Testaa')}
+          </Btn>
+        )}
         {st?.has && (
           <button
             type="button"
-            onClick={() => save(mode, '')}
+            onClick={() => {
+              save(mode, '');
+              setCheckRes(null);
+            }}
             className="w-[34px] h-[34px] rounded-[11px] bg-[#191C24] border border-[#2B3140] hover:border-[#FF5A6E] text-[#969EAE] hover:text-[#FF5A6E] flex items-center justify-center cursor-pointer"
             title={tr(lang, 'Remove key', 'Poista avain')}
           >
@@ -160,6 +181,12 @@ const KeyField: React.FC<{
           </button>
         )}
       </div>
+      {checkRes && (
+        <div className={`text-[11.5px] mt-0.5 ${checkRes.ok ? 'text-[#B8FF00]' : 'text-[#FF5A6E]'}`}>
+          {checkRes.ok ? '✓ ' : '✗ '}
+          {checkRes.text}
+        </div>
+      )}
     </div>
   );
 };
@@ -179,6 +206,12 @@ const SettingsBody: React.FC<{
   const [s, setS] = useState<Settings | null>(null);
   const [capturing, setCapturing] = useState(false);
   const [items, setItems] = useState<QuickItem[]>(quick);
+  const [newNote, setNewNote] = useState('');
+  const [appName, setAppName] = useState('');
+  const [appTarget, setAppTarget] = useState('');
+
+  const checkKey = (mode: string) =>
+    engine.check_key ? engine.check_key(mode) : Promise.resolve({ ok: false, text: 'Not supported' });
 
   useEffect(() => {
     setSub(initialSub);
@@ -255,6 +288,12 @@ const SettingsBody: React.FC<{
             <SectionLabel>{tr(lang, 'START & BACKGROUND POPUP', 'KÄYNNISTYS & TAUSTAPOPUP')}</SectionLabel>
             <Card>
               <Toggle
+                label={tr(lang, 'Start with Windows', 'Käynnistä Windowsin mukana')}
+                hint={tr(lang, 'Launch Orbi automatically when you sign in.', 'Käynnistä Orbi automaattisesti kirjautuessa.')}
+                value={Boolean(s.start_with_windows)}
+                onChange={(v) => void set('start_with_windows', v)}
+              />
+              <Toggle
                 label={tr(lang, 'Open my last chat on start', 'Avaa viimeisin keskustelu käynnistyksessä')}
                 hint={tr(lang, 'Pick up right where you left off.', 'Jatka siitä mihin jäit.')}
                 value={s.reopen_last_chat}
@@ -303,14 +342,65 @@ const SettingsBody: React.FC<{
           </div>
 
           <div>
+            <SectionLabel>{tr(lang, 'SAVED NOTES', 'MUISTIINPANOT')}</SectionLabel>
+            <Card>
+              {(s.notes ?? []).length === 0 ? (
+                <div className="text-[12px] text-[#969EAE]">
+                  {tr(lang, 'Nothing yet. Say "remember that …" or add a note below.', 'Ei vielä mitään. Sano "muista että …" tai lisää alle.')}
+                </div>
+              ) : (
+                <div className="flex flex-col gap-1.5">
+                  {(s.notes ?? []).map((n, idx) => (
+                    <div key={`${idx}-${n}`} className="flex items-center gap-2 bg-[#0A0B0E] border border-[#1E222D] rounded-[10px] px-3 py-1.5">
+                      <span className="flex-1 text-[12.5px] text-[#F1F3F7] break-words">{n}</span>
+                      <button
+                        type="button"
+                        onClick={() => void set('remove_note', idx)}
+                        className="text-[#969EAE] hover:text-[#FF5A6E] cursor-pointer p-1"
+                        title={tr(lang, 'Delete', 'Poista')}
+                      >
+                        <Icon name="trash" size={14} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="flex gap-1.5">
+                <input
+                  value={newNote}
+                  onChange={(e) => setNewNote(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && newNote.trim()) {
+                      void set('add_note', newNote.trim());
+                      setNewNote('');
+                    }
+                  }}
+                  className={`${inputCls} flex-1 min-w-0`}
+                  placeholder={tr(lang, 'Add a memory note…', 'Lisää muistiinpano…')}
+                />
+                <Btn
+                  primary
+                  disabled={!newNote.trim()}
+                  onClick={() => {
+                    void set('add_note', newNote.trim());
+                    setNewNote('');
+                  }}
+                >
+                  {tr(lang, 'Add', 'Lisää')}
+                </Btn>
+              </div>
+            </Card>
+          </div>
+
+          <div>
             <SectionLabel>{tr(lang, 'ABOUT', 'TIETOJA')}</SectionLabel>
             <Card>
               <div className="text-[13px] font-semibold text-[#F1F3F7]">Orbi v{s.version} · Desktop WebView2</div>
               <div className="text-[11.5px] text-[#969EAE] leading-relaxed">
                 {tr(
                   lang,
-                  'Wake word, IKEA pairing, project folders and app aliases are still configurable in the classic Orbi.pyw window.',
-                  'Herätyssana, IKEA-paritus, projektikansiot ja sovellusaliakset voi vielä säätää klassisessa Orbi.pyw-ikkunassa.'
+                  'Wake word training is still in the classic Orbi.pyw window. Everything else works right here.',
+                  'Herätyssanan koulutus on vielä klassisessa Orbi.pyw-ikkunassa. Kaikki muu toimii suoraan tässä.'
                 )}
               </div>
             </Card>
@@ -434,6 +524,7 @@ const SettingsBody: React.FC<{
                 s={s}
                 lang={lang}
                 save={saveKey}
+                check={checkKey}
               />
               <KeyField
                 label={tr(lang, 'OpenRouter API key', 'OpenRouter API -avain')}
@@ -442,6 +533,7 @@ const SettingsBody: React.FC<{
                 s={s}
                 lang={lang}
                 save={saveKey}
+                check={checkKey}
               />
               <KeyField
                 label={tr(lang, 'Claude API key (credits)', 'Claude API -avain')}
@@ -450,6 +542,7 @@ const SettingsBody: React.FC<{
                 s={s}
                 lang={lang}
                 save={saveKey}
+                check={checkKey}
               />
             </Card>
           </div>
@@ -486,6 +579,91 @@ const SettingsBody: React.FC<{
                   <Btn onClick={() => void set('forget_always_allow', true)}>{tr(lang, 'Forget', 'Unohda')}</Btn>
                 </div>
               )}
+            </Card>
+          </div>
+
+          <div>
+            <SectionLabel>{tr(lang, s.shared_edition ? 'TRUSTED FOLDERS' : 'PROJECT FOLDERS', s.shared_edition ? 'LUOTETUT KANSIOT' : 'PROJEKTIKANSIOT')}</SectionLabel>
+            <Card>
+              {(s.project_folders ?? []).length === 0 ? (
+                <div className="text-[12px] text-[#969EAE]">
+                  {tr(lang, 'No folders added yet.', 'Ei kansioita vielä.')}
+                </div>
+              ) : (
+                <div className="flex flex-col gap-1.5">
+                  {(s.project_folders ?? []).map((f) => (
+                    <div key={f} className="flex items-center gap-2 bg-[#0A0B0E] border border-[#1E222D] rounded-[10px] px-3 py-1.5">
+                      <span className="flex-1 font-mono text-[11.5px] text-[#F1F3F7] truncate" title={f}>{f}</span>
+                      <button
+                        type="button"
+                        onClick={() => void set('remove_folder', f)}
+                        className="text-[#969EAE] hover:text-[#FF5A6E] cursor-pointer p-1"
+                        title={tr(lang, 'Remove', 'Poista')}
+                      >
+                        <Icon name="trash" size={14} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div>
+                <Btn onClick={() => void set('add_folder', '')}>
+                  + {tr(lang, 'Add folder…', 'Lisää kansio…')}
+                </Btn>
+              </div>
+            </Card>
+          </div>
+
+          <div>
+            <SectionLabel>{tr(lang, 'CUSTOM APPS', 'OMAT OHJELMAT')}</SectionLabel>
+            <Card>
+              {Object.keys(s.apps ?? {}).length === 0 ? (
+                <div className="text-[12px] text-[#969EAE]">
+                  {tr(lang, 'Add short names for apps or scripts so you can say "open <name>".', 'Lisää lyhyitä nimiä sovelluksille, jotta voit sanoa "avaa <nimi>".')}
+                </div>
+              ) : (
+                <div className="flex flex-col gap-1.5">
+                  {Object.entries(s.apps ?? {}).map(([k, v]) => (
+                    <div key={k} className="flex items-center gap-2 bg-[#0A0B0E] border border-[#1E222D] rounded-[10px] px-3 py-1.5">
+                      <span className="text-[12px] font-bold text-[#B8FF00] shrink-0">{k}</span>
+                      <span className="flex-1 font-mono text-[11px] text-[#969EAE] truncate" title={v}>{v}</span>
+                      <button
+                        type="button"
+                        onClick={() => void set('remove_app', k)}
+                        className="text-[#969EAE] hover:text-[#FF5A6E] cursor-pointer p-1"
+                        title={tr(lang, 'Remove', 'Poista')}
+                      >
+                        <Icon name="trash" size={14} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="flex gap-1.5">
+                <input
+                  value={appName}
+                  onChange={(e) => setAppName(e.target.value)}
+                  className={`${inputCls} w-[105px]`}
+                  placeholder={tr(lang, 'Name', 'Nimi')}
+                />
+                <input
+                  value={appTarget}
+                  onChange={(e) => setAppTarget(e.target.value)}
+                  className={`${inputCls} flex-1 min-w-0`}
+                  placeholder={tr(lang, 'Path or command', 'Polku tai komento')}
+                />
+                <Btn
+                  primary
+                  disabled={!appName.trim() || !appTarget.trim()}
+                  onClick={() => {
+                    void set('add_app', { name: appName.trim(), target: appTarget.trim() });
+                    setAppName('');
+                    setAppTarget('');
+                  }}
+                >
+                  {tr(lang, 'Add', 'Lisää')}
+                </Btn>
+              </div>
             </Card>
           </div>
         </div>
@@ -999,9 +1177,34 @@ const HomeBody: React.FC<{ engine: Engine; lang: LangCode }> = ({ engine, lang }
   }, [engine, applyHome]);
   useEffect(load, [load]);
 
+  const [pairIp, setPairIp] = useState('');
+  const [pairCode, setPairCode] = useState('');
+  const [pairMsg, setPairMsg] = useState('');
+  const [pairing, setPairing] = useState(false);
+
   const act = async (action: string, target: string, brightness?: number) => {
     await engine.home_control(action, target, brightness ?? null);
     applyHome(await engine.home_lights());
+  };
+
+  const discoverGateway = async () => {
+    setPairMsg(tr(lang, 'Searching…', 'Etsitään…'));
+    const res = await engine.home_discover();
+    if (res.ok && res.text) setPairIp(res.text);
+    setPairMsg(res.text || (res.ok ? 'OK' : tr(lang, 'Not found', 'Ei löytynyt')));
+  };
+
+  const pairGateway = async () => {
+    if (!pairIp.trim() || !pairCode.trim()) return;
+    setPairing(true);
+    setPairMsg(tr(lang, 'Pairing…', 'Yhdistetään…'));
+    try {
+      const res = await engine.home_pair(pairIp.trim(), pairCode.trim());
+      setPairMsg(res.text);
+      if (res.ok) load();
+    } finally {
+      setPairing(false);
+    }
   };
 
   return (
@@ -1022,6 +1225,29 @@ const HomeBody: React.FC<{ engine: Engine; lang: LangCode }> = ({ engine, lang }
       {h && !h.ok && (
         <Card>
           <div className="text-[13px] text-[#969EAE]">{h.error || tr(lang, 'Lights are not available.', 'Valot eivät ole saatavilla.')}</div>
+          <div className="text-[12px] font-bold text-[#B8FF00] pt-1">{tr(lang, 'Pair IKEA TRÅDFRI Gateway', 'Yhdistä IKEA TRÅDFRI -reititin')}</div>
+          <div className="flex gap-1.5">
+            <input
+              value={pairIp}
+              onChange={(e) => setPairIp(e.target.value)}
+              className={`${inputCls} flex-1 min-w-0`}
+              placeholder={tr(lang, 'Gateway IP (e.g. 192.168.1.50)', 'Reitittimen IP (esim. 192.168.1.50)')}
+            />
+            <Btn onClick={() => void discoverGateway()}>{tr(lang, 'Find', 'Etsi')}</Btn>
+          </div>
+          <div className="flex gap-1.5">
+            <input
+              type="password"
+              value={pairCode}
+              onChange={(e) => setPairCode(e.target.value)}
+              className={`${inputCls} flex-1 min-w-0`}
+              placeholder={tr(lang, 'Security code (under gateway)', 'Turvakoodi (reitittimen pohjassa)')}
+            />
+            <Btn primary disabled={pairing || !pairIp.trim() || !pairCode.trim()} onClick={() => void pairGateway()}>
+              {pairing ? '…' : tr(lang, 'Pair', 'Yhdistä')}
+            </Btn>
+          </div>
+          {pairMsg && <div className="text-[11.5px] text-[#969EAE]">{pairMsg}</div>}
         </Card>
       )}
       {h?.ok && (

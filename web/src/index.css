@@ -47,6 +47,9 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #3D4559;
 }
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
 
 /* Electric-lime range sliders */
 input[type="range"].orbi-slider {

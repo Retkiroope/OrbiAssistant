@@ -77,22 +77,22 @@ def model_label(model_id: str) -> str:
 
 
 def models_for(mode: str, cfg: dict | None = None) -> list:
-    """[(id, name)] the AI menu offers for one AI. Empty when that AI has one fixed model."""
+    """[(id, name, desc)] the AI menu offers for one AI. Empty when that AI has one fixed model."""
     try:
         if mode == "claude_pro":
             from brain_claude_pro import PRO_MODELS
-            return [("default", t("Default", "Oletus"))] + [(m, n) for m, n in PRO_MODELS]
+            return [("default", t("Default", "Oletus"), "")] + [(m, n, "") for m, n in PRO_MODELS]
         if mode == "claude":
             import usage
-            return [(m, n) for m, n, _ in usage.MODELS]
+            return [(m, n, d) for m, n, d in usage.MODELS]
         if mode == "antigravity":
             import brain_antigravity
-            return [(m[0], m[1]) for m in brain_antigravity.models_for_plan(cfg)]
+            return [(m[0], m[1], m[2] if len(m) > 2 else "") for m in brain_antigravity.models_for_plan(cfg)]
         mod = {"gemini": "brain_gemini", "openrouter": "brain_openrouter",
                "opencode": "brain_opencode"}.get(mode)
         if not mod:
             return []
-        return [(m[0], m[1]) for m in __import__(mod).MODELS]
+        return [(m[0], m[1], m[2] if len(m) > 2 else "") for m in __import__(mod).MODELS]
     except Exception:
         return []
 
@@ -116,6 +116,7 @@ class Engine:
         self._key_thread = None
         self._key_stop = threading.Event()
         self.talk_started = 0.0
+        self._started = False
         text_only = bool(self.cfg.get("text_only", False))
         if recorder is None and not text_only:
             try:
@@ -179,10 +180,11 @@ class Engine:
                    "modelLabel": model_label(model) if model else "", "ts": ts})
 
     def info(self) -> dict:
+        import edition
         a = self.assistant
         mode = a.mode
         modes = [{"id": m, "name": core.NAMES.get(m, m), "ready": core.has_key(m) if m != "local" else True,
-                  "models": [{"id": i, "name": n} for i, n in models_for(m, self.cfg)]}
+                  "models": [{"id": i, "name": n, "desc": d} for i, n, d in models_for(m, self.cfg)]}
                  for m in ("local",) + tuple(core.allowed_modes(self.cfg))]
         key, prefix = MODEL_KEYS.get(mode, ("", ""))
         cur_id = a.current_model()
@@ -194,22 +196,45 @@ class Engine:
                 "lang": "fi" if str(self.cfg.get("language", "en-US")).startswith("fi") else "en",
                 "muted": bool(getattr(self.voice, "muted", True)), "talkKey": key_name(self.talk_vk),
                 "busy": self.busy, "state": self.state, "mic": str(getattr(self.recorder, "name", "") or ""),
-                "voiceAvailable": bool(self.recorder is not None and getattr(self.recorder, "available", True))}
+                "voiceAvailable": bool(self.recorder is not None and getattr(self.recorder, "available", True)),
+                "isDev": not bool(edition.SIMPLE)}
 
     def _info_changed(self):
         self.emit(self.info())
 
+    def _current_msgs(self) -> list:
+        if not self.log.id:
+            return []
+        chat = chats.get(self.log.id)
+        return list(chat.get("msgs") or []) if chat else []
+
+    def _format_msgs(self, raw_msgs: list) -> list:
+        out = []
+        for m in raw_msgs:
+            think, shown = thinking.split(m.get("text", "")) if m.get("role") == "jarvis" else ("", m.get("text", ""))
+            out.append({"role": m.get("role"), "text": shown, "thinking": think, "model": m.get("model", ""),
+                        "modelLabel": model_label(m.get("model", "")), "ts": m.get("ts", "")})
+        return out
+
     # ------------------------------------------------------------ start / chats
     def start(self) -> dict:
-        """Called once when the window is ready. Returns info + the reopened last chat."""
-        msgs = []
-        if self.cfg.get("reopen_last_chat", True):
-            last = chats.recent(1)
-            if last:
-                msgs = self._open(last[0]["id"])
-        if self.recorder is not None:
-            threading.Thread(target=self._mic_ready, daemon=True).start()
-        self.start_keys()
+        """Called when a window is ready. Returns info + current/reopened chat."""
+        if not self._started:
+            self._started = True
+            cur = self._current_msgs()
+            msgs = []
+            if self.cfg.get("reopen_last_chat", True) and not cur:
+                last = chats.recent(1)
+                if last:
+                    msgs = self._open(last[0]["id"])
+            elif cur:
+                msgs = self._format_msgs(cur)
+            if self.recorder is not None:
+                threading.Thread(target=self._mic_ready, daemon=True).start()
+            self.start_keys()
+        else:
+            cur = self._current_msgs()
+            msgs = self._format_msgs(cur) if cur else []
         out = self.info()
         out["messages"] = msgs
         out["timers"] = self.timers()
@@ -257,8 +282,9 @@ class Engine:
 
     def _sync_chat_to_brains(self) -> None:
         try:
-            if getattr(self.log, "msgs", None):
-                mem = chats.memory(self.log.msgs)
+            cur = self._current_msgs()
+            if cur:
+                mem = chats.memory(cur)
                 if mem:
                     self.assistant.load_chat(mem)
         except Exception:
@@ -573,6 +599,17 @@ class Engine:
         out["talkKey"] = key_name(self.talk_vk)
         out["mic"] = str(getattr(self.recorder, "name", "") or "")
         out["version"] = str(getattr(edition, "VERSION", ""))
+        try:
+            import startup
+            out["start_with_windows"] = bool(startup.enabled())
+        except Exception:
+            out["start_with_windows"] = False
+        out["project_folders"] = list(self.cfg.get("project_folders") or [])
+        out["apps"] = dict(self.cfg.get("apps") or {})
+        try:
+            out["notes"] = list(skills._load_memory())
+        except Exception:
+            out["notes"] = []
         return out
 
     def set_setting(self, key: str, value) -> dict:
@@ -590,11 +627,69 @@ class Engine:
                 self.assistant.set_mode(fallback)
         elif key == "forget_always_allow":
             self.cfg.pop("always_allow", None)
+        elif key == "start_with_windows":
+            try:
+                import startup
+                startup.set_enabled(bool(value))
+            except Exception as e:
+                print(f"startup: {e}")
+            return self.get_settings()
+        elif key == "add_folder":
+            folder = str(value or "").strip()
+            if not folder and self.pick_folder:
+                folder = self.pick_folder(t("Pick a folder for Orbi", "Valitse kansio Orbille")) or ""
+            if folder:
+                folders = list(self.cfg.get("project_folders") or [])
+                if all(f.lower() != folder.lower() for f in folders):
+                    folders.append(folder)
+                    self.cfg["project_folders"] = folders
+        elif key == "remove_folder":
+            folder = str(value or "")
+            folders = [f for f in (self.cfg.get("project_folders") or []) if f != folder]
+            self.cfg["project_folders"] = folders
+        elif key == "add_app" and isinstance(value, dict):
+            name = str(value.get("name", "")).strip().lower()
+            target = str(value.get("target", "")).strip()
+            if name and target:
+                apps = dict(self.cfg.get("apps") or {})
+                apps[name] = target
+                self.cfg["apps"] = apps
+        elif key == "remove_app":
+            name = str(value or "").strip()
+            apps = dict(self.cfg.get("apps") or {})
+            apps.pop(name, None)
+            self.cfg["apps"] = apps
+        elif key == "add_note":
+            note = str(value or "").strip()
+            if note:
+                try:
+                    skills.remember(note)
+                except Exception as e:
+                    print(f"remember: {e}")
+            return self.get_settings()
+        elif key == "remove_note":
+            try:
+                idx = int(value)
+                facts = list(skills._load_memory())
+                if 0 <= idx < len(facts):
+                    facts.pop(idx)
+                    skills.MEMORY_FILE.write_text(__import__("json").dumps(facts, indent=2, ensure_ascii=False), encoding="utf-8")
+                    skills._share_memory(facts)
+            except Exception as e:
+                print(f"remove_note: {e}")
+            return self.get_settings()
         else:
             return self.get_settings()
         save_config(self.cfg)
         self._info_changed()
         return self.get_settings()
+
+    def check_key(self, mode: str) -> dict:
+        try:
+            ok, text = core.check_key(mode, self.cfg)
+            return {"ok": bool(ok), "text": str(text)}
+        except Exception as e:
+            return {"ok": False, "text": str(e)}
 
     # ------------------------------------------------------------ API keys (Windows Credential Manager, like the Qt Settings)
     def key_status(self) -> dict:
@@ -705,6 +800,18 @@ class Engine:
         import tradfri_lights
         b = None if brightness in (None, "") else int(brightness)
         return tradfri_lights.control(self.cfg, action, target, b)
+
+    def home_discover(self) -> dict:
+        import tradfri_lights
+        ok, text = tradfri_lights.discover()
+        return {"ok": bool(ok), "text": str(text)}
+
+    def home_pair(self, ip: str, code: str) -> dict:
+        import tradfri_lights
+        ok, text = tradfri_lights.pair(str(ip or "").strip(), str(code or "").strip(), self.cfg)
+        if ok:
+            save_config(self.cfg)
+        return {"ok": bool(ok), "text": str(text)}
 
     # ------------------------------------------------------------ talk key (hold to talk, works in games too)
     def start_keys(self) -> None:

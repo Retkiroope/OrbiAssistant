@@ -7,7 +7,7 @@
 
 import type { LangCode, OrbState } from './types';
 
-export interface ModelOption { id: string; name: string }
+export interface ModelOption { id: string; name: string; desc?: string }
 export interface ModeOption { id: string; name: string; ready: boolean; models: ModelOption[] }
 
 export interface EngineInfo {
@@ -23,6 +23,7 @@ export interface EngineInfo {
   state: OrbState;
   voiceAvailable: boolean;
   mic?: string;
+  isDev?: boolean;
 }
 
 export interface EngineMessage { role: 'user' | 'jarvis' | 'note' | 'warn'; text: string; thinking?: string; model?: string; modelLabel?: string; ts: string }
@@ -39,6 +40,7 @@ export interface Settings {
   shell_access: boolean; smart_model_suggest: boolean; speed: number; permission_mode: string;
   free_only: boolean; shared_edition: boolean; shell_on: boolean; always_allow: string[];
   keys: Record<string, KeyStatus>; talkKey: string; mic: string; version: string;
+  start_with_windows?: boolean; project_folders?: string[]; apps?: Record<string, string>; notes?: string[];
 }
 export interface Light { id: string | number; name: string; type?: string; on: boolean; brightness?: number | null }
 export interface Home { ok: boolean; paired?: boolean; error?: string; lights?: Light[]; groups?: Light[] }
@@ -85,18 +87,22 @@ export interface Engine {
   get_settings(): Promise<Settings>;
   set_setting(key: string, value: unknown): Promise<Settings>;
   set_key(mode: string, value: string): Promise<Record<string, KeyStatus>>;
+  check_key?(mode: string): Promise<{ ok: boolean; text: string }>;
   capture_key(): Promise<string>;
   quick_items(): Promise<QuickItem[]>;
   save_quick_items(items: QuickItem[]): Promise<QuickItem[]>;
   usage(): Promise<Usage>;
   home_lights(): Promise<Home>;
   home_control(action: string, target?: string, brightness?: number | null): Promise<string>;
+  home_discover(): Promise<{ ok: boolean; text: string }>;
+  home_pair(ip: string, code: string): Promise<{ ok: boolean; text: string }>;
   timers(): Promise<TimerInfo[]>;
   cancel_timer?(label?: string): Promise<TimerInfo[]>;
   speak_text?(text: string): Promise<boolean>;
   test_voice?(): Promise<boolean>;
   open_url?(url: string): Promise<boolean>;
-  window(what: 'on_top' | 'size' | 'minimize' | 'compact' | 'dismiss_popup', value?: unknown): Promise<boolean>;
+  ui_ready?(): Promise<boolean>;
+  window(what: 'on_top' | 'size' | 'minimize' | 'compact' | 'dismiss_popup' | 'drag' | 'resize_drag' | 'open_main', value?: unknown): Promise<boolean>;
   log?(text: string): Promise<boolean>;
 }
 
@@ -222,12 +228,15 @@ function makeFake(): Engine {
     async get_settings() { return fakeSettings; },
     async set_setting(key, value) { (fakeSettings as unknown as Record<string, unknown>)[key] = value; return fakeSettings; },
     async set_key(mode, value) { fakeSettings.keys[mode] = { name: fakeSettings.keys[mode]?.name ?? mode, has: !!value, masked: value ? 'AIza…xYz1' : '' }; return fakeSettings.keys; },
+    async check_key(mode) { return { ok: !!fakeSettings.keys[mode]?.has, text: fakeSettings.keys[mode]?.has ? 'Key OK (preview)' : 'No key set' }; },
     async capture_key() { return 'Right Ctrl'; },
     async quick_items() { return fakeQuick; },
     async save_quick_items(items) { fakeQuick.splice(0, fakeQuick.length, ...items); return fakeQuick; },
     async usage() { return { claude: { today: { usd: 0.12, input: 12000, output: 3400 }, month: { usd: 1.4 }, all: { usd: 8.2 } }, pro: { windows: { five_hour: { used: 0.32 } } }, gemini: {} }; },
     async home_lights() { return { ok: true, paired: true, lights: [{ id: 1, name: 'Desk lamp', on: true, brightness: 60 }, { id: 2, name: 'Ceiling', on: false, brightness: 0 }], groups: [{ id: 'g1', name: 'Living room', on: true }] }; },
     async home_control() { return 'ok'; },
+    async home_discover() { return { ok: true, text: '192.168.1.50' }; },
+    async home_pair() { return { ok: true, text: 'Paired (preview)' }; },
     async timers() { return []; },
     async cancel_timer() { return []; },
     async speak_text() { return true; },
@@ -236,6 +245,7 @@ function makeFake(): Engine {
     async discard_popup_chat() { return true; },
     async test_voice() { return true; },
     async open_url() { return true; },
+    async ui_ready() { return true; },
     async window() { return true; },
   };
 }
