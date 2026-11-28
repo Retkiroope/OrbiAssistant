@@ -34,6 +34,7 @@ import { QuickBar } from './components/QuickBar';
 import { ActivityDrawer } from './components/ActivityDrawer';
 import { ChatView } from './components/ChatView';
 import { SidePanel } from './components/SidePanel';
+import { SplashOverlay } from './components/SplashOverlay';
 
 const STORAGE_KEYS = {
   config: 'orbi_web_config_v1',
@@ -201,6 +202,7 @@ export function App() {
   const [capturingKey, setCapturingKey] = useState(false);
   const [timers, setTimers] = useState<ActiveTimer[]>([]);
   const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [showSplash, setShowSplash] = useState(true);
 
   const abortRef = useRef<AbortController | null>(null);
   const recRef = useRef<SpeechRecognitionLike | null>(null);
@@ -1009,6 +1011,13 @@ export function App() {
         config.reducedMotion ? 'reduced-motion' : ''
       }`}
     >
+      {showSplash && (
+        <SplashOverlay
+          lang={lang}
+          reducedMotion={config.reducedMotion}
+          onDone={() => setShowSplash(false)}
+        />
+      )}
       {/* Main Android Tactile Nocturne Column */}
       <div className="flex-1 min-w-0 h-full flex flex-col">
         {/* 1. Clean 2-Row Obsidian Top Header (Android TopAppBar) */}
