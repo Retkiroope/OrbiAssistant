@@ -32,6 +32,7 @@ export interface ChatMessage {
   role: 'user' | 'jarvis' | 'note' | 'warn';
   text: string;
   thinking?: string;
+  steps?: StepItem[];
   model?: string;
   ts: string;
   traceKey?: string;

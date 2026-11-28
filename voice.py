@@ -212,6 +212,7 @@ class Voice:
         self.cfg = cfg
         self.muted = muted
         self._lock = threading.Lock()
+        self._mixer_lock = threading.Lock()
         self._stop = False
         self._gen = 0
         self._sample_cache: dict[tuple[str, str, str], bytes] = {}
@@ -222,8 +223,9 @@ class Voice:
         """Load the sound player and the voice package at start, not on the first answer (saves ~1 s)."""
         try:
             import pygame
-            if not pygame.mixer.get_init():
-                pygame.mixer.init()
+            with self._mixer_lock:
+                if not pygame.mixer.get_init():
+                    pygame.mixer.init()
             import edge_tts  # noqa: F401
         except Exception:
             pass
@@ -234,8 +236,9 @@ class Voice:
         self._stop = True
         try:
             import pygame
-            if pygame.mixer.get_init():
-                pygame.mixer.music.stop()
+            with self._mixer_lock:
+                if pygame.mixer.get_init():
+                    pygame.mixer.music.stop()
         except Exception:
             pass
 
@@ -296,11 +299,16 @@ class Voice:
             self._stop = False
             try:
                 import pygame
-                if not pygame.mixer.get_init():
-                    pygame.mixer.init()
-                pygame.mixer.music.load(io.BytesIO(audio))
-                pygame.mixer.music.play()
-                while pygame.mixer.music.get_busy() and not self._stop and self._gen == gen:
+                with self._mixer_lock:
+                    if not pygame.mixer.get_init():
+                        pygame.mixer.init()
+                    pygame.mixer.music.load(io.BytesIO(audio))
+                    pygame.mixer.music.play()
+                while not self._stop and self._gen == gen:
+                    with self._mixer_lock:
+                        busy = pygame.mixer.get_init() and pygame.mixer.music.get_busy()
+                    if not busy:
+                        break
                     time.sleep(0.03)
             except Exception:
                 if not self._stop and self._gen == gen:
@@ -384,29 +392,62 @@ class Voice:
             try:
                 if self._stop:
                     continue        # still empty the queue so every temp file is removed
-                if not pygame.mixer.get_init():
-                    pygame.mixer.init()
-                pygame.mixer.music.load(item)
-                pygame.mixer.music.play()
+                with self._mixer_lock:
+                    if not pygame.mixer.get_init():
+                        pygame.mixer.init()
+                    pygame.mixer.music.load(item)
+                    pygame.mixer.music.play()
                 if not played:
                     log_timing(f"first sound after {time.monotonic() - getattr(self, '_t0', time.monotonic()):.2f} s "
                                f"({first_len[0] if first_len else 0} chars first piece)")
                 played = True
-                while pygame.mixer.music.get_busy() and not self._stop:
+                while not self._stop:
+                    with self._mixer_lock:
+                        busy = pygame.mixer.get_init() and pygame.mixer.music.get_busy()
+                    if not busy:
+                        break
                     time.sleep(0.02)
-                pygame.mixer.music.stop()
-                pygame.mixer.music.unload()
+                with self._mixer_lock:
+                    if pygame.mixer.get_init():
+                        pygame.mixer.music.stop()
+                        try:
+                            pygame.mixer.music.unload()
+                        except Exception:
+                            pass
             finally:
                 _remove(item)
 
     def _say_offline(self, text: str) -> None:
-        import pyttsx3
-
-        if self._pyttsx is None:
-            self._pyttsx = pyttsx3.init()
-            self._pyttsx.setProperty("rate", 185)
-        self._pyttsx.say(text)
-        self._pyttsx.runAndWait()
+        """Thread-safe offline Windows SAPI5 fallback: never reuse a COM pyttsx3 instance across threads."""
+        com_init = False
+        try:
+            if os.name == "nt":
+                try:
+                    import pythoncom
+                    pythoncom.CoInitialize()
+                    com_init = True
+                except Exception:
+                    pass
+            import pyttsx3
+            eng = pyttsx3.init()
+            try:
+                eng.setProperty("rate", 185)
+                eng.say(text)
+                eng.runAndWait()
+            finally:
+                try:
+                    eng.stop()
+                except Exception:
+                    pass
+        except Exception as e:
+            print(f"(offline voice unavailable: {e})")
+        finally:
+            if com_init:
+                try:
+                    import pythoncom
+                    pythoncom.CoUninitialize()
+                except Exception:
+                    pass
 
 
 class LiveVoice:

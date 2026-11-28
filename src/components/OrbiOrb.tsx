@@ -90,9 +90,9 @@ export const OrbiOrb: React.FC<OrbiOrbProps> = ({
       scaleVel += accel * dt;
       scale += scaleVel * dt;
 
-      // Smooth state color crossfade
+      // Smooth ~260ms state color crossfade
       const tgt = STATE_RGB[curState];
-      const kCol = 1 - Math.exp(-dt / 0.14);
+      const kCol = 1 - Math.exp(-dt / 0.085);
       rgb[0] += (tgt[0] - rgb[0]) * kCol;
       rgb[1] += (tgt[1] - rgb[1]) * kCol;
       rgb[2] += (tgt[2] - rgb[2]) * kCol;
@@ -116,15 +116,15 @@ export const OrbiOrb: React.FC<OrbiOrbProps> = ({
       const b = Math.round(rgb[2]);
       const rgba = (a: number) => `rgba(${r}, ${g}, ${b}, ${Math.max(0, Math.min(1, a)).toFixed(3)})`;
 
-      // Android OrbiCoreCanvas breathing wave (2600ms cycle: 0.92 -> 1.06)
-      const breathe = rm ? 1.0 : 0.99 + 0.07 * Math.sin(t * ((Math.PI * 2) / 2.6));
+      // READY: calm 1800ms breathing radial core (0.90x–1.04x)
+      const breathe = rm ? 1.0 : 0.97 + 0.07 * Math.sin(t * ((Math.PI * 2) / 1.8));
       const speakWave =
         curState === 'speaking' && !rm
           ? 0.06 * Math.abs(Math.sin(t * 7.2)) * Math.abs(Math.sin(t * 2.5 + 0.8))
           : 0;
       const clampedGlow = Math.max(0.4, Math.min(1.4, glow));
 
-      // 1. Soft outer ambient glow bloom
+      // 1. Soft outer ambient glow bloom (22% on READY)
       const glowRadius = baseR * (curState === 'listening' ? 1.02 : 0.96);
       const glowAlpha = (curState === 'idle' ? 0.22 : 0.36) * clampedGlow;
       const bloom = ctx.createRadialGradient(cx, cy, 0, cx, cy, glowRadius);
@@ -147,10 +147,11 @@ export const OrbiOrb: React.FC<OrbiOrbProps> = ({
         ctx.stroke();
       }
 
-      // 3. Outer containment ring (0.72 * radius, stroke 0.075 * radius)
+      // 3. Outer containment ring (72% radius; dimmed in THINKING so the 110° sweep pops)
       const ringR = baseR * 0.72;
       const ringStroke = Math.max(1.4 * dpr, baseR * 0.075);
-      ctx.strokeStyle = rgba(curState === 'idle' ? 0.45 : 0.85);
+      const ringAlpha = curState === 'thinking' ? 0.28 : curState === 'idle' ? 0.62 : 0.85;
+      ctx.strokeStyle = rgba(ringAlpha);
       ctx.lineWidth = ringStroke;
       ctx.beginPath();
       ctx.arc(cx, cy, ringR, 0, Math.PI * 2);

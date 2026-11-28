@@ -32,6 +32,7 @@ export interface ChatMessage {
   role: 'user' | 'jarvis' | 'note' | 'warn';
   text: string;
   thinking?: string;
+  steps?: StepItem[];
   model?: string;
   ts: string;
   traceKey?: string;
@@ -80,6 +81,8 @@ export interface OrbiConfig {
   mode: AssistantMode;
   look: 'modern' | 'classic';
   reopenLastChat: boolean;
+  popupOnBackground: boolean;
+  popupWhenMinimized: boolean;
   voiceMuted: boolean;
   readTypedReplies: boolean;
   handsFreeVoice: boolean;

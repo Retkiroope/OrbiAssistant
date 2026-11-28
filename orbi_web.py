@@ -5,14 +5,18 @@ Try it next to the old window:  pip install pywebview   then run OrbiWeb.pyw
 - Python sends events to the page with  window.__orbi.receive({...})  (see orbi_engine.py for the event list).
 - The UI is edited in web/ (Vite + React). "npm run build" in web/ writes web/dist, which this window loads.
 """
+import faulthandler
 import json
 import os
 import pathlib
+import queue
 import sys
 import threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOG = os.path.join(HERE, "orbi_web_log.txt")
+CRASH_LOG = os.path.join(HERE, "orbi_web_crash.log")
+_CRASH_FH = None
 
 
 def log(text: str) -> None:
@@ -26,7 +30,14 @@ def log(text: str) -> None:
 
 
 def _hooks() -> None:
+    global _CRASH_FH
     import traceback
+
+    try:
+        _CRASH_FH = open(CRASH_LOG, "a", encoding="utf-8")
+        faulthandler.enable(file=_CRASH_FH, all_threads=True)
+    except Exception:
+        pass
 
     def thread_hook(args):
         log("thread error: " + "".join(traceback.format_exception(args.exc_type, args.exc_value, args.exc_traceback)))
@@ -57,9 +68,18 @@ class Api:
     def info(self):
         return self._engine.info()
 
-    def send(self, text, spoken=False):
-        self._engine.send(text, bool(spoken))
+    def send(self, text, spoken=False, ephemeral=False):
+        self._engine.send(text, bool(spoken), ephemeral=bool(ephemeral))
         return True
+
+    def remove_queued(self, index):
+        return self._engine.remove_queued(index)
+
+    def save_popup_chat(self):
+        return self._engine.save_popup_chat()
+
+    def discard_popup_chat(self):
+        return self._engine.discard_popup_chat()
 
     def stop(self):
         self._engine.stop()
@@ -134,57 +154,53 @@ class Api:
     def timers(self):
         return self._engine.timers()
 
-    # the window itself (always on top, compact popup mode, size, minimize)
+    def cancel_timer(self, label=""):
+        return self._engine.cancel_timer(label)
+
+    def speak_text(self, text):
+        return self._engine.speak_text(text)
+
+    def test_voice(self):
+        return self._engine.test_voice()
+
+    def open_url(self, url):
+        return self._engine.open_url(url)
+
+    # the window itself (always on top, compact popup mode, dismiss popup, size, minimize)
     def window(self, what, value=None):
         w = self._window.get("w")
         if w is None:
             return False
-        if what == "on_top":
-            w.on_top = bool(value)
-        elif what == "size":
-            w.resize(int(value[0]), int(value[1]))
-        elif what == "minimize":
-            w.minimize()
-        elif what == "compact":
-            want = bool(value)
-            if want:
-                if "saved_geo" not in self._window:
-                    self._window["saved_geo"] = (
-                        getattr(w, "width", 1120) or 1120,
-                        getattr(w, "height", 780) or 780,
-                        getattr(w, "x", None),
-                        getattr(w, "y", None),
-                        bool(getattr(w, "on_top", False)),
-                    )
-                pw, ph = 440, 310
-                w.resize(pw, ph)
-                w.on_top = True
-                # Position cleanly near bottom-right above the Windows taskbar
-                if os.name == "nt":
-                    try:
-                        import ctypes
-                        from ctypes import wintypes
-                        rect = wintypes.RECT()
-                        if ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(rect), 0):
-                            tx = max(rect.left + 16, rect.right - pw - 20)
-                            ty = max(rect.top + 16, rect.bottom - ph - 20)
-                            w.move(int(tx), int(ty))
-                    except Exception:
-                        pass
-            else:
+        try:
+            if what == "on_top":
+                w.on_top = bool(value)
+            elif what == "size":
+                w.resize(int(value[0]), int(value[1]))
+            elif what == "minimize":
+                w.minimize()
+            elif what == "dismiss_popup":
+                # User closed/dismissed the popup on purpose: keep hidden until next explicit wake/open
+                self._window["dismissed"] = True
+                self._window["is_compact"] = False
+                self._window["is_minimized"] = True
                 saved = self._window.pop("saved_geo", None)
-                if saved:
-                    sw, sh, sx, sy, prev_top = saved
-                    w.on_top = bool(prev_top)
-                    w.resize(max(640, int(sw)), max(500, int(sh)))
-                    if sx is not None and sy is not None:
-                        try:
-                            w.move(int(sx), int(sy))
-                        except Exception:
-                            pass
-                else:
+                try:
                     w.on_top = False
-                    w.resize(1120, 780)
+                    if saved:
+                        w.resize(max(640, int(saved[0])), max(500, int(saved[1])))
+                except Exception:
+                    pass
+                w.minimize()
+            elif what == "compact":
+                want = bool(value)
+                fn = self._window.get("set_compact")
+                if callable(fn):
+                    fn(want, user_initiated=True)
+                else:
+                    w.on_top = want
+        except Exception as e:
+            log(f"window({what}) failed: {e}")
+            return False
         return True
 
     def answer_confirm(self, cid, ok, add_trusted=False):
@@ -255,25 +271,149 @@ def run() -> None:
 
     from orbi_engine import Engine
 
-    window_box = {}
+    window_box = {"is_minimized": False, "is_compact": False, "dismissed": False}
     ready = threading.Event()
-    pending = []
-    emit_lock = threading.Lock()
+    closing = threading.Event()
+    emit_queue: queue.Queue = queue.Queue()
+    popup_lock = threading.Lock()
+
+    def _set_compact(want: bool, user_initiated: bool = False) -> None:
+        w = window_box.get("w")
+        if w is None or closing.is_set():
+            return
+        with popup_lock:
+            try:
+                if want:
+                    if not window_box.get("is_compact"):
+                        if "saved_geo" not in window_box:
+                            window_box["saved_geo"] = (
+                                getattr(w, "width", 1120) or 1120,
+                                getattr(w, "height", 780) or 780,
+                                getattr(w, "x", None),
+                                getattr(w, "y", None),
+                                bool(getattr(w, "on_top", False)),
+                            )
+                        window_box["is_compact"] = True
+                        window_box["is_minimized"] = False
+                        if user_initiated:
+                            window_box["dismissed"] = False
+                        try:
+                            w.restore()
+                        except Exception:
+                            pass
+                        pw, ph = 440, 310
+                        w.resize(pw, ph)
+                        w.on_top = True
+                        if os.name == "nt":
+                            try:
+                                import ctypes
+                                from ctypes import wintypes
+                                rect = wintypes.RECT()
+                                if ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(rect), 0):
+                                    tx = max(rect.left + 16, rect.right - pw - 20)
+                                    ty = max(rect.top + 16, rect.bottom - ph - 20)
+                                    w.move(int(tx), int(ty))
+                            except Exception:
+                                pass
+                        emit_queue.put({"type": "popup", "active": True})
+                else:
+                    window_box["is_compact"] = False
+                    window_box["is_minimized"] = False
+                    window_box["dismissed"] = False
+                    saved = window_box.pop("saved_geo", None)
+                    if saved:
+                        sw, sh, sx, sy, prev_top = saved
+                        w.on_top = bool(prev_top)
+                        w.resize(max(640, int(sw)), max(500, int(sh)))
+                        if sx is not None and sy is not None:
+                            try:
+                                w.move(int(sx), int(sy))
+                            except Exception:
+                                pass
+                    else:
+                        w.on_top = False
+                        w.resize(1120, 780)
+                    emit_queue.put({"type": "popup", "active": False})
+            except Exception as e:
+                log(f"set_compact({want}) failed: {e}")
+
+    window_box["set_compact"] = _set_compact
+
+    def _emit_pump() -> None:
+        """Single serialized emitter thread: prevents concurrent WebView2 evaluate_js crashes on Windows."""
+        while not closing.is_set():
+            if not ready.is_set():
+                ready.wait(0.2)
+                continue
+            try:
+                first = emit_queue.get(timeout=0.25)
+            except queue.Empty:
+                continue
+            if first is None or closing.is_set():
+                break
+            batch = [first]
+            while len(batch) < 32:
+                try:
+                    nxt = emit_queue.get_nowait()
+                    if nxt is None:
+                        closing.set()
+                        break
+                    batch.append(nxt)
+                except queue.Empty:
+                    break
+            w = window_box.get("w")
+            if w is None or closing.is_set() or not ready.is_set():
+                continue
+            try:
+                payload = json.dumps(_json_safe(batch), ensure_ascii=True)
+                w.evaluate_js(
+                    f"try{{window.__orbi&&(window.__orbi.receiveBatch"
+                    f"?window.__orbi.receiveBatch({payload})"
+                    f":{payload}.forEach(window.__orbi.receive))}}catch(e){{}}void 0;"
+                )
+            except Exception as e:
+                log(f"emit failed: {e}")
+
+    threading.Thread(target=_emit_pump, daemon=True, name="web-emit-pump").start()
+
+    def _maybe_show_background_popup(event: dict) -> None:
+        """Auto-open compact popup on background activity (listening/thinking/speaking/confirm) unless dismissed."""
+        if closing.is_set():
+            return
+        etype = event.get("type")
+        if etype == "state":
+            st = event.get("state")
+            if st == "listening":
+                # Explicit new voice wake/hotkey resets a previous dismissal
+                window_box["dismissed"] = False
+            active_bg = st in ("listening", "thinking", "speaking")
+        elif etype == "confirm":
+            active_bg = True
+        else:
+            return
+        if not active_bg:
+            return
+        if window_box.get("dismissed") or window_box.get("is_compact"):
+            return
+        if not window_box.get("is_minimized"):
+            return
+        if not bool(engine.cfg.get("popup_on_background", True)):
+            return
+        threading.Thread(target=_set_compact, args=(True, False), daemon=True).start()
 
     def emit(event: dict) -> None:
-        """Engine -> page. Called from any thread. Events before the page is ready wait in a list."""
-        with emit_lock:
-            w = window_box.get("w")
-            if w is None or not ready.is_set():
-                pending.append(event)
-                return
+        """Engine -> page. Thread-safe non-blocking enqueue for the single serialized emitter thread."""
+        if closing.is_set():
+            return
         if event.get("type") == "quit":
-            threading.Timer(1.0, w.destroy).start()
+            w = window_box.get("w")
+            if w is not None:
+                threading.Timer(1.0, w.destroy).start()
         try:
-            payload = json.dumps(_json_safe(event), ensure_ascii=False)
-            w.evaluate_js(f"window.__orbi && window.__orbi.receive({payload})")
-        except Exception as e:
-            log(f"emit failed: {e}")
+            _maybe_show_background_popup(event)
+        except Exception:
+            pass
+        emit_queue.put(_json_safe(event))
 
     engine = Engine(emit)
 
@@ -383,14 +523,31 @@ def run() -> None:
 
     def on_loaded():
         _apply_windows_icon()
-        with emit_lock:
-            ready.set()
-            queued = list(pending)
-            pending.clear()
-        for ev in queued:
-            emit(ev)
+        ready.set()
+        if engine.cfg.get("start_minimized", False):
+            if engine.cfg.get("popup_when_minimized", False):
+                threading.Timer(0.25, lambda: _set_compact(True, False)).start()
+            else:
+                window_box["is_minimized"] = True
+                threading.Timer(0.25, lambda: w.minimize()).start()
 
-    closing = threading.Event()
+    def on_minimized():
+        if closing.is_set():
+            return
+        if window_box.get("dismissed"):
+            window_box["is_minimized"] = True
+            return
+        if engine.cfg.get("popup_when_minimized", False) and not window_box.get("is_compact"):
+            threading.Thread(target=_set_compact, args=(True, False), daemon=True).start()
+            return
+        window_box["is_minimized"] = True
+
+    def on_restored():
+        if closing.is_set():
+            return
+        window_box["is_minimized"] = False
+        if not window_box.get("is_compact"):
+            window_box["dismissed"] = False
 
     def on_closing():
         """The X button. Shut the engine down in a thread (it may wait on an AI process) and never block the window."""
@@ -398,6 +555,7 @@ def run() -> None:
             return
         closing.set()
         ready.clear()                      # no more evaluate_js into a closing page
+        emit_queue.put(None)
         t = threading.Thread(target=lambda: engine.close(), daemon=True)
         t.start()
         t.join(3)
@@ -405,6 +563,10 @@ def run() -> None:
 
     if hasattr(w.events, "shown"):
         w.events.shown += on_shown
+    if hasattr(w.events, "minimized"):
+        w.events.minimized += on_minimized
+    if hasattr(w.events, "restored"):
+        w.events.restored += on_restored
     w.events.loaded += on_loaded
     w.events.closing += on_closing
 

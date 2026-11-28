@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { ChatMessage, LangCode } from '../types';
+import type { ChatMessage, LangCode, StepItem } from '../types';
 import { tr } from '../lib/lang';
+import { Icon } from '../icons';
 
 interface ChatViewProps {
   lang: LangCode;
@@ -8,6 +9,7 @@ interface ChatViewProps {
   empty?: React.ReactNode;
   footer?: React.ReactNode;
   onOpenSavedTrace: (traceKey: string) => void;
+  onSpeakMessage?: (text: string) => void;
 }
 
 interface ParsedSegment {
@@ -69,25 +71,81 @@ const CodeBlockCard: React.FC<{ code: string; language: string; lang: LangCode }
   );
 };
 
-const ThinkingAccordion: React.FC<{ text: string; lang: LangCode }> = ({ text, lang }) => {
+const ThoughtProcessAccordion: React.FC<{
+  thinking?: string;
+  steps?: StepItem[];
+  lang: LangCode;
+  onOpenSide?: () => void;
+}> = ({ thinking, steps = [], lang, onOpenSide }) => {
   const [open, setOpen] = useState(false);
-  const steps = text.split(/\n\n+/).filter((s) => s.trim()).length || 1;
+  const thinkParas = thinking ? thinking.split(/\n\n+/).filter((s) => s.trim()).length : 0;
+  const totalCount = steps.length > 0 ? steps.length : Math.max(1, thinkParas);
 
   return (
-    <div className="mb-1">
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          setOpen((v) => !v);
-        }}
-        className="text-[11px] font-semibold text-[#969EAE] hover:text-[#F1F3F7] cursor-pointer py-0.5"
-      >
-        {open ? '▾' : '▸'} {tr(lang, `Thinking (${steps})`, `Ajattelu (${steps})`)}
-      </button>
+    <div className="mb-1 rounded-[12px] bg-[#191C24]/55 border border-[#2B3140]/60 overflow-hidden transition-colors">
+      <div className="flex items-center gap-1.5 px-2.5 py-1.5">
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setOpen((v) => !v);
+          }}
+          className="flex-1 min-w-0 flex items-center gap-1.5 text-left cursor-pointer"
+        >
+          <span className="text-[11px] text-[#FFB020] shrink-0" aria-hidden="true">✦</span>
+          <span className="text-[11.5px] font-semibold text-[#CFD5E2] truncate whitespace-nowrap">
+            {tr(
+              lang,
+              `Thought process · ${totalCount} ${totalCount === 1 ? 'step' : 'steps'}`,
+              `Ajattelu · ${totalCount} ${totalCount === 1 ? 'vaihe' : 'vaihetta'}`
+            )}
+          </span>
+          <span className="text-[10.5px] text-[#969EAE] shrink-0 ml-auto">{open ? '▴' : '▾'}</span>
+        </button>
+        {onOpenSide && steps.length > 0 && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenSide();
+            }}
+            title={tr(lang, 'Open Steps panel', 'Avaa vaiheet sivupaneelissa')}
+            className="text-[10.5px] text-[#646C7C] hover:text-[#B8FF00] pl-1.5 border-l border-[#2B3140] cursor-pointer shrink-0"
+          >
+            ↗
+          </button>
+        )}
+      </div>
+
       {open && (
-        <div className="mt-1 bg-[#0D0F14] border border-[#1E222D] rounded-[10px] px-2.5 py-2 text-[11px] text-[#969EAE] whitespace-pre-wrap leading-relaxed">
-          {text}
+        <div className="border-t border-[#1E222D] px-2.5 py-2 flex flex-col gap-1.5 orbi-fade-in">
+          {steps.length > 0 && (
+            <div className="flex flex-col gap-1">
+              {steps.map((s, idx) => (
+                <div key={s.id || idx} className="flex items-start gap-1.5 text-[11.5px] leading-snug">
+                  <span className="font-mono text-[10.5px] font-bold text-[#B8FF00] shrink-0 tabular-nums">
+                    {idx + 1}.
+                  </span>
+                  <div className="flex-1 min-w-0">
+                    <span className="text-[#D8FF78]/90 font-medium break-words">{s.desc}</span>
+                    {s.cmd && (
+                      <div className="font-mono text-[10px] text-[#646C7C] truncate mt-0.5">{s.cmd}</div>
+                    )}
+                  </div>
+                  {s.duration > 0 && (
+                    <span className="font-mono text-[10px] text-[#646C7C] tabular-nums shrink-0">
+                      {s.duration.toFixed(1)}s
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+          {thinking && (
+            <div className="text-[11.5px] italic text-[#969EAE] whitespace-pre-wrap leading-relaxed">
+              {thinking}
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -200,7 +258,14 @@ const MarkdownText: React.FC<{ text: string }> = ({ text }) => {
   );
 };
 
-export const ChatView: React.FC<ChatViewProps> = ({ lang, messages, empty, footer, onOpenSavedTrace }) => {
+export const ChatView: React.FC<ChatViewProps> = ({
+  lang,
+  messages,
+  empty,
+  footer,
+  onOpenSavedTrace,
+  onSpeakMessage,
+}) => {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
 
@@ -232,7 +297,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ lang, messages, empty, foote
                 <div key={msg.id} className="flex justify-end orbi-fade-in">
                   <div
                     title={msg.ts}
-                    className="max-w-[80%] bg-[#1D2808] text-[#F1F3F7] border border-[#B8FF00]/38 rounded-[20px] rounded-br-[6px] px-4 py-2.5 text-[14px] leading-[1.5] whitespace-pre-wrap break-words select-text"
+                    className="max-w-[80%] bg-[#1D2808] text-[#F1F3F7] border border-[#B8FF00]/38 rounded-[20px] rounded-br-[6px] px-4 py-2.5 text-[14.5px] leading-[1.5] whitespace-pre-wrap break-words select-text"
                   >
                     {msg.text}
                   </div>
@@ -260,65 +325,29 @@ export const ChatView: React.FC<ChatViewProps> = ({ lang, messages, empty, foote
               );
             }
 
-            const isLocalTools = /^Orbi Tools\b/i.test(msg.model ?? '');
-            const tagColor = isLocalTools
-              ? 'text-[#B8FF00]'
-              : msg.model?.includes('API') || msg.model?.includes('Free') || msg.model?.includes('OpenRouter')
-                ? 'text-[#FFB020]'
-                : 'text-[#38BDF8]';
+            // Model badge colors per Tactile Nocturne spec:
+            // Lime for Gemini, Amber for Claude, Cyan for OpenRouter / Orbi Tools
+            const mName = msg.model ?? '';
+            const badgeStyle = /claude|opus|sonnet|haiku/i.test(mName)
+              ? 'text-[#FFB020]'
+              : /openrouter|orbi tools|local|deepseek|opencode/i.test(mName)
+                ? 'text-[#38BDF8]'
+                : 'text-[#B8FF00]';
+
             const segments = splitMarkdownCodeBlocks(msg.text);
-            const hasSteps = Boolean(msg.traceKey && msg.stepCount && msg.stepCount > 0);
+            const hasThoughts = Boolean(msg.thinking || (msg.steps && msg.steps.length > 0));
 
             return (
-              <div key={msg.id} className="flex justify-start orbi-fade-in">
-                <div
-                  onClick={() => {
-                    if (hasSteps && msg.traceKey && !window.getSelection()?.toString()) {
-                      onOpenSavedTrace(msg.traceKey);
-                    }
-                  }}
-                  title={
-                    hasSteps
-                      ? tr(lang, 'Click to open saved steps for this answer', 'Klikkaa avataksesi tämän vastauksen vaiheet')
-                      : undefined
-                  }
-                  className={`max-w-[90%] bg-[#12141A] border border-[#1E222D] rounded-[20px] rounded-bl-[6px] px-4 py-3 flex flex-col gap-1.5 transition-colors select-text ${
-                    hasSteps ? 'hover:border-[#B8FF00]/45 cursor-pointer' : ''
-                  }`}
-                >
-                  <div className="flex items-center gap-2 flex-wrap">
-                    {msg.model && (
-                      <span className={`text-[11px] font-bold flex items-center gap-1.5 ${tagColor}`}>
-                        <span className="text-[8px]">●</span>
-                        {msg.model}
-                      </span>
-                    )}
-                    {msg.ts && <span className="text-[10px] text-[#646C7C]">· {msg.ts}</span>}
-                    <div className="flex-1" />
-                    {hasSteps && msg.traceKey && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onOpenSavedTrace(msg.traceKey!);
-                        }}
-                        className="bg-[#1D2808] border border-[#B8FF00]/40 hover:bg-[#26350B] hover:border-[#B8FF00] rounded-[9px] px-2 py-0.5 font-mono text-[10px] font-bold text-[#B8FF00] cursor-pointer transition-colors"
-                      >
-                        ✓ {msg.stepCount}{' '}
-                        {tr(lang, msg.stepCount === 1 ? 'step' : 'steps', msg.stepCount === 1 ? 'vaihe' : 'vaihetta')}
-                        {msg.totalDur && msg.totalDur > 0 ? ` · ${msg.totalDur.toFixed(1)}s` : ''} ↗
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={(e) => copyMessage(e, msg)}
-                      className="text-[11px] font-semibold text-[#969EAE] hover:text-[#F1F3F7] px-1.5 py-0.5 rounded-[7px] hover:bg-[#191C24] cursor-pointer transition-colors"
-                    >
-                      {copiedMsgId === msg.id ? tr(lang, 'Copied ✓', 'Kopioitu ✓') : tr(lang, 'Copy', 'Kopioi')}
-                    </button>
-                  </div>
-
-                  {msg.thinking && <ThinkingAccordion text={msg.thinking} lang={lang} />}
+              <div key={msg.id} className="flex flex-col items-start gap-1 orbi-fade-in">
+                <div className="max-w-[90%] bg-[#12141A] border border-[#1E222D] rounded-[20px] rounded-bl-[6px] px-4 py-3 flex flex-col gap-1.5 select-text">
+                  {hasThoughts && (
+                    <ThoughtProcessAccordion
+                      thinking={msg.thinking}
+                      steps={msg.steps}
+                      lang={lang}
+                      onOpenSide={msg.steps?.length ? () => onOpenSavedTrace(msg.traceKey || msg.id) : undefined}
+                    />
+                  )}
 
                   {segments.map((seg, idx) =>
                     seg.type === 'code' ? (
@@ -326,6 +355,40 @@ export const ChatView: React.FC<ChatViewProps> = ({ lang, messages, empty, foote
                     ) : (
                       <MarkdownText key={idx} text={seg.content} />
                     )
+                  )}
+                </div>
+
+                {/* Subtle below-bubble footer: model badge + compact Copy & Speak icon buttons */}
+                <div className="flex items-center gap-2 pl-2">
+                  {msg.model && (
+                    <span className={`inline-flex items-center gap-1 text-[11px] font-semibold whitespace-nowrap ${badgeStyle}`}>
+                      <span className="text-[7px]">●</span>
+                      {msg.model}
+                    </span>
+                  )}
+                  {msg.ts && <span className="font-mono text-[10px] text-[#646C7C] tabular-nums">{msg.ts}</span>}
+                  <button
+                    type="button"
+                    onClick={(e) => copyMessage(e, msg)}
+                    title={tr(lang, 'Copy answer', 'Kopioi vastaus')}
+                    className="h-[22px] px-1.5 rounded-[7px] text-[10.5px] font-semibold text-[#646C7C] hover:text-[#F1F3F7] hover:bg-[#191C24] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
+                  >
+                    <Icon name="copy" size={12} />
+                    <span>{copiedMsgId === msg.id ? tr(lang, 'Copied', 'Kopioitu') : tr(lang, 'Copy', 'Kopioi')}</span>
+                  </button>
+                  {onSpeakMessage && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSpeakMessage(msg.text);
+                      }}
+                      title={tr(lang, 'Speak answer aloud', 'Lue vastaus ääneen')}
+                      className="h-[22px] px-1.5 rounded-[7px] text-[10.5px] font-semibold text-[#646C7C] hover:text-[#38BDF8] hover:bg-[#0B2230]/60 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
+                    >
+                      <Icon name="volume" size={12} />
+                      <span>{tr(lang, 'Speak', 'Puhu')}</span>
+                    </button>
                   )}
                 </div>
               </div>

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   ORBI_MODELS,
   type AssistantMode,
+  type ChatMessage,
   type ChatSession,
   type LangCode,
   type OrbiConfig,
@@ -18,6 +19,7 @@ interface SidePanelProps {
   activeTab: SidePanelTab;
   config: OrbiConfig;
   usage: UsageStats;
+  messages: ChatMessage[];
   liveSteps: StepItem[];
   savedTraces: SavedTrace[];
   viewingTrace: SavedTrace | null;
@@ -46,6 +48,7 @@ export const SidePanel: React.FC<SidePanelProps> = ({
   activeTab,
   config,
   usage,
+  messages,
   liveSteps,
   savedTraces,
   viewingTrace,
@@ -75,7 +78,7 @@ export const SidePanel: React.FC<SidePanelProps> = ({
   if (!open) return null;
 
   const tabs: Array<{ key: SidePanelTab; label: string }> = [
-    { key: 'usage', label: tr(lang, 'Models', 'Mallit') },
+    { key: 'usage', label: tr(lang, 'Usage', 'Käyttö') },
     { key: 'steps', label: tr(lang, 'Steps', 'Vaiheet') },
     { key: 'chats', label: tr(lang, 'Chats', 'Chatit') },
     { key: 'home', label: tr(lang, 'Home', 'Koti') },
@@ -89,6 +92,10 @@ export const SidePanel: React.FC<SidePanelProps> = ({
     hydrogenStats.inputTokens + hydrogenStats.outputTokens + liteStats.inputTokens + liteStats.outputTokens;
   const totalRequests = hydrogenStats.requests + liteStats.requests;
   const sessionQuotaPct = Math.min(100, Math.round((geminiTotalTokens / 250_000) * 100));
+  const activeModelMeta = ORBI_MODELS.find((m) => m.id === config.mode) || ORBI_MODELS[0];
+  const userTurns = messages.filter((m) => m.role === 'user').length;
+  const aiTurns = messages.filter((m) => m.role === 'jarvis').length;
+  const chatContextTok = Math.round(messages.reduce((acc, m) => acc + (m.text?.length || 0), 0) / 4);
 
   // Steps view
   const displayedSteps = viewingTrace ? viewingTrace.steps : liveSteps;
@@ -141,40 +148,85 @@ export const SidePanel: React.FC<SidePanelProps> = ({
 
       {/* Tab Body */}
       <div className="flex-1 min-h-0 overflow-y-auto p-3.5 flex flex-col gap-3">
-        {/* ======================== MODELS & USAGE TAB ======================== */}
+        {/* ======================== USAGE & LIMITS TAB ======================== */}
         {activeTab === 'usage' && (
           <>
-            <div className="grid grid-cols-3 gap-2">
-              <div className="bg-[#161A22] border border-[#242A37] rounded-[12px] p-2.5">
-                <div className="text-[10px] font-bold tracking-wider text-[#8B919D]">GEMINI TODAY</div>
-                <div className="text-[17px] font-extrabold text-[#F59E0B] mt-0.5 tabular-nums">
-                  {formatTokens(geminiTotalTokens)}
-                </div>
-                <div className="text-[10px] text-[#8B919D]">
-                  {totalRequests} {tr(lang, 'replies', 'vastausta')}
-                </div>
+            {/* Active Engine Hero Card */}
+            <div className="bg-[#151820] border border-[#242A37] rounded-[14px] p-3.5 flex flex-col gap-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#8B919D]">
+                  {tr(lang, 'ACTIVE ENGINE', 'AKTIIVINEN MOOTTORI')}
+                </span>
+                <span className="px-2 py-0.5 rounded-[7px] bg-[#1D2808] border border-[#B8FF00]/40 text-[10px] font-bold text-[#B8FF00] tracking-wide">
+                  {activeModelMeta.group === 'local' ? 'LOCAL' : 'LIVE API'}
+                </span>
               </div>
-              <div className="bg-[#161A22] border border-[#242A37] rounded-[12px] p-2.5">
-                <div className="text-[10px] font-bold tracking-wider text-[#8B919D]">ORBI TOOLS</div>
-                <div className="text-[17px] font-extrabold text-[#A3E635] mt-0.5 tabular-nums">
-                  {usage.localCommands}
-                </div>
-                <div className="text-[10px] text-[#8B919D]">{tr(lang, '0-token cmds', '0-token komentoa')}</div>
+              <div className="text-[17px] font-extrabold text-[#F1F3F7] tracking-tight leading-snug">
+                {activeModelMeta.label}
               </div>
-              <div className="bg-[#161A22] border border-[#242A37] rounded-[12px] p-2.5">
-                <div className="text-[10px] font-bold tracking-wider text-[#8B919D]">SESSION</div>
-                <div className="text-[17px] font-extrabold text-[#22AFC4] mt-0.5 tabular-nums">{sessionQuotaPct}%</div>
-                <div className="text-[10px] text-[#8B919D]">{tr(lang, 'daily window', 'päivän ikkuna')}</div>
+              <div className="text-[11px] text-[#959BA6] leading-relaxed">
+                {tr(lang, activeModelMeta.descEn, activeModelMeta.descFi)}
               </div>
             </div>
 
-            {/* Quota progress bar */}
-            <div className="bg-[#161A22] border border-[#242A37] rounded-[12px] p-3 flex flex-col gap-2">
+            {/* 4-Card KPI Grid */}
+            <div className="grid grid-cols-2 gap-2">
+              <div className="bg-[#151820] border border-[#242A37] rounded-[12px] p-3">
+                <div className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#8B919D]">
+                  {tr(lang, 'SESSION REQUESTS', 'ISTUNNON PYYNNÖT')}
+                </div>
+                <div className="text-[20px] font-extrabold text-[#B8FF00] mt-1 tabular-nums leading-none">
+                  {totalRequests}
+                </div>
+                <div className="text-[10px] text-[#8B919D] mt-1.5">
+                  {tr(lang, `${usage.localCommands} local 0-tok`, `${usage.localCommands} paikallista 0-tok`)}
+                </div>
+              </div>
+
+              <div className="bg-[#151820] border border-[#242A37] rounded-[12px] p-3">
+                <div className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#8B919D]">
+                  {tr(lang, 'SESSION TOKENS', 'ISTUNNON TOKENIT')}
+                </div>
+                <div className="text-[20px] font-extrabold text-[#F59E0B] mt-1 tabular-nums leading-none">
+                  {formatTokens(geminiTotalTokens)}
+                </div>
+                <div className="text-[10px] text-[#8B919D] mt-1.5">
+                  {tr(lang, `${sessionQuotaPct}% of 250k window`, `${sessionQuotaPct}% 250k ikkunasta`)}
+                </div>
+              </div>
+
+              <div className="bg-[#151820] border border-[#242A37] rounded-[12px] p-3">
+                <div className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#8B919D]">
+                  {tr(lang, 'CHAT CONTEXT', 'CHAT-KONTEKSTI')}
+                </div>
+                <div className="text-[20px] font-extrabold text-[#22AFC4] mt-1 tabular-nums leading-none">
+                  {formatTokens(chatContextTok)}
+                </div>
+                <div className="text-[10px] text-[#8B919D] mt-1.5">
+                  {tr(lang, 'Est. prompt tokens', 'Arvioidut prompt-tokenit')}
+                </div>
+              </div>
+
+              <div className="bg-[#151820] border border-[#242A37] rounded-[12px] p-3">
+                <div className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#8B919D]">
+                  {tr(lang, 'TURNS / PROMPTS', 'VUOROT / VIESTIT')}
+                </div>
+                <div className="text-[20px] font-extrabold text-[#F1F3F7] mt-1 tabular-nums leading-none">
+                  {userTurns} / {aiTurns}
+                </div>
+                <div className="text-[10px] text-[#8B919D] mt-1.5">
+                  {tr(lang, 'You / Orbi replies', 'Sinä / Orbin vastaukset')}
+                </div>
+              </div>
+            </div>
+
+            {/* Quota progress bar & Gemini model switcher */}
+            <div className="bg-[#151820] border border-[#242A37] rounded-[12px] p-3.5 flex flex-col gap-2.5">
               <div className="flex items-center justify-between text-[11px]">
-                <span className="font-bold text-[#A3E635] tracking-wide">
-                  {tr(lang, 'GOOGLE GEMINI · LIVE SERVER API', 'GOOGLE GEMINI · PALVELIN-API')}
+                <span className="font-bold text-[#B8FF00] tracking-wide uppercase">
+                  {tr(lang, 'GOOGLE GEMINI · LIVE API', 'GOOGLE GEMINI · LIVE API')}
                 </span>
-                <span className="font-mono text-[#959BA6]">{formatTokens(geminiTotalTokens)} tok</span>
+                <span className="font-mono text-[#959BA6] tabular-nums">{formatTokens(geminiTotalTokens)} tok</span>
               </div>
               <div className="h-[7px] w-full bg-[#1F2430] rounded-full overflow-hidden">
                 <div
@@ -183,12 +235,12 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                       ? 'bg-[#EF4444]'
                       : sessionQuotaPct >= 75
                         ? 'bg-[#F59E0B]'
-                        : 'bg-[#A3E635]'
+                        : 'bg-[#B8FF00]'
                   }`}
                   style={{ width: `${Math.max(sessionQuotaPct > 0 ? 4 : 0, sessionQuotaPct)}%` }}
                 />
               </div>
-              <div className="flex flex-col gap-1.5 pt-1">
+              <div className="flex flex-col gap-1.5 pt-0.5">
                 {ORBI_MODELS.filter((m) => m.group === 'gemini').map((m) => {
                   const active = config.mode === m.id;
                   const st = m.apiModel ? usage.byModel[m.apiModel] : undefined;
@@ -212,7 +264,7 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                         <span>
                           {m.label} {active ? tr(lang, '· ● IN USE', '· ● KÄYTÖSSÄ') : ''}
                         </span>
-                        <span className="font-mono text-[11px] opacity-80">{formatTokens(tok)} tok</span>
+                        <span className="font-mono text-[11px] opacity-80 tabular-nums">{formatTokens(tok)} tok</span>
                       </div>
                       <div className="text-[11px] text-[#959BA6] font-normal mt-0.5">
                         {tr(lang, m.descEn, m.descFi)}
@@ -224,8 +276,8 @@ export const SidePanel: React.FC<SidePanelProps> = ({
             </div>
 
             {/* Local Orbi Tools Card */}
-            <div className="bg-[#161A22] border border-[#242A37] rounded-[12px] p-3 flex flex-col gap-2">
-              <div className="text-[11px] font-bold text-[#A3E635] tracking-wide">
+            <div className="bg-[#151820] border border-[#242A37] rounded-[12px] p-3.5 flex flex-col gap-2">
+              <div className="text-[11px] font-bold text-[#B8FF00] tracking-wide uppercase">
                 {tr(lang, 'ORBI TOOLS · ZERO-TOKEN LOCAL ENGINE', 'ORBI TOOLS · PAIKALLINEN KOMENTOMOOTTORI')}
               </div>
               {ORBI_MODELS.filter((m) => m.group === 'local').map((m) => {
@@ -237,7 +289,7 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                     onClick={() => onSelectMode(m.id)}
                     className={`text-left px-3 py-2 rounded-[10px] border transition-colors cursor-pointer ${
                       active
-                        ? 'bg-[#1E2126] border-2 border-[#A3E635] text-[#A3E635]'
+                        ? 'bg-[#1E2126] border-2 border-[#B8FF00] text-[#B8FF00]'
                         : 'bg-[#181C24] border-[#262C38] text-[#F1F3F5] hover:border-[#4A505E]'
                     }`}
                   >
@@ -245,7 +297,7 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                       <span>
                         {m.label} {active ? tr(lang, '· ● IN USE', '· ● KÄYTÖSSÄ') : ''}
                       </span>
-                      <span className="font-mono text-[11px] opacity-80">{usage.localCommands} cmds</span>
+                      <span className="font-mono text-[11px] opacity-80 tabular-nums">{usage.localCommands} cmds</span>
                     </div>
                     <div className="text-[11px] text-[#959BA6] font-normal mt-0.5">
                       {tr(lang, m.descEn, m.descFi)}
@@ -255,15 +307,67 @@ export const SidePanel: React.FC<SidePanelProps> = ({
               })}
             </div>
 
-            <div className="flex justify-between items-center pt-1">
+            {/* Free-Tier & Provider Limits Guide */}
+            <div className="bg-[#151820] border border-[#242A37] rounded-[12px] p-3.5 flex flex-col gap-2">
+              <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#8B919D]">
+                {tr(lang, 'FREE-TIER & PROVIDER LIMITS', 'ILMAISTASOJEN & TARJOAJIEN RAJAT')}
+              </div>
+              <div className="flex flex-col divide-y divide-[#202532] text-[11px]">
+                <div className="py-1.5 flex items-center justify-between gap-2">
+                  <span className="font-semibold text-[#F1F3F7]">Gemini 3.1 Flash Lite</span>
+                  <span className="font-mono text-[#B8FF00] text-[10.5px]">1,000 req/day · Free</span>
+                </div>
+                <div className="py-1.5 flex items-center justify-between gap-2">
+                  <span className="font-semibold text-[#F1F3F7]">Gemini 2.5 Flash</span>
+                  <span className="font-mono text-[#22AFC4] text-[10.5px]">250 req/day · Free</span>
+                </div>
+                <div className="py-1.5 flex items-center justify-between gap-2">
+                  <span className="font-semibold text-[#F1F3F7]">Antigravity / OpenCode</span>
+                  <span className="font-mono text-[#F59E0B] text-[10.5px]">Desktop PC · Free pool</span>
+                </div>
+                <div className="py-1.5 flex items-center justify-between gap-2">
+                  <span className="font-semibold text-[#F1F3F7]">Orbi Instant Tools</span>
+                  <span className="font-mono text-[#969EAE] text-[10.5px]">Unlimited · 0 tokens</span>
+                </div>
+              </div>
+              <div className="text-[10.5px] text-[#8B919D] pt-0.5 leading-relaxed">
+                {tr(
+                  lang,
+                  'Gemini free-tier daily quotas reset at midnight Pacific Time. Orbi Tools run locally without touching any API quota.',
+                  'Geminin ilmaisrajat nollautuvat keskiyöllä Tyynenmeren aikaa. Orbi Tools toimii paikallisesti ilman API-kulutusta.'
+                )}
+              </div>
+            </div>
+
+            {/* Footer Action Row */}
+            <div className="grid grid-cols-2 gap-2 pt-0.5">
+              <a
+                href="https://aistudio.google.com/usage"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-center gap-1.5 bg-[#181C24] border border-[#282E3B] rounded-[10px] px-3 py-2 text-[11px] font-bold text-[#F1F3F7] hover:border-[#B8FF00]/55 hover:text-[#B8FF00] transition-colors no-underline"
+              >
+                <span>{tr(lang, 'AI Studio Limits', 'AI Studio -rajat')}</span>
+                <span aria-hidden="true">↗</span>
+              </a>
+              <button
+                type="button"
+                onClick={onNewChat}
+                className="bg-[#181C24] border border-[#282E3B] rounded-[10px] px-3 py-2 text-[11px] font-bold text-[#F1F3F7] hover:border-[#EF4444]/60 hover:text-[#F87171] transition-colors cursor-pointer"
+              >
+                {tr(lang, 'Reset Chat', 'Tyhjennä chat')}
+              </button>
+            </div>
+
+            <div className="flex justify-between items-center pt-0.5">
               <button
                 type="button"
                 onClick={onResetUsage}
-                className="bg-[#181C24] border border-[#282E3B] rounded-[8px] px-3 py-1.5 text-[11px] font-semibold text-[#C7CDD6] hover:border-[#A3E635]/55 hover:text-[#A3E635] cursor-pointer"
+                className="text-[11px] font-semibold text-[#8B919D] hover:text-[#B8FF00] transition-colors cursor-pointer"
               >
-                {tr(lang, 'Reset counter', 'Nollaa laskuri')}
+                {tr(lang, 'Reset session counters', 'Nollaa istuntolaskurit')}
               </button>
-              <span className="text-[11px] text-[#8B919D]">Orbi v1.2.0</span>
+              <span className="text-[11px] text-[#8B919D] font-mono">Orbi v2.0</span>
             </div>
           </>
         )}
@@ -592,6 +696,48 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                     checked={config.reopenLastChat}
                     onChange={(e) => onUpdateConfig({ reopenLastChat: e.target.checked })}
                     className="accent-[#A3E635] w-4 h-4 cursor-pointer"
+                  />
+                </label>
+
+                <label className="bg-[#161A22] border border-[#242A37] rounded-[12px] p-3 flex items-center justify-between gap-3 cursor-pointer">
+                  <div>
+                    <div className="text-[12px] font-bold text-[#F1F3F5]">
+                      {tr(lang, 'Show popup on background activity', 'Näytä popup taustatoiminnassa')}
+                    </div>
+                    <div className="text-[11px] text-[#8B919D]">
+                      {tr(
+                        lang,
+                        'Auto-opens compact popup while listening, thinking, or answering when minimized (unless dismissed)',
+                        'Aukeaa automaattisesti kun Orbi kuuntelee, ajattelee tai vastaa pienennettynä'
+                      )}
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={config.popupOnBackground ?? true}
+                    onChange={(e) => onUpdateConfig({ popupOnBackground: e.target.checked })}
+                    className="accent-[#A3E635] w-4 h-4 cursor-pointer shrink-0"
+                  />
+                </label>
+
+                <label className="bg-[#161A22] border border-[#242A37] rounded-[12px] p-3 flex items-center justify-between gap-3 cursor-pointer">
+                  <div>
+                    <div className="text-[12px] font-bold text-[#F1F3F5]">
+                      {tr(lang, 'Always show mini popup when minimized', 'Näytä mini-popup aina pienennettynä')}
+                    </div>
+                    <div className="text-[11px] text-[#8B919D]">
+                      {tr(
+                        lang,
+                        'Keep the compact floating popup visible whenever Orbi is minimized',
+                        'Pidä kompakti kelluva popup näkyvillä aina kun Orbi on pienennetty'
+                      )}
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={config.popupWhenMinimized ?? false}
+                    onChange={(e) => onUpdateConfig({ popupWhenMinimized: e.target.checked })}
+                    className="accent-[#A3E635] w-4 h-4 cursor-pointer shrink-0"
                   />
                 </label>
 

@@ -6,19 +6,21 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { OrbiOrb } from './components/OrbiOrb';
 import { ChatView } from './components/ChatView';
 import { InlineSteps } from './components/InlineSteps';
+import { SpeechReviewBar } from './components/SpeechReviewBar';
 import { DesktopSidePanel, type PanelTab } from './Screens';
 import { Icon } from './icons';
 import { tr } from './lib/lang';
 import { getEngine, isPreview, onEvent } from './bridge';
-import type { Engine, EngineInfo, EngineMessage, QuickItem, StepEvent, TimerInfo } from './bridge';
+import type { AutoFixPair, Engine, EngineInfo, EngineMessage, QuickItem, StepEvent, TimerInfo } from './bridge';
 import type { ChatMessage, LangCode, OrbState, StepItem } from './types';
 
 let nextId = 1;
-const toChat = (m: EngineMessage): ChatMessage => ({
+const toChat = (m: EngineMessage, attachedSteps?: StepItem[]): ChatMessage => ({
   id: `m${nextId++}`,
   role: m.role,
   text: m.text,
   thinking: m.thinking || undefined,
+  steps: attachedSteps && attachedSteps.length > 0 ? attachedSteps : undefined,
   model: m.modelLabel || m.model || undefined,
   ts: m.ts,
 });
@@ -72,14 +74,27 @@ export const App: React.FC = () => {
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [quick, setQuick] = useState<QuickItem[]>([]);
   const [timers, setTimers] = useState<Timer[]>([]);
+  const [queued, setQueued] = useState<string[]>([]);
+  const [reviewDraft, setReviewDraft] = useState<{
+    alternatives: Record<string, string[]>;
+    autoFixes: AutoFixPair[];
+  } | null>(null);
   const [pinned, setPinned] = useState(false);
   const [compactPopup, setCompactPopup] = useState(false);
+  const [popupSaved, setPopupSaved] = useState(false);
+  const [popupTurnCount, setPopupTurnCount] = useState(0);
   const [copiedPopup, setCopiedPopup] = useState(false);
   const [capturingKey, setCapturingKey] = useState(false);
   const [clock, setClock] = useState(Date.now());
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const draftRef = useRef('');
   draftRef.current = draft;
+  const stepsRef = useRef<StepItem[]>([]);
+  stepsRef.current = steps;
+  const compactRef = useRef(false);
+  compactRef.current = compactPopup;
+  const popupSavedRef = useRef(false);
+  popupSavedRef.current = popupSaved;
   const lang: LangCode = info?.lang ?? 'en';
 
   useEffect(() => {
@@ -126,8 +141,11 @@ export const App: React.FC = () => {
     const t = (text ?? draftRef.current).trim();
     if (!t || !engine.current) return;
     if (text === undefined) setDraft('');
+    setReviewDraft(null);
     if (!busyRef.current) setSteps([]);
-    await engine.current.send(t, false);
+    const ephemeral = compactRef.current && !popupSavedRef.current;
+    if (compactRef.current) setPopupTurnCount((c) => c + 1);
+    await engine.current.send(t, false, ephemeral);
   }, []);
 
   // ---------------------------------------------------------------- engine events
@@ -140,16 +158,25 @@ export const App: React.FC = () => {
           setStatus(e.status);
           setBusy(e.state === 'thinking');
           break;
-        case 'message':
-          setMessages((prev) => [...prev, toChat(e)]);
+        case 'message': {
+          const attached = e.role === 'jarvis' && stepsRef.current.length > 0 ? [...stepsRef.current] : undefined;
+          setMessages((prev) => [...prev, toChat(e, attached)]);
           if (e.role === 'jarvis') setBusy(false);
           break;
+        }
         case 'step':
           addStep(e.event);
           break;
+        case 'queue':
+          setQueued(Array.isArray(e.items) ? e.items : []);
+          break;
         case 'draft':
+          // Never steal keyboard focus unless user clicks Edit
           setDraft(e.text);
-          window.setTimeout(() => inputRef.current?.focus(), 0);
+          setReviewDraft({
+            alternatives: e.alternatives ?? {},
+            autoFixes: e.autoFixes ?? [],
+          });
           break;
         case 'submit_draft':
           void send();
@@ -165,6 +192,13 @@ export const App: React.FC = () => {
         case 'timer':
           if (e.timers) setTimers(stamp(e.timers));
           break;
+        case 'popup':
+          setCompactPopup(Boolean(e.active));
+          if (e.active) {
+            setMenuOpen(false);
+            setSideOpen(false);
+          }
+          break;
         case 'quit':
           setStatus('…');
           break;
@@ -178,7 +212,7 @@ export const App: React.FC = () => {
         const start = await en.start();
         const { messages: msgs, timers: tm, quick: q, ...rest } = start;
         setInfo(rest);
-        setMessages(msgs.map(toChat));
+        setMessages(msgs.map((m) => toChat(m)));
         setQuick(q ?? []);
         setTimers(stamp(tm ?? []));
         setReady(true);
@@ -220,7 +254,7 @@ export const App: React.FC = () => {
   };
   const openChat = async (id: string) => {
     if (!engine.current) return;
-    setMessages((await engine.current.open_chat(id)).map(toChat));
+    setMessages((await engine.current.open_chat(id)).map((m) => toChat(m)));
     setSteps([]);
   };
   const answer = (ok: boolean, always = false) => {
@@ -242,6 +276,41 @@ export const App: React.FC = () => {
     },
     [compactPopup]
   );
+  const dismissCompactPopup = useCallback(() => {
+    setCompactPopup(false);
+    setMenuOpen(false);
+    if (!popupSavedRef.current && popupTurnCount > 0) {
+      void engine.current?.discard_popup_chat?.();
+      setPopupTurnCount(0);
+    }
+    void engine.current?.window('dismiss_popup', true);
+  }, [popupTurnCount]);
+
+  const savePopupChat = useCallback(async () => {
+    await engine.current?.save_popup_chat?.();
+    setPopupSaved(true);
+  }, []);
+
+  const detachPopupChat = useCallback(async () => {
+    await engine.current?.new_chat();
+    setPopupSaved(false);
+    setPopupTurnCount(0);
+    setMessages([]);
+    setSteps([]);
+  }, []);
+
+  const removeQueued = useCallback(async (idx: number) => {
+    setQueued((prev) => prev.filter((_, i) => i !== idx));
+    await engine.current?.remove_queued?.(idx);
+  }, []);
+
+  const cancelTimer = useCallback(async (label: string) => {
+    await engine.current?.cancel_timer?.(label);
+  }, []);
+
+  const speakMessage = useCallback((text: string) => {
+    void engine.current?.speak_text?.(text);
+  }, []);
   const captureTalkKey = async () => {
     if (!engine.current || capturingKey) return;
     setCapturingKey(true);
@@ -367,21 +436,39 @@ export const App: React.FC = () => {
     </>
   );
 
-  // ==================== ANDROID-STYLE COMPACT FLOATING POPUP MODE ====================
+  // ==================== ANDROID-STYLE FLOATING QUICK POPUP / COMPACT MODE ====================
   if (compactPopup) {
+    const popupLiveTitle =
+      state === 'listening'
+        ? tr(lang, 'Listening…', 'Kuuntelen…')
+        : state === 'thinking'
+          ? tr(lang, 'Thinking…', 'Ajattelen…')
+          : state === 'speaking'
+            ? tr(lang, 'Speaking', 'Puhun')
+            : state === 'error'
+              ? tr(lang, 'Error', 'Virhe')
+              : tr(lang, 'Ready', 'Valmis');
+
+    const topQuick = quick.slice(0, 5);
+
     return (
       <div
-        className="h-screen w-screen overflow-hidden bg-[#0A0B0E] text-[#F1F3F7] p-2 select-none flex flex-col"
+        className="h-screen w-screen overflow-hidden bg-[#0A0B0E] text-[#F1F3F7] p-1.5 select-none flex flex-col"
         data-clock={clock}
       >
         <div
-          className={`flex-1 min-h-0 flex flex-col bg-[#0E1015] border ${popupBorderClass} rounded-[22px] p-3 gap-2 shadow-2xl transition-colors`}
+          className={`flex-1 min-h-0 flex flex-col bg-[#12141A]/[0.97] border-[1.5px] ${popupBorderClass} rounded-[24px] p-3 pt-2 gap-2 transition-colors duration-200`}
         >
-          {/* Compact Android AssistOverlay header */}
-          <div className="flex items-center gap-2 shrink-0">
+          {/* Top drag handle pill */}
+          <div className="pywebview-drag-region w-full flex justify-center py-0.5 cursor-grab active:cursor-grabbing shrink-0">
+            <div className="w-9 h-[3.5px] rounded-full bg-[#2B3140]" />
+          </div>
+
+          {/* Compact header: 26px Orb + live state title + model trigger + Open Full App + Close × */}
+          <div className="pywebview-drag-region flex items-center gap-2 shrink-0">
             <OrbiOrb
               state={state}
-              size={28}
+              size={26}
               audioLevel={listening ? 0.65 : 0}
               reducedMotion={false}
               glowIntensity={1.0}
@@ -389,19 +476,22 @@ export const App: React.FC = () => {
               onPress={() => void engine.current?.talk_start()}
               onRelease={() => void engine.current?.talk_stop()}
             />
-            <span className="text-[14px] font-extrabold tracking-[1.4px] text-[#F1F3F7] shrink-0">ORBI</span>
-
-            <div className="relative min-w-0 flex-1">
-              <button
-                type="button"
-                onClick={() => setMenuOpen((o) => !o)}
-                className="max-w-full inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[#B8FF00] hover:text-[#D8FF78] truncate cursor-pointer"
-                title={tr(lang, 'Switch model', 'Vaihda malli')}
-              >
-                <span className="truncate">{info ? info.modelLabel || info.modeName : '…'}</span>
-                <span className="text-[9px] text-[#969EAE]">▾</span>
-              </button>
-              {modelDropdown}
+            <div className="min-w-0 flex-1 flex flex-col leading-tight">
+              <span className={`font-display text-[13.5px] font-bold truncate ${stateColor}`}>
+                {popupLiveTitle}
+              </span>
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setMenuOpen((o) => !o)}
+                  className="max-w-full inline-flex items-center gap-1 text-[10.5px] font-semibold text-[#969EAE] hover:text-[#B8FF00] truncate cursor-pointer"
+                  title={tr(lang, 'Switch model', 'Vaihda malli')}
+                >
+                  <span className="truncate">{info ? info.modelLabel || info.modeName : '…'}</span>
+                  <span className="text-[9px]">▾</span>
+                </button>
+                {modelDropdown}
+              </div>
             </div>
 
             <button
@@ -420,45 +510,82 @@ export const App: React.FC = () => {
             <button
               type="button"
               onClick={() => toggleCompactPopup(false)}
-              title={tr(lang, 'Expand to full desktop window', 'Laajenna täyteen ikkunaan')}
-              className="h-[28px] px-2.5 rounded-full bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00] hover:text-[#B8FF00] text-[11px] font-bold text-[#F1F3F7] cursor-pointer shrink-0 transition-colors"
+              title={tr(lang, 'Open Full App', 'Avaa täysi ikkuna')}
+              className="h-[28px] px-2.5 rounded-full bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00] hover:text-[#B8FF00] text-[11px] font-bold text-[#F1F3F7] cursor-pointer shrink-0 whitespace-nowrap transition-colors"
             >
-              {tr(lang, 'Expand', 'Laajenna')}
+              {tr(lang, 'Open Full', 'Avaa')}
+            </button>
+
+            <button
+              type="button"
+              onClick={dismissCompactPopup}
+              title={tr(lang, 'Close popup (×)', 'Sulje popup')}
+              className="w-[28px] h-[28px] rounded-full bg-[#191C24] border border-[#2B3140] hover:border-[#FF5A6E] hover:text-[#FF5A6E] text-[12px] font-bold text-[#969EAE] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+            >
+              ×
             </button>
           </div>
 
-          {/* Compact content: Live status + Android inline steps + latest exchange */}
-          <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-2 pr-0.5 select-text">
-            {liveStatusText && (
-              <div className={`text-[12px] font-semibold ${stateColor}`}>{liveStatusText}</div>
-            )}
+          {/* Horizontal row of top 5 quick/custom command chips when ready */}
+          {state === 'idle' && topQuick.length > 0 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 shrink-0">
+              {topQuick.map((q) => {
+                const isCustom = Boolean(q.trigger) || q.accent === 'lime';
+                return (
+                  <button
+                    key={q.id}
+                    type="button"
+                    onClick={() => void send(q.cmd)}
+                    title={q.cmd}
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+                      isCustom
+                        ? 'bg-[#1D2808]/80 border-[#B8FF00]/40 text-[#B8FF00] hover:bg-[#1D2808] hover:border-[#B8FF00]'
+                        : 'bg-[#191C24] border-[#2B3140] text-[#F1F3F7] hover:bg-[#222631] hover:border-[#B8FF00]/50'
+                    }`}
+                  >
+                    {isCustom && <span className="text-[10px]">⚡</span>}
+                    <span>{q.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
-            {steps.length > 0 && <InlineSteps lang={lang} steps={steps} busy={busy} compact />}
-
+          {/* Compact content: latest exchange or ready hint */}
+          <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-1.5 pr-0.5 select-text">
             {latestAnswer ? (
               <div className="flex flex-col gap-1.5">
                 {latestUser && (
-                  <div className="self-end max-w-[85%] bg-[#1D2808] border border-[#B8FF00]/35 rounded-[14px] rounded-br-[4px] px-3 py-1.5 text-[12.5px] text-[#F1F3F7] leading-snug">
+                  <div className="self-end max-w-[85%] bg-[#1D2808] border border-[#B8FF00]/38 rounded-[16px] rounded-br-[5px] px-3 py-1.5 text-[12.5px] text-[#F1F3F7] leading-snug">
                     {latestUser.text}
                   </div>
                 )}
-                <div className="bg-[#12141A] border border-[#1E222D] rounded-[14px] rounded-bl-[4px] px-3 py-2 flex flex-col gap-1">
+                <div className="bg-[#191C24]/70 border border-[#1E222D] rounded-[16px] rounded-bl-[5px] px-3 py-2 flex flex-col gap-1">
                   <div className="text-[13px] text-[#F1F3F7] whitespace-pre-wrap leading-relaxed">
                     {latestAnswer.text}
                   </div>
-                  <div className="flex items-center justify-between pt-0.5">
-                    <span className="text-[10.5px] text-[#646C7C]">{latestAnswer.model || 'Orbi'}</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigator.clipboard?.writeText(latestAnswer.text).catch(() => {});
-                        setCopiedPopup(true);
-                        window.setTimeout(() => setCopiedPopup(false), 1200);
-                      }}
-                      className="text-[10.5px] font-semibold text-[#969EAE] hover:text-[#B8FF00] cursor-pointer"
-                    >
-                      {copiedPopup ? tr(lang, 'Copied ✓', 'Kopioitu ✓') : tr(lang, 'Copy', 'Kopioi')}
-                    </button>
+                  <div className="flex items-center justify-between pt-0.5 gap-2">
+                    <span className="text-[10.5px] text-[#646C7C] truncate">{latestAnswer.model || 'Orbi'}</span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => speakMessage(latestAnswer.text)}
+                        className="text-[10.5px] font-semibold text-[#969EAE] hover:text-[#38BDF8] cursor-pointer whitespace-nowrap"
+                      >
+                        {tr(lang, 'Speak', 'Puhu')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(latestAnswer.text).catch(() => {});
+                          setCopiedPopup(true);
+                          window.setTimeout(() => setCopiedPopup(false), 1200);
+                        }}
+                        className="text-[10.5px] font-semibold text-[#969EAE] hover:text-[#B8FF00] cursor-pointer whitespace-nowrap"
+                      >
+                        {copiedPopup ? tr(lang, 'Copied ✓', 'Kopioitu ✓') : tr(lang, 'Copy', 'Kopioi')}
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -469,8 +596,66 @@ export const App: React.FC = () => {
             )}
           </div>
 
-          {/* Compact Android AssistOverlay input row */}
-          <div className="flex items-end gap-1.5 shrink-0 pt-1">
+          {/* Floating Live Steps Pill above popup composer */}
+          <InlineSteps lang={lang} state={state} status={status} steps={steps} busy={busy} compact />
+
+          {/* Tap-a-Word speech review bar in popup */}
+          {reviewDraft && draft.trim() && (
+            <SpeechReviewBar
+              lang={lang}
+              text={draft}
+              alternatives={reviewDraft.alternatives}
+              autoFixes={reviewDraft.autoFixes}
+              compact
+              onChangeText={(next) => setDraft(next)}
+              onEdit={() => {
+                setReviewDraft(null);
+                window.setTimeout(() => inputRef.current?.focus(), 0);
+              }}
+              onSend={() => void send()}
+              onDiscard={() => {
+                setDraft('');
+                setReviewDraft(null);
+                void engine.current?.drop_draft();
+              }}
+            />
+          )}
+
+          {/* Ephemeral save / discard footer after Orbi answers in popup */}
+          {latestAnswer && (
+            <div className="flex items-center justify-between gap-2 px-1 shrink-0">
+              {popupSaved ? (
+                <>
+                  <span className="text-[11px] font-semibold text-[#B8FF00] truncate">
+                    {tr(lang, 'Saved · next voice continues here', 'Tallennettu · seuraava puhe jatkaa tätä')}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void detachPopupChat()}
+                    className="h-[24px] px-2.5 rounded-full bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00] text-[10.5px] font-bold text-[#F1F3F7] cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    {tr(lang, 'New', 'Uusi')}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void savePopupChat()}
+                    className="h-[24px] px-2.5 rounded-full bg-[#1D2808] border border-[#B8FF00]/45 hover:border-[#B8FF00] text-[11px] font-bold text-[#B8FF00] cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    {tr(lang, 'Save chat', 'Tallenna chat')}
+                  </button>
+                  <span className="text-[10.5px] text-[#646C7C] truncate">
+                    {tr(lang, 'Close (×) to discard', 'Sulje (×) hylätäksesi')}
+                  </span>
+                </>
+              )}
+            </div>
+          )}
+
+          {/* Compact input row */}
+          <div className="flex items-end gap-1.5 shrink-0 pt-0.5">
             <textarea
               ref={inputRef}
               value={draft}
@@ -478,10 +663,13 @@ export const App: React.FC = () => {
               onKeyDown={onKeyDown}
               onChange={(e) => {
                 setDraft(e.target.value);
-                if (!e.target.value) void engine.current?.drop_draft();
+                if (!e.target.value) {
+                  setReviewDraft(null);
+                  void engine.current?.drop_draft();
+                }
               }}
               placeholder={tr(lang, 'Message Orbi…', 'Viesti Orbille…')}
-              className="flex-1 min-w-0 min-h-[38px] max-h-20 resize-none bg-[#12141A] border border-[#2B3140] focus:border-[#B8FF00] rounded-[19px] px-3.5 py-2 text-[13px] text-[#F1F3F7] placeholder-[#646C7C] outline-none select-text leading-snug transition-colors"
+              className="flex-1 min-w-0 min-h-[36px] max-h-20 resize-none bg-[#191C24] border border-[#2B3140] focus:border-[#B8FF00] rounded-[18px] px-3.5 py-2 text-[13px] text-[#F1F3F7] placeholder-[#646C7C] outline-none select-text leading-snug transition-colors"
             />
             <button
               type="button"
@@ -492,22 +680,22 @@ export const App: React.FC = () => {
               onMouseLeave={() => {
                 if (listening) void engine.current?.talk_stop();
               }}
-              className={`h-[38px] w-[38px] rounded-full border flex items-center justify-center cursor-pointer shrink-0 transition-colors ${
+              className={`h-[36px] w-[36px] rounded-full border flex items-center justify-center cursor-pointer shrink-0 transition-colors ${
                 listening
                   ? 'bg-[#B8FF00] border-[#B8FF00] text-[#0A0B0E]'
                   : 'bg-[#191C24] border-[#2B3140] text-[#B8FF00] hover:border-[#B8FF00]'
               }`}
             >
-              <Icon name="mic" size={16} />
+              <Icon name="mic" size={15} />
             </button>
             {busy ? (
               <button
                 type="button"
                 onClick={() => void engine.current?.stop()}
                 aria-label="stop"
-                className="h-[38px] w-[38px] rounded-full bg-[#2C1218] border border-[#FF5A6E] text-[#FF5A6E] flex items-center justify-center cursor-pointer shrink-0"
+                className="h-[36px] w-[36px] rounded-full bg-[#2C1218] border border-[#FF5A6E] text-[#FF5A6E] flex items-center justify-center cursor-pointer shrink-0"
               >
-                <Icon name="stop" size={15} />
+                <Icon name="stop" size={14} />
               </button>
             ) : (
               <button
@@ -515,9 +703,9 @@ export const App: React.FC = () => {
                 onClick={() => void send()}
                 disabled={!draft.trim()}
                 aria-label="send"
-                className="h-[38px] w-[38px] rounded-full bg-[#B8FF00] hover:bg-[#C9FF3A] disabled:bg-[#191C24] disabled:text-[#646C7C] disabled:border disabled:border-[#2B3140] text-[#0A0B0E] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                className="h-[36px] w-[36px] rounded-full bg-[#B8FF00] hover:bg-[#C9FF3A] disabled:bg-[#191C24] disabled:text-[#646C7C] disabled:border disabled:border-[#2B3140] text-[#0A0B0E] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
               >
-                <Icon name="send" size={15} />
+                <Icon name="send" size={14} />
               </button>
             )}
           </div>
@@ -555,34 +743,33 @@ export const App: React.FC = () => {
       </div>
 
       {quick.length > 0 && (
-        <div className="flex items-center justify-center gap-1.5 flex-wrap max-w-xl pt-2">
-          {quick.map((q) => (
+        <div className="flex flex-col items-center gap-2 max-w-xl pt-2">
+          <div className="font-display text-[10px] font-bold uppercase tracking-[1.1px] text-[#646C7C]">
+            {tr(lang, 'INSTANT COMMANDS (NO KEY NEEDED)', 'PIKAKOMENNOT (TOIMII PAIKALLISESTI)')}
+          </div>
+          <div className="flex items-center justify-center gap-1.5 flex-wrap">
+            {quick.map((q) => (
+              <button
+                key={q.id}
+                type="button"
+                onClick={() => void send(q.cmd)}
+                title={q.cmd}
+                className={`border rounded-full px-3.5 py-1.5 text-[12px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                  QUICK_ACCENT[q.accent] ?? QUICK_ACCENT.neutral
+                }`}
+              >
+                {q.label}
+              </button>
+            ))}
             <button
-              key={q.id}
               type="button"
-              onClick={() => void send(q.cmd)}
-              title={q.cmd}
-              className={`border rounded-[14px] px-3 py-1 text-[12px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
-                QUICK_ACCENT[q.accent] ?? QUICK_ACCENT.neutral
-              }`}
+              onClick={() => openPanel('settings', 'quick')}
+              title={tr(lang, 'Edit Quick Bar shortcuts', 'Muokkaa pikapalkkia')}
+              className="bg-[#12141A] border border-[#1E222D] hover:border-[#B8FF00] hover:text-[#B8FF00] hover:bg-[#1D2808] rounded-full px-3 py-1.5 text-[11.5px] font-semibold text-[#969EAE] cursor-pointer whitespace-nowrap transition-colors"
             >
-              {q.label}
+              {tr(lang, '✎ Edit', '✎ Muokkaa')}
             </button>
-          ))}
-          <button
-            type="button"
-            onClick={() => openPanel('settings', 'quick')}
-            title={tr(lang, 'Edit Quick Bar shortcuts', 'Muokkaa pikapalkkia')}
-            className="bg-[#12141A] border border-[#1E222D] hover:border-[#B8FF00] hover:text-[#B8FF00] hover:bg-[#1D2808] rounded-[14px] px-2.5 py-1 text-[11.5px] font-semibold text-[#969EAE] cursor-pointer transition-colors"
-          >
-            {tr(lang, '✎ Edit', '✎ Muokkaa')}
-          </button>
-        </div>
-      )}
-
-      {steps.length > 0 && (
-        <div className="w-full max-w-lg pt-2 text-left">
-          <InlineSteps lang={lang} steps={steps} busy={busy} onOpenSidePanel={() => openPanel('steps')} />
+          </div>
         </div>
       )}
     </div>
@@ -683,16 +870,6 @@ export const App: React.FC = () => {
 
             <button
               type="button"
-              onClick={() => toggleCompactPopup(true)}
-              title={tr(lang, 'Switch to compact floating popup', 'Vaihda kompaktiin kelluvaan popup-ikkunaan')}
-              className="bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00]/60 hover:text-[#B8FF00] rounded-[11px] px-2.5 h-[28px] text-[11.5px] font-semibold text-[#969EAE] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
-            >
-              <Icon name="compact" size={13} />
-              <span>{tr(lang, 'Popup', 'Popup')}</span>
-            </button>
-
-            <button
-              type="button"
               onClick={() => openPanel('settings')}
               title={tr(lang, 'Open side Settings panel', 'Avaa asetukset sivupaneeliin')}
               className={`w-[30px] h-[28px] rounded-[11px] border flex items-center justify-center cursor-pointer transition-colors ${
@@ -738,13 +915,29 @@ export const App: React.FC = () => {
 
             {timers.map((t, i) => {
               const left = Math.max(0, t.remaining - Math.floor((clock - t.at) / 1000));
+              const isAction = Boolean(t.is_action);
               return (
                 <span
                   key={`t${i}`}
-                  className="inline-flex items-center gap-1.5 bg-[#1D2808] border border-[#B8FF00]/45 text-[#B8FF00] rounded-[14px] px-3 h-[30px] text-[11.5px] font-mono font-bold whitespace-nowrap tabular-nums"
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 h-[30px] text-[11.5px] font-mono font-bold whitespace-nowrap tabular-nums border ${
+                    isAction
+                      ? 'bg-[#2B2009] border-[#FFB020]/50 text-[#FFB020]'
+                      : 'bg-[#1D2808] border-[#B8FF00]/45 text-[#B8FF00]'
+                  }`}
                 >
-                  ⏱ {t.label ? `${t.label} ` : ''}
-                  {mmss(left)}
+                  <span>{isAction ? '⚡' : '⏱'}</span>
+                  <span>
+                    {t.label ? `${t.label} ` : ''}
+                    {mmss(left)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void cancelTimer(t.label)}
+                    title={tr(lang, 'Cancel timer', 'Peruuta ajastin')}
+                    className="ml-0.5 w-4 h-4 rounded-full hover:bg-black/30 flex items-center justify-center text-[11px] leading-none cursor-pointer"
+                  >
+                    ×
+                  </button>
                 </span>
               );
             })}
@@ -760,7 +953,7 @@ export const App: React.FC = () => {
                 type="button"
                 onClick={() => void send(q.cmd)}
                 title={q.cmd}
-                className={`border rounded-[14px] px-2.5 py-1 text-[11.5px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                className={`border rounded-full px-2.5 py-1 text-[11.5px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
                   QUICK_ACCENT[q.accent] ?? QUICK_ACCENT.neutral
                 }`}
               >
@@ -771,38 +964,83 @@ export const App: React.FC = () => {
               type="button"
               onClick={() => openPanel('settings', 'quick')}
               title={tr(lang, 'Edit Quick Bar shortcuts', 'Muokkaa pikapalkkia')}
-              className="bg-[#12141A] border border-[#1E222D] hover:border-[#B8FF00] hover:text-[#B8FF00] hover:bg-[#1D2808] rounded-[14px] px-2.5 py-1 text-[11px] font-semibold text-[#969EAE] cursor-pointer transition-colors"
+              className="bg-[#12141A] border border-[#1E222D] hover:border-[#B8FF00] hover:text-[#B8FF00] hover:bg-[#1D2808] rounded-full px-2.5 py-1 text-[11px] font-semibold text-[#969EAE] cursor-pointer whitespace-nowrap transition-colors"
             >
               {tr(lang, '✎ Edit', '✎ Muokkaa')}
             </button>
           </div>
         )}
 
-        {/* 3. Wide Desktop Chat Stream (with Android-style inline collapsible Steps inside the flow!) */}
+        {/* 3. Wide Desktop Chat Stream */}
         <main className="flex-1 min-h-0 flex flex-col select-text">
           <ChatView
             lang={lang}
             messages={messages}
             empty={emptyChatHero}
-            footer={
-              steps.length > 0 ? (
-                <div className="pt-1">
-                  <InlineSteps lang={lang} steps={steps} busy={busy} onOpenSidePanel={() => openPanel('steps')} />
-                </div>
-              ) : undefined
-            }
             onOpenSavedTrace={() => openPanel('steps')}
+            onSpeakMessage={speakMessage}
           />
         </main>
 
-        {/* 4. Subtle 1-line Android live status ribbon (only visible while actively listening/thinking/speaking/error!) */}
-        {messages.length > 0 && liveStatusText && (
-          <div className={`px-2 text-[12px] font-semibold truncate shrink-0 ${stateColor}`}>
-            {liveStatusText}
+        {/* 4. Centered Floating Live Steps Pill right above the composer */}
+        <InlineSteps
+          lang={lang}
+          state={state}
+          status={status}
+          steps={steps}
+          busy={busy}
+          onOpenSidePanel={() => openPanel('steps')}
+        />
+
+        {/* 5. Stacked Queued Follow-Up Messages above the composer */}
+        {queued.length > 0 && (
+          <div className="flex flex-col gap-1 shrink-0 orbi-fade-in">
+            {queued.map((qText, idx) => (
+              <div
+                key={`q-${idx}-${qText.slice(0, 12)}`}
+                className="flex items-center gap-2 bg-[#12141A] border border-[#2B3140] rounded-[12px] px-3 py-1.5"
+              >
+                {idx === 0 && (
+                  <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#FFB020] bg-[#2B2009] border border-[#FFB020]/35 rounded-full px-2 py-0.5 whitespace-nowrap shrink-0">
+                    QUEUED ({queued.length})
+                  </span>
+                )}
+                <span className="flex-1 min-w-0 text-[12.5px] text-[#CFD5E2] truncate">{qText}</span>
+                <button
+                  type="button"
+                  onClick={() => void removeQueued(idx)}
+                  title={tr(lang, 'Remove from queue', 'Poista jonosta')}
+                  className="w-5 h-5 rounded-full text-[#969EAE] hover:text-[#FF5A6E] hover:bg-[#2C1218] flex items-center justify-center text-[12px] cursor-pointer shrink-0 transition-colors"
+                >
+                  ×
+                </button>
+              </div>
+            ))}
           </div>
         )}
 
-        {/* 5. Circular Composer Dock */}
+        {/* 6. Tap-a-Word Speech Review Bar (never steals keyboard focus unless Edit is clicked) */}
+        {reviewDraft && draft.trim() && (
+          <SpeechReviewBar
+            lang={lang}
+            text={draft}
+            alternatives={reviewDraft.alternatives}
+            autoFixes={reviewDraft.autoFixes}
+            onChangeText={(next) => setDraft(next)}
+            onEdit={() => {
+              setReviewDraft(null);
+              window.setTimeout(() => inputRef.current?.focus(), 0);
+            }}
+            onSend={() => void send()}
+            onDiscard={() => {
+              setDraft('');
+              setReviewDraft(null);
+              void engine.current?.drop_draft();
+            }}
+          />
+        )}
+
+        {/* 7. Circular Composer Dock */}
         <footer className="pt-2 border-t border-[#1E222D] flex items-end gap-2 shrink-0">
           <button
             type="button"
@@ -891,6 +1129,8 @@ export const App: React.FC = () => {
           tab={sideTab}
           settingsSub={settingsSub}
           engine={engine.current}
+          info={info}
+          messages={messages}
           lang={lang}
           muted={!!info?.muted}
           steps={steps}
@@ -902,6 +1142,7 @@ export const App: React.FC = () => {
           onQuick={setQuick}
           onRunCommand={(cmd) => void send(cmd)}
           onOpenChat={openChat}
+          onNewChat={newChat}
         />
       )}
 

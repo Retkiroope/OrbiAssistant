@@ -363,13 +363,16 @@ export const QuickBarBuilder: React.FC<QuickBarBuilderProps> = ({ lang, items, o
         )}
       </div>
 
-      {/* 2. Block-Based OrbiTools Combo Builder (zero broken free-typing!) */}
-      <div className="bg-[#161922] border border-[#1E222D] rounded-[16px] p-3 flex flex-col gap-2.5">
+      {/* 2. Block-Based OrbiTools Combo Builder (Android v2.0 visual style, zero broken free-typing!) */}
+      <div className="bg-[#161922] border border-[#1E222D] rounded-[16px] p-3.5 flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
-          <div className="text-[12px] font-extrabold text-[#B8FF00]">
-            {editingId
-              ? tr(lang, 'Edit Block Shortcut', 'Muokkaa palikkapikakomentoa')
-              : tr(lang, 'Build Shortcut from OrbiTools Blocks', 'Rakenna pikakomento OrbiTools-palikoista')}
+          <div className="flex items-center gap-1.5 text-[11.5px] font-extrabold uppercase tracking-[1.1px] text-[#B8FF00]">
+            <span>⚡</span>
+            <span>
+              {editingId
+                ? tr(lang, 'EDIT CUSTOM COMMAND', 'MUOKKAA PIKAKOMENTOA')
+                : tr(lang, 'CUSTOM INSTANT COMMANDS', 'OMAT PIKAKOMENNOT')}
+            </span>
           </div>
           {editingId && (
             <button
@@ -405,23 +408,23 @@ export const QuickBarBuilder: React.FC<QuickBarBuilderProps> = ({ lang, items, o
           <input
             value={triggerIn}
             onChange={(e) => setTriggerIn(e.target.value)}
-            placeholder={tr(lang, 'Optional voice trigger (e.g. "gaming mode")', 'Valinnainen äänikomento (esim. "pelitila")')}
+            placeholder={tr(lang, 'When I say or type… (optional voice trigger)', 'Kun sanon tai kirjoitan… (valinnainen)')}
             className={`${inputCls} w-full`}
           />
         </div>
 
-        {/* Main Block Palette (Common + User-Pinned OrbiTools) */}
+        {/* Customizable Parameter Blocks (Lime-bordered pills matching Android v2.0!) */}
         <div className="flex flex-col gap-1.5">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-extrabold uppercase tracking-[1px] text-[#646C7C]">
-              {tr(lang, 'ORBITOOLS BLOCKS (TAP TO ADD)', 'ORBITOOLS-PALIKAT (KLIKKAA LISÄTÄKSESI)')}
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] font-extrabold uppercase tracking-[1px] text-[#B8FF00]/90">
+              {tr(lang, 'CUSTOMIZABLE BLOCKS (TAP TO PICK VALUE)', 'MUOKATTAVAT PALIKAT (VALITSE ARVO)')}
             </span>
             <button
               type="button"
               onClick={() => setShowMore((v) => !v)}
-              className={`text-[11px] font-bold px-2 py-0.5 rounded-[8px] border cursor-pointer transition-colors ${
+              className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border cursor-pointer transition-colors shrink-0 ${
                 showMore
-                  ? 'bg-[#1D2808] border-[#B8FF00]/55 text-[#B8FF00]'
+                  ? 'bg-[#1D2808] border-[#B8FF00]/65 text-[#B8FF00]'
                   : 'bg-[#191C24] border-[#2B3140] text-[#969EAE] hover:text-[#F1F3F7] hover:border-[#3D4559]'
               }`}
             >
@@ -432,26 +435,46 @@ export const QuickBarBuilder: React.FC<QuickBarBuilderProps> = ({ lang, items, o
           </div>
 
           <div className="flex flex-wrap gap-1.5">
-            {mainBlocks.map((b) => {
-              const isSelected = Boolean(b.param && activeParam === b.param);
-              return (
+            {mainBlocks
+              .filter((b) => Boolean(b.param))
+              .map((b) => {
+                const isSelected = activeParam === b.param;
+                return (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => handleBlockClick(b)}
+                    className={`rounded-full px-3 py-1 text-[11.5px] font-semibold border cursor-pointer transition-colors ${
+                      isSelected
+                        ? 'bg-[#26350B] border-[#B8FF00] text-[#B8FF00] shadow-[0_0_12px_rgba(184,255,0,0.18)]'
+                        : 'bg-[#141A0C] border-[#B8FF00]/45 text-[#C8FF3A] hover:border-[#B8FF00] hover:bg-[#1D2808]'
+                    }`}
+                  >
+                    + {lang === 'fi' ? b.labelFi : b.label}
+                  </button>
+                );
+              })}
+          </div>
+        </div>
+
+        {/* One-Tap Instant Actions (Clean neutral dark pills matching Android v2.0!) */}
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[10px] font-extrabold uppercase tracking-[1px] text-[#646C7C]">
+            {tr(lang, 'ONE-TAP INSTANT ACTIONS', 'YHDEN NAPAUTUKSEN TOIMINNOT')}
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {mainBlocks
+              .filter((b) => !b.param)
+              .map((b) => (
                 <button
                   key={b.id}
                   type="button"
                   onClick={() => handleBlockClick(b)}
-                  className={`rounded-[10px] px-2.5 py-1 text-[11.5px] font-semibold border cursor-pointer transition-colors ${
-                    isSelected
-                      ? 'bg-[#102E40] border-[#38BDF8] text-[#38BDF8]'
-                      : b.param
-                        ? 'bg-[#0B2230] border-[#38BDF8]/40 text-[#38BDF8] hover:border-[#38BDF8]'
-                        : 'bg-[#191C24] border-[#2B3140] text-[#F1F3F7] hover:border-[#B8FF00]/55 hover:text-[#B8FF00]'
-                  }`}
+                  className="rounded-full px-3 py-1 text-[11.5px] font-semibold border bg-[#12141A] border-[#262C38] text-[#F1F3F7] hover:border-[#B8FF00]/55 hover:text-[#B8FF00] cursor-pointer transition-colors"
                 >
                   + {lang === 'fi' ? b.labelFi : b.label}
-                  {b.param ? ' ▾' : ''}
                 </button>
-              );
-            })}
+              ))}
           </div>
         </div>
 

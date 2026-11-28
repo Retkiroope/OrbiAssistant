@@ -167,6 +167,9 @@ class Engine:
         self.state = state
         self.emit({"type": "state", "state": state, "status": status})
 
+    def _emit_queue(self) -> None:
+        self.emit({"type": "queue", "items": [str(item[0]) for item in self.queue]})
+
     def _message(self, role: str, text: str, model: str = "", save: bool = True) -> None:
         ts = datetime.now().strftime("%H:%M")
         if save:
@@ -311,7 +314,7 @@ class Engine:
         self._info_changed()
 
     # ------------------------------------------------------------ sending
-    def send(self, text: str, spoken: bool = False) -> None:
+    def send(self, text: str, spoken: bool = False, ephemeral: bool = False) -> None:
         """The user sent this (typed, or a checked voice draft). Runs in a worker thread."""
         text = (text or "").strip()
         if not text:
@@ -324,20 +327,53 @@ class Engine:
             self._draft_heard = None
             spoken = True
         if self.busy:
-            self.queue.append((text, spoken))
-            self._message("note", t("Queued: I'll do it after this answer.", "Jonossa: teen sen tämän vastauksen jälkeen."),
-                          save=False)
+            self.queue.append((text, spoken, bool(ephemeral)))
+            self._emit_queue()
             return
-        self._message("user", text)
+        if not hasattr(self, "_ephemeral_buffer"):
+            self._ephemeral_buffer: list = []
+        if ephemeral:
+            self._ephemeral_buffer.append(("user", text, "", datetime.now().strftime("%H:%M")))
+        self._message("user", text, save=not ephemeral)
         self.busy = True
         self.cancelled = False
         if self.voice is not None:
             self.voice.stop()
-        threading.Thread(target=self._process, args=(text, spoken), daemon=True).start()
+        threading.Thread(target=self._process, args=(text, spoken, bool(ephemeral)), daemon=True).start()
+
+    def remove_queued(self, index: int) -> list:
+        try:
+            idx = int(index)
+            if 0 <= idx < len(self.queue):
+                self.queue.pop(idx)
+        except Exception:
+            pass
+        self._emit_queue()
+        return [str(item[0]) for item in self.queue]
+
+    def save_popup_chat(self) -> bool:
+        """Persist ephemeral popup messages into chat history so follow-ups continue saved."""
+        buf = list(getattr(self, "_ephemeral_buffer", []))
+        if not buf:
+            return True
+        try:
+            self.log.start()
+            for role, text, model, ts in buf:
+                self.log.add(role, text, model, ts=ts)
+            self._ephemeral_buffer = []
+            return True
+        except Exception:
+            return False
+
+    def discard_popup_chat(self) -> bool:
+        """Discard unsaved ephemeral popup buffer without polluting saved chats."""
+        self._ephemeral_buffer = []
+        return True
 
     def stop(self) -> None:
         self.cancelled = True
         self.queue.clear()
+        self._emit_queue()
         self.assistant.stop()
         if self.voice is not None:
             self.voice.stop()
@@ -353,7 +389,7 @@ class Engine:
         return voice_mod.LiveVoice(self.voice, spoken or bool(self.cfg.get("read_typed_replies", False)), "",
                                    on_start=lambda: self._state("speaking", ""))
 
-    def _process(self, text: str, spoken: bool) -> None:
+    def _process(self, text: str, spoken: bool, ephemeral: bool = False) -> None:
         live = None
         self._turn_used_orbi_tools = False
         try:
@@ -379,7 +415,11 @@ class Engine:
             answer, summary = voice_mod.split_summary(answer)
             shown = thinking.join(think, answer)
             if model:
-                self._message("jarvis", shown, model)
+                if ephemeral:
+                    if not hasattr(self, "_ephemeral_buffer"):
+                        self._ephemeral_buffer = []
+                    self._ephemeral_buffer.append(("jarvis", shown, model, datetime.now().strftime("%H:%M")))
+                self._message("jarvis", shown, model, save=not ephemeral)
             else:
                 self._message("note", shown, save=False)
             if live and live.started:          # already speaking while it was written: say the rest
@@ -400,14 +440,65 @@ class Engine:
         if not self.cancelled:
             self._state("idle", "")
             if self.queue:
-                text, spoken = self.queue.pop(0)
-                self.send(text, spoken)
+                nxt = self.queue.pop(0)
+                self._emit_queue()
+                nxt_text = nxt[0]
+                nxt_spoken = nxt[1] if len(nxt) > 1 else False
+                nxt_ephemeral = nxt[2] if len(nxt) > 2 else False
+                self.send(nxt_text, nxt_spoken, ephemeral=nxt_ephemeral)
 
     def _say(self, text: str) -> None:
         if self.voice is None or self.voice.muted or not text:
             return
         self._state("speaking", "")
-        self.voice.say(text)
+        try:
+            self.voice.say(text)
+        except Exception as e:
+            print(f"voice error: {e}")
+
+    def speak_text(self, text: str) -> bool:
+        """Speak any assistant reply on demand when user clicks the Speak icon."""
+        clean = thinking.strip(str(text or "")).strip()
+        if self.voice is None or not clean:
+            return False
+        def _run():
+            try:
+                self.voice.stop()
+                self._state("speaking", "")
+                self.voice.say(clean, force=True)
+            except Exception as e:
+                print(f"speak_text error: {e}")
+            finally:
+                if not self.busy:
+                    self._state("idle", "")
+        threading.Thread(target=_run, daemon=True, name="voice-replay").start()
+        return True
+
+    def test_voice(self) -> bool:
+        """Speak a short voice test sample at the current speed (Settings > Voice > Test)."""
+        if self.voice is None:
+            return False
+        sample = t("Orbi voice test. Everything sounds clear and ready.",
+                   "Orbi-äänitesti. Kaikki kuuluu selkeästi ja valmiina.")
+        def _run():
+            try:
+                self.voice.say(sample, force=True)
+            except Exception as e:
+                print(f"voice test error: {e}")
+        threading.Thread(target=_run, daemon=True, name="voice-test").start()
+        return True
+
+    def open_url(self, url: str) -> bool:
+        """Open a safe external https:// link in the user's default browser."""
+        u = str(url or "").strip()
+        if not u.startswith(("https://", "http://")):
+            return False
+        try:
+            import webbrowser
+            webbrowser.open(u)
+            return True
+        except Exception:
+            return False
 
     def _speak(self, text: str) -> None:
         """Timers and other skills speak on their own (background thread)."""
@@ -450,8 +541,18 @@ class Engine:
         except Exception:
             return []
 
+    def cancel_timer(self, label: str = "") -> list:
+        try:
+            skills.cancel_timers(str(label or ""))
+        except Exception:
+            pass
+        cur = self.timers()
+        self.emit({"type": "timer", "kind": "update", "data": "", "timers": cur})
+        return cur
+
     # ------------------------------------------------------------ settings (the ones the Qt Settings page has that matter daily)
     BOOL_SETTINGS = {"review_speech": True, "read_typed_replies": False, "start_minimized": False,
+                     "popup_on_background": True, "popup_when_minimized": False,
                      "reopen_last_chat": True, "shell_access": False, "smart_model_suggest": True}
     PERMISSION_MODES = ("ask_once", "always_ask", "dont_ask", "never")
 
@@ -575,9 +676,14 @@ class Engine:
             return val
 
         out = {}
-        for name, fn in (("claude", lambda: usage.summary("claude")), ("pro", lambda: usage.pro_limits()),
-                         ("pro_models", usage.pro_models_today), ("claude_models", usage.claude_models_today),
-                         ("gemini", usage.gemini_today), ("antigravity", usage.antigravity_today),
+        for name, fn in (("claude", lambda: usage.summary("claude")),
+                         ("claude_pro", lambda: usage.summary("claude_pro")),
+                         ("pro", lambda: usage.pro_limits()),
+                         ("pro_models", usage.pro_models_today),
+                         ("claude_models", usage.claude_models_today),
+                         ("gemini", usage.gemini_today),
+                         ("gemini_reset", usage.gemini_reset_local),
+                         ("antigravity", usage.antigravity_today),
                          ("opencode", usage.opencode_today)):
             try:
                 out[name] = _clean(fn())
@@ -676,9 +782,14 @@ class Engine:
         fixed, auto = words.apply(text, self.cfg.get("language", "en-US"))
         if self.cfg.get("review_speech", True):
             self._draft_heard, self._draft_auto = text, auto
+            try:
+                alts = words.alternatives(text, heard[1:]) if len(heard) > 1 else {}
+            except Exception:
+                alts = {}
+            auto_list = [{"heard": str(h), "right": str(r)} for h, r in (auto or [])]
             self._state("idle", t(f"Check the text, then Enter or tap {key_name(self.talk_vk)}",
                                   f"Tarkista teksti, sitten Enter tai napauta {key_name(self.talk_vk)}"))
-            self.emit({"type": "draft", "text": fixed})
+            self.emit({"type": "draft", "text": fixed, "alternatives": alts, "autoFixes": auto_list})
             return
         self.send(fixed, spoken=True)
 

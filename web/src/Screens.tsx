@@ -5,8 +5,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Icon } from './icons';
 import { QuickBarBuilder } from './components/QuickBarBuilder';
 import { tr } from './lib/lang';
-import type { Engine, ChatSummary, Home, QuickItem, Settings, Usage } from './bridge';
-import type { LangCode, StepItem } from './types';
+import type { Engine, EngineInfo, ChatSummary, Home, QuickItem, Settings, Usage } from './bridge';
+import type { ChatMessage, LangCode, StepItem } from './types';
 
 export type PanelTab = 'usage' | 'steps' | 'chats' | 'home' | 'settings';
 type SettingsSubTab = 'general' | 'voice' | 'ai' | 'quick';
@@ -103,25 +103,48 @@ const KeyField: React.FC<{
   save: (mode: string, v: string) => void;
 }> = ({ label, hint, mode, s, lang, save }) => {
   const [text, setText] = useState('');
+  const [reveal, setReveal] = useState(false);
   const st = s.keys[mode];
   return (
     <div className="flex flex-col gap-1">
-      <div className="text-[13px] font-semibold text-[#F1F3F7]">{label}</div>
+      <div className="flex items-center justify-between gap-2">
+        <div className="text-[13px] font-semibold text-[#F1F3F7]">{label}</div>
+        <span
+          className={`text-[9.5px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-[7px] border ${
+            st?.has
+              ? 'bg-[#1D2808] border-[#B8FF00]/50 text-[#B8FF00]'
+              : 'bg-[#191C24] border-[#2B3140] text-[#646C7C]'
+          }`}
+        >
+          {st?.has ? tr(lang, 'SET', 'ASETETTU') : tr(lang, 'NOT SET', 'EI ASETETTU')}
+        </span>
+      </div>
       <div className="text-[11.5px] text-[#969EAE]">{hint}</div>
       <div className="flex gap-1.5 mt-1">
-        <input
-          type="password"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          className={`${inputCls} flex-1 min-w-0`}
-          placeholder={st?.has ? `${tr(lang, 'Saved', 'Tallennettu')} ✓ ${st.masked}` : 'API key'}
-        />
+        <div className="relative flex-1 min-w-0 flex items-center">
+          <input
+            type={reveal ? 'text' : 'password'}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            className={`${inputCls} w-full pr-8`}
+            placeholder={st?.has ? `${tr(lang, 'Saved', 'Tallennettu')} ✓ ${st.masked}` : tr(lang, 'Paste API key…', 'Liitä API-avain…')}
+          />
+          <button
+            type="button"
+            onClick={() => setReveal((v) => !v)}
+            title={reveal ? tr(lang, 'Hide key', 'Piilota') : tr(lang, 'Show key', 'Näytä')}
+            className="absolute right-2 text-[12px] text-[#646C7C] hover:text-[#F1F3F7] cursor-pointer"
+          >
+            {reveal ? '🙈' : '👁'}
+          </button>
+        </div>
         <Btn
           primary
           disabled={!text.trim()}
           onClick={() => {
             save(mode, text);
             setText('');
+            setReveal(false);
           }}
         >
           {tr(lang, 'Save', 'Tallenna')}
@@ -229,7 +252,7 @@ const SettingsBody: React.FC<{
       {sub === 'general' && (
         <div className="flex flex-col gap-3 orbi-fade-in">
           <div>
-            <SectionLabel>{tr(lang, 'START', 'KÄYNNISTYS')}</SectionLabel>
+            <SectionLabel>{tr(lang, 'START & BACKGROUND POPUP', 'KÄYNNISTYS & TAUSTAPOPUP')}</SectionLabel>
             <Card>
               <Toggle
                 label={tr(lang, 'Open my last chat on start', 'Avaa viimeisin keskustelu käynnistyksessä')}
@@ -242,6 +265,26 @@ const SettingsBody: React.FC<{
                 hint={tr(lang, 'Start quietly in the background.', 'Käynnistä hiljaa taustalle.')}
                 value={s.start_minimized}
                 onChange={(v) => void set('start_minimized', v)}
+              />
+              <Toggle
+                label={tr(lang, 'Show popup on background activity', 'Näytä popup taustatoiminnassa')}
+                hint={tr(
+                  lang,
+                  'Automatically pops up while listening, thinking, or answering when minimized (unless closed on purpose).',
+                  'Aukeaa automaattisesti kun Orbi kuuntelee, ajattelee tai vastaa pienennettynä (ellei suljettu tarkoituksella).'
+                )}
+                value={s.popup_on_background ?? true}
+                onChange={(v) => void set('popup_on_background', v)}
+              />
+              <Toggle
+                label={tr(lang, 'Always show mini popup when minimized', 'Näytä mini-popup aina pienennettynä')}
+                hint={tr(
+                  lang,
+                  'Keep the compact floating popup visible whenever you minimize Orbi.',
+                  'Pidä kompakti kelluva popup näkyvillä aina kun pienennät ikkunan.'
+                )}
+                value={s.popup_when_minimized ?? false}
+                onChange={(v) => void set('popup_when_minimized', v)}
               />
             </Card>
           </div>
@@ -292,11 +335,23 @@ const SettingsBody: React.FC<{
                 onChange={(v) => void set('read_typed_replies', v)}
               />
               <div className="pt-1">
-                <div className="flex items-center justify-between text-[13px] font-semibold">
-                  <span>{tr(lang, 'Speech speed', 'Puheen nopeus')}</span>
-                  <span className="font-mono text-[12px] text-[#B8FF00]">
-                    {s.speed > 0 ? `+${s.speed}` : s.speed}%
-                  </span>
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[13px] font-semibold text-[#F1F3F7]">{tr(lang, 'Speed', 'Puheen nopeus')}</div>
+                    <div className="text-[11px] text-[#969EAE]">{tr(lang, 'How fast Orbi talks.', 'Kuinka nopeasti Orbi puhuu.')}</div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[12px] font-bold text-[#B8FF00]">
+                      {s.speed > 0 ? `+${s.speed}` : s.speed}%
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void engine.test_voice?.()}
+                      className="h-7 px-3 rounded-[9px] bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00] hover:text-[#B8FF00] text-[11.5px] font-bold text-[#F1F3F7] cursor-pointer transition-colors"
+                    >
+                      {tr(lang, 'Test', 'Testaa')}
+                    </button>
+                  </div>
                 </div>
                 <input
                   type="range"
@@ -573,31 +628,72 @@ const StepsBody: React.FC<{ lang: LangCode; steps: StepItem[] }> = ({ lang, step
   );
 };
 
-// ------------------------------------------------------------------ Usage / Models Body
+// ------------------------------------------------------------------ Extended Usage & Limits Body (Android v2.0 style + Wide Desktop Detail)
 const fmt = (n: unknown) =>
   typeof n === 'number' ? (Number.isInteger(n) ? n.toLocaleString() : n.toFixed(2)) : String(n ?? '');
 
-const Rows: React.FC<{ data: Record<string, any> | null | undefined }> = ({ data }) => {
-  if (!data || Object.keys(data).length === 0) return <div className="text-[12.5px] text-[#646C7C]">–</div>;
+const fmtCompactTok = (n: number): string => {
+  if (!Number.isFinite(n) || n <= 0) return '0';
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
+  return String(Math.round(n));
+};
+
+const fmtTime = (iso: unknown): string | null => {
+  if (typeof iso !== 'string' || !iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+};
+
+const ProviderTable: React.FC<{
+  data: Record<string, any> | null | undefined;
+  emptyText: string;
+}> = ({ data, emptyText }) => {
+  const entries = data && !data.error ? Object.entries(data) : [];
+  if (!entries.length) {
+    return <div className="text-[12px] text-[#646C7C]">{emptyText}</div>;
+  }
   return (
     <div className="flex flex-col gap-1.5">
-      {Object.entries(data).map(([k, v]) => (
-        <div key={k} className="flex gap-3 text-[12.5px]">
-          <span className="flex-1 min-w-0 truncate text-[#969EAE]">{k}</span>
-          <span className="font-mono text-[#F1F3F7] text-right">
-            {v && typeof v === 'object'
-              ? Object.entries(v)
-                  .map(([a, b]) => `${a}: ${fmt(b)}`)
-                  .join('  ')
-              : fmt(v)}
-          </span>
-        </div>
-      ))}
+      {entries.map(([model, v]) => {
+        const obj = v && typeof v === 'object' ? v : null;
+        const reqs = Number(obj?.requests ?? obj?.answers ?? 0);
+        const inp = Number(obj?.input ?? 0);
+        const out = Number(obj?.output ?? 0);
+        const tot = inp + out;
+        const limitedAt = obj?.limited_at || obj?.busy_at;
+        return (
+          <div
+            key={model}
+            className="flex items-center gap-2 rounded-[10px] bg-[#101218] border border-[#1E222D] px-2.5 py-1.5 text-[12px]"
+          >
+            <div className="flex-1 min-w-0">
+              <div className="font-semibold text-[#F1F3F7] truncate">{model}</div>
+              {limitedAt && (
+                <div className="text-[10.5px] text-[#FF5A6E]">
+                  {obj?.limited_at ? `429 limit at ${limitedAt}` : `Busy at ${limitedAt}`}
+                </div>
+              )}
+            </div>
+            <div className="text-right font-mono shrink-0">
+              <div className="text-[#F1F3F7] font-bold">{reqs} req</div>
+              {tot > 0 && <div className="text-[10.5px] text-[#969EAE]">~{fmtCompactTok(tot)} tok</div>}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 };
 
-const UsageBody: React.FC<{ engine: Engine; lang: LangCode }> = ({ engine, lang }) => {
+const UsageBody: React.FC<{
+  engine: Engine;
+  lang: LangCode;
+  info: EngineInfo | null;
+  messages: ChatMessage[];
+  onResetChat?: () => void;
+}> = ({ engine, lang, info, messages, onResetChat }) => {
   const [u, setU] = useState<Usage | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const load = useCallback(() => {
@@ -623,10 +719,42 @@ const UsageBody: React.FC<{ engine: Engine; lang: LangCode }> = ({ engine, lang 
   if (!u) return <div className="pt-8 text-center text-[13px] text-[#969EAE]">Loading…</div>;
   const wins = u?.pro?.windows as Record<string, any> | undefined;
 
+  // Compute aggregate today metrics across all providers
+  const sumMap = (m: Record<string, any> | undefined) => {
+    let reqs = 0;
+    let tok = 0;
+    if (m && !m.error) {
+      for (const v of Object.values(m)) {
+        if (v && typeof v === 'object') {
+          reqs += Number(v.requests ?? v.answers ?? 0);
+          tok += Number(v.input ?? 0) + Number(v.output ?? 0);
+        }
+      }
+    }
+    return { reqs, tok };
+  };
+
+  const gemSum = sumMap(u.gemini);
+  const agSum = sumMap(u.antigravity);
+  const ocSum = sumMap(u.opencode);
+  const proTodayReqs = Number(u.claude_pro?.today?.requests ?? 0);
+  const proTodayTok = Number(u.claude_pro?.today?.input ?? 0) + Number(u.claude_pro?.today?.output ?? 0);
+  const apiTodayReqs = Number(u.claude?.today?.requests ?? 0);
+  const apiTodayTok = Number(u.claude?.today?.input ?? 0) + Number(u.claude?.today?.output ?? 0);
+
+  const todayTotalReqs = gemSum.reqs + agSum.reqs + ocSum.reqs + proTodayReqs + apiTodayReqs;
+  const todayTotalTok = gemSum.tok + agSum.tok + ocSum.tok + proTodayTok + apiTodayTok;
+
+  const userTurns = messages.filter((m) => m.role === 'user').length;
+  const aiReplies = messages.filter((m) => m.role === 'jarvis').length;
+  const chatChars = messages.reduce((acc, m) => acc + (m.text?.length || 0), 0);
+  const chatContextTok = Math.round(chatChars / 4);
+  const geminiResetLabel = fmtTime(u.gemini_reset);
+
   return (
     <div className="flex flex-col gap-3 orbi-fade-in">
       <div className="flex items-center justify-between">
-        <SectionLabel>{tr(lang, 'MODELS & USAGE', 'MALLIT & KÄYTTÖ')}</SectionLabel>
+        <SectionLabel>{tr(lang, 'USAGE & LIMITS', 'KÄYTTÖ & RAJAT')}</SectionLabel>
         <button
           type="button"
           onClick={load}
@@ -637,25 +765,79 @@ const UsageBody: React.FC<{ engine: Engine; lang: LangCode }> = ({ engine, lang 
         </button>
       </div>
 
+      {/* 1. ACTIVE ENGINE Hero Card (matching Android v2.0!) */}
+      <div className="rounded-[16px] border border-[#B8FF00]/45 bg-[#12170D] px-4 py-3 flex flex-col gap-1">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[10px] font-extrabold uppercase tracking-[1.2px] text-[#B8FF00]">
+            {tr(lang, 'ACTIVE ENGINE', 'AKTIIVINEN MOOTTORI')}
+          </span>
+          <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#1D2808] border border-[#B8FF00]/45 text-[#B8FF00]">
+            {info?.mode === 'local' ? tr(lang, 'OFFLINE', 'PAIKALLINEN') : tr(lang, 'ACTIVE', 'KÄYTÖSSÄ')}
+          </span>
+        </div>
+        <div className="text-[17px] font-extrabold text-[#F1F3F7] leading-snug">
+          {info ? info.modelLabel || info.modeName : 'Orbi'}
+        </div>
+        <div className="text-[11.5px] font-mono text-[#969EAE] truncate">
+          {info ? `${info.modeName}${info.model ? ` · ${info.model}` : ''}` : '—'}
+        </div>
+      </div>
+
+      {/* 2. 4-Card KPI Metric Grid (matching Android v2.0!) */}
+      <div className="grid grid-cols-2 gap-2">
+        <div className="rounded-[14px] border border-[#1E222D] bg-[#141720] px-3.5 py-2.5">
+          <div className="text-[9.5px] font-extrabold uppercase tracking-[1px] text-[#969EAE]">
+            {tr(lang, 'TODAY REQUESTS', 'PYYNNÖT TÄNÄÄN')}
+          </div>
+          <div className="text-[20px] font-extrabold font-mono text-[#B8FF00] mt-0.5 tabular-nums">
+            {todayTotalReqs}
+          </div>
+        </div>
+        <div className="rounded-[14px] border border-[#1E222D] bg-[#141720] px-3.5 py-2.5">
+          <div className="text-[9.5px] font-extrabold uppercase tracking-[1px] text-[#969EAE]">
+            {tr(lang, 'TODAY TOKENS', 'TOKENIT TÄNÄÄN')}
+          </div>
+          <div className="text-[20px] font-extrabold font-mono text-[#38BDF8] mt-0.5 tabular-nums">
+            ~{fmtCompactTok(todayTotalTok)}
+          </div>
+        </div>
+        <div className="rounded-[14px] border border-[#1E222D] bg-[#141720] px-3.5 py-2.5">
+          <div className="text-[9.5px] font-extrabold uppercase tracking-[1px] text-[#969EAE]">
+            {tr(lang, 'CHAT CONTEXT', 'CHAT-KONTEKSTI')}
+          </div>
+          <div className="text-[20px] font-extrabold font-mono text-[#FFB020] mt-0.5 tabular-nums">
+            ~{fmtCompactTok(chatContextTok)} tok
+          </div>
+        </div>
+        <div className="rounded-[14px] border border-[#1E222D] bg-[#141720] px-3.5 py-2.5">
+          <div className="text-[9.5px] font-extrabold uppercase tracking-[1px] text-[#969EAE]">
+            {tr(lang, 'TURNS / PROMPTS', 'VUOROT / VIESTIT')}
+          </div>
+          <div className="text-[20px] font-extrabold font-mono text-[#F1F3F7] mt-0.5 tabular-nums">
+            {aiReplies} / {userTurns}
+          </div>
+        </div>
+      </div>
+
+      {/* 3. Claude Pro Live Plan Windows (when available) */}
       <Card>
-        <div className="text-[12px] font-extrabold text-[#B8FF00]">{tr(lang, 'Claude Pro Limits', 'Claude Pro -rajat')}</div>
+        <div className="flex items-center justify-between gap-2">
+          <div className="text-[12px] font-extrabold text-[#B8FF00]">{tr(lang, 'Claude Pro Plan Windows', 'Claude Pro -rajat')}</div>
+          {u?.pro?.seen && (
+            <span className="text-[10.5px] font-mono text-[#646C7C]">
+              {fmtTime(u.pro.seen)}
+            </span>
+          )}
+        </div>
         {wins && Object.keys(wins).length ? (
           <div className="flex flex-col gap-2.5">
             {Object.entries(wins).map(([k, w]) => {
               const used = Math.round(((w?.used as number) ?? 0) * 100);
-              const resetIso = typeof w?.resets === 'string' ? w.resets : null;
-              const resetLabel = resetIso
-                ? (() => {
-                    const d = new Date(resetIso);
-                    return Number.isNaN(d.getTime())
-                      ? resetIso
-                      : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                  })()
-                : null;
+              const resetLabel = fmtTime(w?.resets);
               return (
                 <div key={k}>
                   <div className="flex items-baseline gap-2 text-[12.5px]">
-                    <span className="flex-1 text-[#969EAE]">{k.replace(/_/g, ' ')}</span>
+                    <span className="flex-1 text-[#969EAE] capitalize">{k.replace(/_/g, ' ')}</span>
                     {resetLabel && (
                       <span className="text-[11px] text-[#646C7C]">
                         {tr(lang, 'resets', 'nollautuu')} {resetLabel}
@@ -674,40 +856,127 @@ const UsageBody: React.FC<{ engine: Engine; lang: LangCode }> = ({ engine, lang 
             })}
           </div>
         ) : (
-          <Rows data={null} />
+          <div className="text-[12px] text-[#646C7C]">
+            {tr(lang, 'No Claude Pro session limits recorded yet.', 'Ei tallennettuja Claude Pro -rajoja vielä.')}
+          </div>
         )}
       </Card>
 
+      {/* 4. Extended Desktop Provider Breakdown (Antigravity, Gemini Free, OpenCode, Claude API) */}
       <Card>
-        <div className="text-[12px] font-extrabold text-[#FFB020]">{tr(lang, 'Claude API Credits', 'Claude API -krediitit')}</div>
-        <div className="flex flex-col gap-1.5 text-[12.5px]">
-          {(['today', 'month', 'all'] as const).map((p) => (
-            <div key={p} className="flex">
-              <span className="flex-1 text-[#969EAE]">
-                {p === 'today' ? tr(lang, 'Today', 'Tänään') : p === 'month' ? tr(lang, 'This month', 'Tämä kuukausi') : tr(lang, 'All time', 'Yhteensä')}
-              </span>
-              <span className="font-mono font-semibold text-[#F1F3F7]">${fmt(u.claude?.[p]?.usd ?? 0)}</span>
-            </div>
-          ))}
+        <div className="flex items-center justify-between gap-2">
+          <div className="text-[12px] font-extrabold text-[#B8FF00]">Antigravity {tr(lang, 'Today', 'Tänään')}</div>
+          <span className="text-[11px] font-mono text-[#969EAE]">
+            {agSum.reqs} req · ~{fmtCompactTok(agSum.tok)} tok
+          </span>
         </div>
+        <ProviderTable data={u.antigravity} emptyText={tr(lang, 'No Antigravity requests today.', 'Ei Antigravity-pyyntöjä tänään.')} />
       </Card>
 
       <Card>
-        <div className="text-[12px] font-extrabold text-[#38BDF8]">Gemini {tr(lang, 'Today', 'Tänään')}</div>
-        <Rows data={u.gemini} />
+        <div className="flex items-center justify-between gap-2">
+          <div className="text-[12px] font-extrabold text-[#38BDF8]">Gemini Free Tier {tr(lang, 'Today', 'Tänään')}</div>
+          {geminiResetLabel && (
+            <span className="text-[10.5px] text-[#646C7C]">
+              {tr(lang, 'Resets', 'Nollautuu')} {geminiResetLabel}
+            </span>
+          )}
+        </div>
+        <ProviderTable data={u.gemini} emptyText={tr(lang, 'No Gemini requests today.', 'Ei Gemini-pyyntöjä tänään.')} />
       </Card>
-      <Card>
-        <div className="text-[12px] font-extrabold text-[#B8FF00]">Antigravity {tr(lang, 'Today', 'Tänään')}</div>
-        <Rows data={u.antigravity} />
+
+      <div className="grid grid-cols-1 gap-3">
+        <Card>
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-[12px] font-extrabold text-[#FFB020]">OpenCode {tr(lang, 'Today', 'Tänään')}</div>
+            <span className="text-[11px] font-mono text-[#969EAE]">{ocSum.reqs} req</span>
+          </div>
+          <ProviderTable data={u.opencode} emptyText={tr(lang, 'No OpenCode requests today.', 'Ei OpenCode-pyyntöjä tänään.')} />
+        </Card>
+
+        <Card>
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-[12px] font-extrabold text-[#FFB020]">{tr(lang, 'Claude API Credits', 'Claude API -krediitit')}</div>
+            <span className="text-[11px] font-mono text-[#969EAE]">
+              {u.claude?.all?.requests ?? 0} {tr(lang, 'total req', 'pyyntöä')}
+            </span>
+          </div>
+          <div className="grid grid-cols-3 gap-2 pt-0.5">
+            {(['today', 'month', 'all'] as const).map((p) => (
+              <div key={p} className="rounded-[10px] bg-[#101218] border border-[#1E222D] px-2.5 py-2 text-center">
+                <div className="text-[10px] uppercase tracking-wider text-[#646C7C]">
+                  {p === 'today' ? tr(lang, 'Today', 'Tänään') : p === 'month' ? tr(lang, 'Month', 'Kuukausi') : tr(lang, 'All time', 'Yhteensä')}
+                </div>
+                <div className="font-mono text-[13.5px] font-extrabold text-[#F1F3F7] mt-0.5">
+                  ${fmt(u.claude?.[p]?.usd ?? 0)}
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      </div>
+
+      {/* 5. PROVIDER & FREE-TIER LIMITS Guide (matching Android v2.0!) */}
+      <Card className="gap-3">
+        <div className="text-[10.5px] font-extrabold uppercase tracking-[1.2px] text-[#B8FF00]">
+          {tr(lang, 'DESKTOP FREE-TIER & PROVIDER LIMITS', 'ILMAISTASOT & PALVELURAJAT')}
+        </div>
+        <div className="flex flex-col gap-2.5 text-[12px]">
+          <div>
+            <div className="font-bold text-[#F1F3F7]">OrbiTools (Offline)</div>
+            <div className="text-[11.5px] text-[#969EAE] leading-snug">
+              {tr(
+                lang,
+                'Unlimited · 0 API usage — runs all local Windows apps, volume, IKEA lights, timers & Quick Bar block chains instantly.',
+                'Rajaton · 0 API-käyttöä — ajaa sovellukset, äänen, valot, ajastimet ja pikapalikat heti paikallisesti.'
+              )}
+            </div>
+          </div>
+          <div>
+            <div className="font-bold text-[#F1F3F7]">Antigravity & OpenCode (Free)</div>
+            <div className="text-[11.5px] text-[#969EAE] leading-snug">
+              {tr(
+                lang,
+                'Zero-credit cloud coding & reasoning models included on desktop.',
+                'Maksuttomat pilvimallit koodaukseen ja yleiskäyttöön työpöydällä.'
+              )}
+            </div>
+          </div>
+          <div>
+            <div className="font-bold text-[#F1F3F7]">Gemini API & OpenRouter Free</div>
+            <div className="text-[11.5px] text-[#969EAE] leading-snug">
+              {tr(
+                lang,
+                'Gemini free daily limits reset at Pacific midnight; OpenRouter free offers 50 req/day (1,000/day with credit).',
+                'Geminin ilmaiset päivärajat nollautuvat keskiyöllä (Pacific); OpenRouter Free tarjoaa 50 pyyntöä/pv.'
+              )}
+            </div>
+          </div>
+          <div className="text-[11px] text-[#646C7C] border-t border-[#1E222D] pt-2 leading-snug">
+            {tr(
+              lang,
+              'Tip: On transient 429/503 errors, Orbi automatically waits and retries without losing your active chat.',
+              'Vinkki: Tilapäisissä 429/503-virheissä Orbi odottaa ja yrittää uudelleen menettämättä keskustelua.'
+            )}
+          </div>
+        </div>
       </Card>
-      <Card>
-        <div className="text-[12px] font-extrabold text-[#FFB020]">OpenCode {tr(lang, 'Today', 'Tänään')}</div>
-        <Rows data={u.opencode} />
-      </Card>
-      <Card>
-        <div className="text-[12px] font-extrabold text-[#969EAE]">Claude Pro {tr(lang, 'Models Today', 'Mallit tänään')}</div>
-        <Rows data={u.pro_models} />
-      </Card>
+
+      {/* 6. Bottom Action Row (matching Android v2.0!) */}
+      <div className="flex items-center gap-2 pt-0.5">
+        <Btn
+          primary
+          className="flex-1"
+          onClick={() => void engine.open_url?.('https://aistudio.google.com/usage')}
+        >
+          {tr(lang, 'AI Studio Limits ↗', 'AI Studio -rajat ↗')}
+        </Btn>
+        {onResetChat && (
+          <Btn className="flex-1" onClick={onResetChat}>
+            {tr(lang, 'Reset Chat', 'Tyhjennä chat')}
+          </Btn>
+        )}
+      </div>
     </div>
   );
 };
@@ -820,6 +1089,8 @@ export const DesktopSidePanel: React.FC<{
   tab: PanelTab;
   settingsSub?: SettingsSubTab;
   engine: Engine;
+  info: EngineInfo | null;
+  messages: ChatMessage[];
   lang: LangCode;
   muted: boolean;
   steps: StepItem[];
@@ -831,11 +1102,14 @@ export const DesktopSidePanel: React.FC<{
   onQuick: (items: QuickItem[]) => void;
   onRunCommand?: (cmd: string) => void;
   onOpenChat: (id: string) => void;
+  onNewChat?: () => void;
 }> = ({
   open,
   tab,
   settingsSub = 'general',
   engine,
+  info,
+  messages,
   lang,
   muted,
   steps,
@@ -847,9 +1121,10 @@ export const DesktopSidePanel: React.FC<{
   onQuick,
   onRunCommand,
   onOpenChat,
+  onNewChat,
 }) => {
   const tabs: Array<{ id: PanelTab; label: string }> = [
-    { id: 'usage', label: tr(lang, 'Models', 'Mallit') },
+    { id: 'usage', label: tr(lang, 'Usage', 'Käyttö') },
     { id: 'steps', label: tr(lang, 'Steps', 'Vaiheet') },
     { id: 'chats', label: tr(lang, 'Chats', 'Chatit') },
     { id: 'home', label: tr(lang, 'Home', 'Koti') },
@@ -859,7 +1134,7 @@ export const DesktopSidePanel: React.FC<{
   if (!open) return null;
 
   return (
-    <aside className="fixed inset-0 z-40 md:static md:inset-auto md:w-[430px] lg:w-[465px] shrink-0 h-full flex flex-col bg-[#12141A] md:rounded-[18px] border border-[#1E222D] overflow-hidden orbi-slide-in shadow-2xl">
+    <aside className="fixed inset-0 z-40 md:static md:inset-auto md:w-[460px] lg:w-[500px] shrink-0 h-full flex flex-col bg-[#12141A] md:rounded-[18px] border border-[#1E222D] overflow-hidden orbi-slide-in shadow-2xl">
       {/* Top Segmented Panel Tabs — matches the old Python desktop side panel */}
       <div className="flex items-center gap-1 px-3 py-2.5 border-b border-[#1E222D] bg-[#0F1117] shrink-0">
         {tabs.map((t) => {
@@ -892,7 +1167,9 @@ export const DesktopSidePanel: React.FC<{
 
       {/* Scrollable Body */}
       <div className="flex-1 min-h-0 overflow-y-auto p-3.5 select-text">
-        {tab === 'usage' && <UsageBody engine={engine} lang={lang} />}
+        {tab === 'usage' && (
+          <UsageBody engine={engine} lang={lang} info={info} messages={messages} onResetChat={onNewChat} />
+        )}
         {tab === 'steps' && <StepsBody lang={lang} steps={steps} />}
         {tab === 'chats' && <ChatsBody engine={engine} lang={lang} onOpen={onOpenChat} />}
         {tab === 'home' && <HomeBody engine={engine} lang={lang} />}

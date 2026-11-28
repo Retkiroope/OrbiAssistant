@@ -33,7 +33,9 @@ export interface QuickItem { id: string; label: string; cmd: string; accent: 'ne
 export interface TimerInfo { label: string; remaining: number; is_action?: boolean }
 export interface KeyStatus { name: string; has: boolean; masked: string }
 export interface Settings {
-  review_speech: boolean; read_typed_replies: boolean; start_minimized: boolean; reopen_last_chat: boolean;
+  review_speech: boolean; read_typed_replies: boolean; start_minimized: boolean;
+  popup_on_background: boolean; popup_when_minimized: boolean;
+  reopen_last_chat: boolean;
   shell_access: boolean; smart_model_suggest: boolean; speed: number; permission_mode: string;
   free_only: boolean; shared_edition: boolean; shell_on: boolean; always_allow: string[];
   keys: Record<string, KeyStatus>; talkKey: string; mic: string; version: string;
@@ -43,23 +45,30 @@ export interface Home { ok: boolean; paired?: boolean; error?: string; lights?: 
 // usage: free-form numbers from usage.py, shown as they come
 export type Usage = Record<string, any>;
 
+export interface AutoFixPair { heard: string; right: string }
+
 export type EngineEvent =
   | { type: 'state'; state: OrbState; status: string }
   | ({ type: 'message' } & EngineMessage)
   | { type: 'step'; event: StepEvent }
-  | { type: 'draft'; text: string }
+  | { type: 'draft'; text: string; alternatives?: Record<string, string[]>; autoFixes?: AutoFixPair[] }
   | { type: 'submit_draft' }
   | { type: 'confirm'; id: string; question: string; folder: string; canAlways: boolean }
   | ({ type: 'info' } & EngineInfo)
   | { type: 'timer'; kind: string; data: string; timers?: TimerInfo[] }
+  | { type: 'queue'; items: string[] }
   | { type: 'usage' }
+  | { type: 'popup'; active: boolean }
   | { type: 'ui_action'; action: unknown }
   | { type: 'quit' };
 
 export interface Engine {
   start(): Promise<EngineInfo & { messages: EngineMessage[]; timers?: TimerInfo[]; quick?: QuickItem[] }>;
   info(): Promise<EngineInfo>;
-  send(text: string, spoken?: boolean): Promise<boolean>;
+  send(text: string, spoken?: boolean, ephemeral?: boolean): Promise<boolean>;
+  remove_queued?(index: number): Promise<string[]>;
+  save_popup_chat?(): Promise<boolean>;
+  discard_popup_chat?(): Promise<boolean>;
   stop(): Promise<boolean>;
   new_chat(): Promise<boolean>;
   list_chats(limit?: number): Promise<ChatSummary[]>;
@@ -83,7 +92,11 @@ export interface Engine {
   home_lights(): Promise<Home>;
   home_control(action: string, target?: string, brightness?: number | null): Promise<string>;
   timers(): Promise<TimerInfo[]>;
-  window(what: 'on_top' | 'size' | 'minimize' | 'compact', value?: unknown): Promise<boolean>;
+  cancel_timer?(label?: string): Promise<TimerInfo[]>;
+  speak_text?(text: string): Promise<boolean>;
+  test_voice?(): Promise<boolean>;
+  open_url?(url: string): Promise<boolean>;
+  window(what: 'on_top' | 'size' | 'minimize' | 'compact' | 'dismiss_popup', value?: unknown): Promise<boolean>;
   log?(text: string): Promise<boolean>;
 }
 
@@ -104,11 +117,20 @@ function dispatch(e: EngineEvent) {
 declare global {
   interface Window {
     pywebview?: { api: Engine };
-    __orbi?: { receive: (e: EngineEvent) => void };
+    __orbi?: {
+      receive: (e: EngineEvent) => void;
+      receiveBatch?: (events: EngineEvent[]) => void;
+    };
   }
 }
-// Python calls this with every event
-window.__orbi = { receive: dispatch };
+// Python calls this with every event (or serialized batch of events)
+window.__orbi = {
+  receive: dispatch,
+  receiveBatch: (events: EngineEvent[]) => {
+    if (!Array.isArray(events)) return;
+    for (const ev of events) dispatch(ev);
+  },
+};
 
 // ------------------------------------------------------------------ fake engine (AI Studio / browser preview)
 function nowTs() {
@@ -122,7 +144,9 @@ const fakeQuick: QuickItem[] = [
   { id: 'q5', label: '+ 5m', cmd: 'timer 5 minutes', accent: 'neutral' },
 ];
 const fakeSettings: Settings = {
-  review_speech: true, read_typed_replies: false, start_minimized: false, reopen_last_chat: true, shell_access: false, smart_model_suggest: true,
+  review_speech: true, read_typed_replies: false, start_minimized: false,
+  popup_on_background: true, popup_when_minimized: false,
+  reopen_last_chat: true, shell_access: false, smart_model_suggest: true,
   speed: 5, permission_mode: 'ask_once', free_only: false, shared_edition: false, shell_on: true, always_allow: [],
   keys: { claude: { name: 'Claude API', has: false, masked: '' }, gemini: { name: 'Gemini API', has: true, masked: 'AIzaSyC…x9Qk' }, openrouter: { name: 'OpenRouter', has: false, masked: '' } },
   talkKey: 'Right Ctrl', mic: 'Preview microphone', version: '1.4.0',
@@ -205,6 +229,13 @@ function makeFake(): Engine {
     async home_lights() { return { ok: true, paired: true, lights: [{ id: 1, name: 'Desk lamp', on: true, brightness: 60 }, { id: 2, name: 'Ceiling', on: false, brightness: 0 }], groups: [{ id: 'g1', name: 'Living room', on: true }] }; },
     async home_control() { return 'ok'; },
     async timers() { return []; },
+    async cancel_timer() { return []; },
+    async speak_text() { return true; },
+    async remove_queued() { return []; },
+    async save_popup_chat() { return true; },
+    async discard_popup_chat() { return true; },
+    async test_voice() { return true; },
+    async open_url() { return true; },
     async window() { return true; },
   };
 }
