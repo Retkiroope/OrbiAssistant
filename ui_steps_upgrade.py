@@ -280,6 +280,16 @@ def install_steps_visual_upgrade(steps_popup_cls, activity_drawer_cls) -> None:
     def upgraded_sync(self):
         if not theme.modern():
             return
+        inner_w = self.scroll.widget()
+        if inner_w is not None:
+            inner_w.setUpdatesEnabled(False)
+        try:
+            _upgraded_sync_body(self)
+        finally:
+            if inner_w is not None:
+                inner_w.setUpdatesEnabled(True)
+
+    def _upgraded_sync_body(self):
         while self.lay.count() > 1:
             item = self.lay.takeAt(0)
             if item.widget():

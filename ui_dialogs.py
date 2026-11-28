@@ -124,11 +124,11 @@ class _Switch(QCheckBox):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         on = self.isChecked()
-        p.setPen(QColor(LIME if on else BORDER))
-        p.setBrush(QColor(LIME if on else CARD_HI))
+        p.setPen(QColor("#A3E635" if on else "#2C3342"))
+        p.setBrush(QColor("#A3E635" if on else "#1B202B"))
         p.drawRoundedRect(QRectF(0.5, 0.5, 39, 21), 10.5, 10.5)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor("#101010" if on else MUTED))
+        p.setBrush(QColor("#0B0D10" if on else "#959BA6"))
         p.drawEllipse(QRectF(21 if on else 4, 4, 14, 14))
 
 

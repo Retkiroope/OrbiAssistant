@@ -128,10 +128,16 @@ class JarvisWindow(MenusMixin, TalkMixin, QWidget):
         self._wake_cmd = False
         self.remote = None              # remote_server.RemoteServer (personal Beta feature)
 
+        self.setObjectName("mainWindow")
         self.setWindowTitle("Orbi")
         icon = HERE / "icon.ico"
         if icon.exists():
             self.setWindowIcon(QIcon(str(icon)))
+        try:
+            import orbi_motion as _orbi_motion
+            _orbi_motion.configure_from_cfg(self.cfg)
+        except Exception:
+            pass
         self.setStyleSheet(STYLE)
         self.setWindowFlag(Qt.WindowStaysOnTopHint, bool(self.cfg.get("always_on_top", False)))
         self._build()
@@ -266,7 +272,12 @@ class JarvisWindow(MenusMixin, TalkMixin, QWidget):
         self.more_btn.setCursor(Qt.PointingHandCursor)
         self.more_btn.clicked.connect(self._open_settings)
         self.clock = QLabel("--:--")
-        self.clock.setObjectName("title")
+        self.clock.setObjectName("clockLabel" if modern else "title")
+        if modern:
+            try:
+                head.addWidget(app_badge("orbi", 18))
+            except Exception:
+                pass
         title = QLabel("ORBI")
         title.setObjectName("title")
         head.addWidget(title)
@@ -366,15 +377,21 @@ class JarvisWindow(MenusMixin, TalkMixin, QWidget):
         self.activity_drawer.on_open_steps = self._open_steps      # pop-out button: steps in the side panel
         root.addWidget(self.activity_drawer)
         try:  # ORBI_VISUAL_UPGRADE: Quick PC Commands & Timers Bar
+            import re as _re
             from ui_quick_bar import QuickCommandsBar
-            self.quick_bar = QuickCommandsBar()
+            self.quick_bar = QuickCommandsBar(self.cfg)
+
             def _orbi_quick_cmd(cmd: str):
-                if cmd == 'timer 5 minutes':
-                    self.quick_bar.add_timer('5m timer', 300)
-                elif cmd == 'timer 15 minutes':
-                    self.quick_bar.add_timer('15m timer', 900)
+                m_t = _re.search(r"\btimer\s+(\d+)\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hour|hours)?\b", cmd, _re.I)
+                if m_t:
+                    val = int(m_t.group(1))
+                    unit = (m_t.group(2) or "m").lower()
+                    secs = val * 3600 if unit.startswith("h") else (val if unit.startswith("s") else val * 60)
+                    lbl = f"{val}{'h' if unit.startswith('h') else ('s' if unit.startswith('s') else 'm')} timer"
+                    self.quick_bar.add_timer(lbl, secs)
                 if hasattr(self, '_start_prompt') and not getattr(self, 'busy', False):
                     self._start_prompt(cmd, False)
+
             self.quick_bar.command_triggered.connect(_orbi_quick_cmd)
             root.addWidget(self.quick_bar)
         except Exception as _qe:
@@ -527,23 +544,34 @@ def run():
 
     splash = None
     if not minimized:
-        pm = QPixmap(300, 150)
-        pm.fill(QColor("#131720"))
+        from PySide6.QtCore import QPointF
+        from PySide6.QtGui import QPen
+        pm = QPixmap(300, 160)
+        pm.fill(QColor("#0F1115"))
         p = QPainter(pm)
         p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(QColor("#2d3748"))
-        p.drawRect(0, 0, 299, 149)
-        p.setPen(QColor("#a3e635"))
+        p.setPen(QColor("#222734"))
+        p.drawRoundedRect(1, 1, 298, 158, 14, 14)
+        # Signature lime + cyan mini Orbi ring emblem
+        c_pt = QPointF(150.0, 56.0)
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor("#A3E635"), 5.5, Qt.SolidLine, Qt.RoundCap))
+        p.drawEllipse(c_pt, 20.0, 20.0)
+        p.setPen(QPen(QColor("#22AFC4"), 2.0, Qt.SolidLine, Qt.RoundCap))
+        p.drawEllipse(c_pt, 14.0, 14.0)
+        p.setPen(QColor("#F1F3F5"))
         f = p.font()
-        f.setPointSize(16)
+        f.setPointSize(14)
         f.setBold(True)
+        f.setLetterSpacing(QFont.AbsoluteSpacing, 2.0)
         p.setFont(f)
-        p.drawText(0, 45, 300, 30, Qt.AlignCenter, "ORBI")
-        p.setPen(QColor("#94a3b8"))
-        f.setPointSize(10)
+        p.drawText(0, 92, 300, 26, Qt.AlignCenter, "ORBI")
+        p.setPen(QColor("#959BA6"))
+        f.setPointSize(9)
         f.setBold(False)
+        f.setLetterSpacing(QFont.AbsoluteSpacing, 0.0)
         p.setFont(f)
-        p.drawText(0, 85, 300, 25, Qt.AlignCenter, t("Starting...", "Käynnistetään..."))
+        p.drawText(0, 120, 300, 22, Qt.AlignCenter, t("Starting...", "Käynnistetään..."))
         p.end()
         splash = QSplashScreen(pm, Qt.WindowStaysOnTopHint | Qt.FramelessWindowHint)
         splash.show()

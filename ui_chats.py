@@ -66,6 +66,7 @@ class ChatsDialog(QDialog):
         scroll.setStyleSheet("QScrollArea { border: none; background: transparent; }")
         inner = QWidget()
         inner.setStyleSheet("background: transparent;")
+        self._inner = inner
         self.lay = QVBoxLayout(inner)
         self.lay.setContentsMargins(0, 0, 6, 0)
         self.lay.setSpacing(6)
@@ -73,11 +74,15 @@ class ChatsDialog(QDialog):
         v.addWidget(scroll, 1)
 
         row = QHBoxLayout()
-        new = QPushButton(t("New chat", "Uusi keskustelu"))
+        new = QPushButton(t("+ New chat", "+ Uusi keskustelu"))
+        new.setObjectName("primary" if theme.EMBEDDING else "")
+        new.setCursor(Qt.PointingHandCursor)
         new.clicked.connect(lambda: (self.win._new_chat() if hasattr(self.win, "_new_chat") else None, self.accept()))
         close = QPushButton(t("Close", "Sulje"))
         close.setObjectName("primary")
+        close.setCursor(Qt.PointingHandCursor)
         close.clicked.connect(self.accept)
+        close.setVisible(not theme.EMBEDDING)
         row.addWidget(new)
         row.addStretch()
         row.addWidget(close)
@@ -92,34 +97,44 @@ class ChatsDialog(QDialog):
                 item.widget().deleteLater()
 
     def _fill(self, *_):
-        self._clear()
-        words = self.search.text().lower().split()
-        items = chats.recent(chats.KEEP)
-        if words:
-            items = [c for c in items if all(w in (c.get("title", "") + " " + " ".join(
-                m.get("text", "") for m in c.get("msgs", []))).lower() for w in words)]
-        self.count.setText(t(f"{len(items)} chats · saved only on this PC · newest {chats.KEEP} kept",
-                             f"{len(items)} keskustelua · vain tällä koneella · uusimmat {chats.KEEP} säilyy"))
-        if not items:
-            empty = QLabel(t("No chats found.", "Keskusteluja ei löytynyt.") if words else
-                           t("No old chats yet.", "Ei vanhoja keskusteluja vielä."))
-            empty.setStyleSheet(f"color: {MUTED}; padding: 20px;")
-            empty.setAlignment(Qt.AlignCenter)
-            self.lay.addWidget(empty)
-        for c in items:
-            self.lay.addWidget(self._card(c))
-        self.lay.addStretch()
+        inner = getattr(self, "_inner", None)
+        if inner is not None:
+            inner.setUpdatesEnabled(False)
+        try:
+            self._clear()
+            words = self.search.text().lower().split()
+            items = chats.recent(chats.KEEP)
+            if words:
+                items = [c for c in items if all(w in (c.get("title", "") + " " + " ".join(
+                    m.get("text", "") for m in c.get("msgs", []))).lower() for w in words)]
+            self.count.setText(t(f"{len(items)} chats · saved only on this PC · newest {chats.KEEP} kept",
+                                 f"{len(items)} keskustelua · vain tällä koneella · uusimmat {chats.KEEP} säilyy"))
+            if not items:
+                empty = QLabel(t("No chats found.", "Keskusteluja ei löytynyt.") if words else
+                               t("No old chats yet.", "Ei vanhoja keskusteluja vielä."))
+                empty.setStyleSheet(f"color: {MUTED}; padding: 20px;")
+                empty.setAlignment(Qt.AlignCenter)
+                self.lay.addWidget(empty)
+            for c in items:
+                self.lay.addWidget(self._card(c))
+            self.lay.addStretch()
+        finally:
+            if inner is not None:
+                inner.setUpdatesEnabled(True)
 
     def _card(self, c: dict) -> QFrame:
         current = c.get("id") == getattr(getattr(getattr(self.win, "chat", None), "log", None), "id", None)
         f = QFrame()
         f.setObjectName("chatCard")
         f.setCursor(Qt.PointingHandCursor)
-        f.setStyleSheet(f"QFrame#chatCard {{ background: {CARD_HI}; border: 1px solid {LIME if current else BORDER}; "
-                        f"border-radius: {14 if theme.modern() else 10}px; }} QFrame#chatCard:hover {{ border-color: {LIME}; }} "
+        bg = "#172013" if (current and theme.modern()) else ("#161A22" if theme.modern() else CARD_HI)
+        bdr = "#A3E635" if (current and theme.modern()) else (LIME if current else ("#242A37" if theme.modern() else BORDER))
+        f.setStyleSheet(f"QFrame#chatCard {{ background: {bg}; border: 1px solid {bdr}; "
+                        f"border-radius: {12 if theme.modern() else 10}px; }} "
+                        f"QFrame#chatCard:hover {{ border-color: #A3E635; background: {'#1B2616' if current else '#1B202B'}; }} "
                         f"QFrame#chatCard QLabel {{ background: transparent; }}")
         h = QHBoxLayout(f)
-        h.setContentsMargins(12, 8, 8, 8)
+        h.setContentsMargins(12, 9, 10, 9)
         h.setSpacing(8)
         text = QVBoxLayout()
         text.setSpacing(2)

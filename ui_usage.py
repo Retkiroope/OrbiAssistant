@@ -222,15 +222,15 @@ class UsageDialog(QDialog):
         btn.setCursor(Qt.PointingHandCursor)
         if in_use:
             btn.setStyleSheet(
-                f"QPushButton {{ text-align: left; padding: 6px 12px; font-weight: 700; font-size: 12px; "
-                f"background: {CARD_HI}; border: 2px solid {accent_color}; color: {accent_color}; border-radius: 10px; }} "
-                f"QPushButton:hover {{ background: #2a2d35; }}"
+                f"QPushButton {{ text-align: left; padding: 7px 12px; font-weight: 700; font-size: 12px; "
+                f"background: #1A2218; border: 1.5px solid {accent_color}; color: {accent_color}; border-radius: 10px; }} "
+                f"QPushButton:hover {{ background: #202A1E; }}"
             )
         else:
             btn.setStyleSheet(
-                f"QPushButton {{ text-align: left; padding: 6px 12px; font-weight: 500; font-size: 12px; "
-                f"background: {CARD_HI}; border: 1px solid {BORDER}; color: {TEXT}; border-radius: 10px; }} "
-                f"QPushButton:hover {{ border-color: {MUTED}; background: #262932; }}"
+                f"QPushButton {{ text-align: left; padding: 7px 12px; font-weight: 500; font-size: 12px; "
+                f"background: #161A22; border: 1px solid #242A37; color: {TEXT}; border-radius: 10px; }} "
+                f"QPushButton:hover {{ border-color: #3A4357; background: #1C212C; color: #FFFFFF; }}"
             )
         btn.clicked.connect(lambda _=False, mid=model_id: on_click(mid))
         return btn

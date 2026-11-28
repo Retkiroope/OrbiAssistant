@@ -28,16 +28,20 @@ import thinking
 from lang import t
 
 _FENCE_RE = re.compile(r"```([a-zA-Z0-9_+-]*)\n(.*?)```", re.DOTALL)
-
-
 _LINK_RE = re.compile(r"\[([^\]]+)\]\(([^)\s]+)\)")
+_WIN_DRIVE_RE = re.compile(r"^[A-Za-z]:[/\\]")
+_INLINE_CODE_RE = re.compile(r"`([^`]+)`")
+_BOLD_RE = re.compile(r"\*\*(.+?)\*\*")
+_ITALIC_RE = re.compile(r"(?<!\*)\*([^*]+?)\*(?!\*)")
+_BULLET_RE = re.compile(r"^\s*[-*•]\s+")
+_NUM_LIST_RE = re.compile(r"^\s*\d+\.\s+")
 
 
 def _safe_href(raw_url: str) -> str | None:
     u = raw_url.strip()
     if u.startswith(("http://", "https://", "file://")):
         return u
-    if re.match(r"^[A-Za-z]:[/\\]", u):
+    if _WIN_DRIVE_RE.match(u):
         return "file:///" + u.replace("\\", "/")
     return None
 
@@ -47,7 +51,6 @@ def inline_md_to_html(text: str, font_size: int = 13) -> str:
     lines = text.splitlines()
     out: list[str] = []
     for raw_line in lines:
-        # Preserve Markdown links safely before escaping HTML
         placeholders: list[tuple[str, str]] = []
 
         def _stash_link(m: re.Match) -> str:
@@ -56,50 +59,47 @@ def inline_md_to_html(text: str, font_size: int = 13) -> str:
             if href:
                 tag = (
                     f'<a href="{html.escape(href, quote=True)}" '
-                    f'style="color:#b6ff00; text-decoration:underline;">{label}</a>'
+                    f'style="color:#A3E635; text-decoration:underline;">{label}</a>'
                 )
             else:
-                tag = f'<span style="color:#b6ff00;">{label}</span>'
+                tag = f'<span style="color:#A3E635;">{label}</span>'
             key = f"@@ORBILINK{len(placeholders)}@@"
             placeholders.append((key, tag))
             return key
 
-        stashed = _LINK_RE.sub(_stash_link, raw_line)
+        stashed = _LINK_RE.sub(_stash_link, raw_line) if "[" in raw_line else raw_line
         esc = html.escape(stashed)
 
-        # Inline backtick code -> crisp soft-lime monospace chip without Qt padding clipping
-        esc = re.sub(
-            r"`([^`]+)`",
-            r'<code style="background-color:#1c222d; color:#d8ff78; font-family:Consolas,monospace; '
-            r'font-size:12px;">&nbsp;\1&nbsp;</code>',
-            esc,
-        )
-        # Bold & italic
-        esc = re.sub(r"\*\*(.+?)\*\*", r'<b style="color:#ffffff; font-weight:700;">\1</b>', esc)
-        esc = re.sub(r"(?<!\*)\*([^*]+?)\*(?!\*)", r'<i style="color:#d6dbe3;">\1</i>', esc)
+        if "`" in esc:
+            esc = _INLINE_CODE_RE.sub(
+                r'<code style="background-color:#1C222D; color:#D8FF78; font-family:Consolas,monospace; '
+                r'font-size:12px;">&nbsp;\1&nbsp;</code>',
+                esc,
+            )
+        if "*" in esc:
+            esc = _BOLD_RE.sub(r'<b style="color:#FFFFFF; font-weight:700;">\1</b>', esc)
+            esc = _ITALIC_RE.sub(r'<i style="color:#D6DBE3;">\1</i>', esc)
 
-        # Restore rendered links
         for key, tag in placeholders:
             esc = esc.replace(key, tag)
 
-        # Markdown headings & lists
         if esc.startswith("### "):
-            out.append(f'<div style="font-size:{font_size}px; font-weight:700; color:#f1f3f5; margin:8px 0 3px 0;">{esc[4:]}</div>')
+            out.append(f'<div style="font-size:{font_size}px; font-weight:700; color:#F1F3F5; margin:8px 0 3px 0;">{esc[4:]}</div>')
         elif esc.startswith("## "):
-            out.append(f'<div style="font-size:{font_size + 1}px; font-weight:700; color:#ffffff; margin:10px 0 4px 0;">{esc[3:]}</div>')
+            out.append(f'<div style="font-size:{font_size + 1}px; font-weight:700; color:#FFFFFF; margin:10px 0 4px 0;">{esc[3:]}</div>')
         elif esc.startswith("# "):
-            out.append(f'<div style="font-size:{font_size + 2}px; font-weight:800; color:#ffffff; margin:10px 0 4px 0;">{esc[2:]}</div>')
-        elif re.match(r"^\s*[-*•]\s+", esc):
-            body = re.sub(r"^\s*[-*•]\s+", "", esc)
-            out.append(f'<div style="margin:3px 0 3px 10px;"><span style="color:#b6ff00;">•</span>&nbsp;&nbsp;{body}</div>')
-        elif re.match(r"^\s*\d+\.\s+", esc):
+            out.append(f'<div style="font-size:{font_size + 2}px; font-weight:800; color:#FFFFFF; margin:10px 0 4px 0;">{esc[2:]}</div>')
+        elif _BULLET_RE.match(esc):
+            body = _BULLET_RE.sub("", esc)
+            out.append(f'<div style="margin:3px 0 3px 10px;"><span style="color:#A3E635;">•</span>&nbsp;&nbsp;{body}</div>')
+        elif _NUM_LIST_RE.match(esc):
             out.append(f'<div style="margin:4px 0 2px 4px;">{esc.strip()}</div>')
         elif not esc.strip():
             out.append('<div style="height:6px;"></div>')
         else:
             out.append(f'<div style="margin:2px 0;">{esc}</div>')
     return (
-        f'<div style="line-height:165%; color:#e6ebf2; font-size:{font_size}px;">'
+        f'<div style="line-height:165%; color:#E6EBF2; font-size:{font_size}px;">'
         + "".join(out)
         + "</div>"
     )
@@ -147,7 +147,14 @@ class CodeBlockWidget(QFrame):
     def _copy(self) -> None:
         QApplication.clipboard().setText(self._code)
         self.copy_btn.setText(t("Copied ✓", "Kopioitu ✓"))
-        QTimer.singleShot(1400, lambda: self.copy_btn.setText(t("Copy", "Kopioi")))
+
+        def _reset() -> None:
+            try:
+                self.copy_btn.setText(t("Copy", "Kopioi"))
+            except RuntimeError:
+                pass
+
+        QTimer.singleShot(1400, _reset)
 
 
 class CollapsibleThinking(QFrame):
@@ -337,18 +344,18 @@ def install_chat_visual_upgrade(chat_cls) -> None:
         cv.setContentsMargins(14, 10, 14, 12)
         cv.setSpacing(6)
 
-        # Clean unboxed metadata row
+        # Clean Studio metadata row with status dot
         head = QHBoxLayout()
-        head.setSpacing(8)
+        head.setSpacing(7)
         if model:
-            tag = QLabel(name_txt)
+            tag = QLabel(f"●  {name_txt}")
             tag.setFont(theme.font(10, 700))
-            tag.setStyleSheet(f"color: {tag_col}; background: transparent;")
+            tag.setStyleSheet(f"color: {tag_col}; background: transparent; letter-spacing: 0.2px;")
             head.addWidget(tag)
         if stamp:
             ts_lbl = QLabel(f"·  {stamp}" if model else stamp)
             ts_lbl.setFont(theme.font(9))
-            ts_lbl.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
+            ts_lbl.setStyleSheet(f"color: {theme.MUTED}; background: transparent; font-family: Consolas, monospace;")
             head.addWidget(ts_lbl)
         head.addStretch()
 

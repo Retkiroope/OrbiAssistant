@@ -154,10 +154,7 @@ class SidePanel(QWidget):
         self.title.setText(title)
         self._sync_tab_highlight()
 
-        if already_open:
-            motion.fade_in_widget(page, ms=160, start=0.18)
-        else:
-            motion.fade_in_widget(page, ms=motion.DRAWER_DURATION_MS, start=0.05)
+        if not already_open:
             self._slide(True)
         return page
 

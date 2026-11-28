@@ -1,0 +1,95 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  body {
+    margin: 0;
+    background-color: #0F1115;
+    color: #F1F3F5;
+    font-family: 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    overflow: hidden;
+  }
+
+  code, pre, .font-mono {
+    font-family: 'JetBrains Mono', 'Cascadia Code', 'SF Mono', Consolas, monospace;
+  }
+}
+
+/* Sleek 6px Translucent Scrollbars (ported from theme_modern_patch.py) */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #282E3B;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3B4457;
+}
+
+/* Custom Acid-Lime Sliders (ported from theme_modern_patch.py) */
+input[type="range"].orbi-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 3px;
+  background: #202530;
+  outline: none;
+  cursor: pointer;
+}
+
+input[type="range"].orbi-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 9999px;
+  background: #F1F3F5;
+  border: 2px solid #A3E635;
+  cursor: pointer;
+  transition: background-color 120ms ease, transform 120ms ease;
+}
+
+input[type="range"].orbi-slider::-webkit-slider-thumb:hover {
+  background: #A3E635;
+  transform: scale(1.08);
+}
+
+input[type="range"].orbi-slider::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 9999px;
+  background: #F1F3F5;
+  border: 2px solid #A3E635;
+  cursor: pointer;
+}
+
+@keyframes orbiFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.orbi-fade-in {
+  animation: orbiFadeIn 190ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.reduced-motion .orbi-fade-in {
+  animation: none !important;
+}
