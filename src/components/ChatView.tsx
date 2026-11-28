@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Volume2 } from 'lucide-react';
 import type { ChatMessage, LangCode } from '../types';
 import { tr } from '../lib/lang';
 
@@ -6,6 +7,7 @@ interface ChatViewProps {
   lang: LangCode;
   messages: ChatMessage[];
   onOpenSavedTrace: (traceKey: string) => void;
+  onSpeakMessage?: (text: string) => void;
 }
 
 interface ParsedSegment {
@@ -49,18 +51,18 @@ const CodeBlockCard: React.FC<{ code: string; language: string; lang: LangCode }
   };
 
   return (
-    <div className="bg-[#0B0D10] border border-[#252A34] rounded-[10px] overflow-hidden mt-1.5">
-      <div className="bg-[#13161C] border-b border-[#232833] px-3 py-1.5 flex items-center justify-between">
-        <span className="font-mono text-[11px] font-semibold text-[#959BA6]">{language || 'text'}</span>
+    <div className="bg-[#0D0F14] border border-[#2B3140] rounded-[12px] overflow-hidden mt-1.5">
+      <div className="bg-[#12141A] border-b border-[#1E222D] px-3 py-1.5 flex items-center justify-between">
+        <span className="font-mono text-[11px] font-semibold text-[#969EAE]">{language || 'text'}</span>
         <button
           type="button"
           onClick={handleCopy}
-          className="bg-[#1C2029] border border-[#2D3340] hover:border-[#B6FF00] hover:text-[#B6FF00] rounded-[6px] px-2.5 py-0.5 text-[11px] font-semibold text-[#F1F3F5] cursor-pointer transition-colors"
+          className="bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00] hover:text-[#B8FF00] rounded-[7px] px-2.5 py-0.5 text-[11px] font-semibold text-[#F1F3F7] cursor-pointer transition-colors"
         >
           {copied ? tr(lang, 'Copied ✓', 'Kopioitu ✓') : tr(lang, 'Copy', 'Kopioi')}
         </button>
       </div>
-      <pre className="font-mono text-[12px] text-[#E6EBF2] p-3 overflow-x-auto whitespace-pre-wrap break-words leading-relaxed">
+      <pre className="font-mono text-[12px] text-[#F1F3F7] p-3 overflow-x-auto whitespace-pre-wrap break-words leading-relaxed">
         {code}
       </pre>
     </div>
@@ -79,12 +81,12 @@ const ThinkingAccordion: React.FC<{ text: string; lang: LangCode }> = ({ text, l
           e.stopPropagation();
           setOpen((v) => !v);
         }}
-        className="text-[11px] font-semibold text-[#8B919D] hover:text-[#F1F3F5] cursor-pointer py-0.5"
+        className="text-[11px] font-semibold text-[#969EAE] hover:text-[#F1F3F7] cursor-pointer py-0.5"
       >
         {open ? '▾' : '▸'} {tr(lang, `Thinking (${steps})`, `Ajattelu (${steps})`)}
       </button>
       {open && (
-        <div className="mt-1 bg-[#101218] border border-[#20242D] rounded-[8px] px-2.5 py-2 text-[11px] text-[#959BA6] whitespace-pre-wrap leading-relaxed">
+        <div className="mt-1 bg-[#0D0F14] border border-[#1E222D] rounded-[10px] px-2.5 py-2 text-[11px] text-[#969EAE] whitespace-pre-wrap leading-relaxed">
           {text}
         </div>
       )}
@@ -112,7 +114,7 @@ function renderInlineTokens(line: string, keyPrefix: string): React.ReactNode[] 
           target="_blank"
           rel="noopener noreferrer"
           onClick={(e) => e.stopPropagation()}
-          className="text-[#B6FF00] underline hover:text-[#D9FF85]"
+          className="text-[#B8FF00] underline hover:text-[#D9FF85]"
         >
           {m[2]}
         </a>
@@ -121,7 +123,7 @@ function renderInlineTokens(line: string, keyPrefix: string): React.ReactNode[] 
       nodes.push(
         <code
           key={`${keyPrefix}_c${idx++}`}
-          className="bg-[#1C222D] text-[#D8FF78] font-mono text-[12px] px-1.5 py-0.5 rounded-[5px]"
+          className="bg-[#191C24] text-[#D8FF78] font-mono text-[12px] px-1.5 py-0.5 rounded-[5px]"
         >
           {m[4]}
         </code>
@@ -134,7 +136,7 @@ function renderInlineTokens(line: string, keyPrefix: string): React.ReactNode[] 
       );
     } else if (m[6]) {
       nodes.push(
-        <em key={`${keyPrefix}_i${idx++}`} className="text-[#D6DBE3]">
+        <em key={`${keyPrefix}_i${idx++}`} className="text-[#CFD5E2]">
           {m[6]}
         </em>
       );
@@ -151,25 +153,25 @@ function renderInlineTokens(line: string, keyPrefix: string): React.ReactNode[] 
 const MarkdownText: React.FC<{ text: string }> = ({ text }) => {
   const lines = text.split('\n');
   return (
-    <div className="text-[13px] text-[#E6EBF2] leading-[1.62] space-y-1">
+    <div className="text-[13.5px] text-[#F1F3F7] leading-[1.6] space-y-1">
       {lines.map((line, i) => {
         if (line.startsWith('### ')) {
           return (
-            <div key={i} className="text-[13px] font-bold text-[#F1F3F5] pt-1.5">
+            <div key={i} className="text-[13.5px] font-bold text-[#F1F3F7] pt-1.5">
               {renderInlineTokens(line.slice(4), `h3_${i}`)}
             </div>
           );
         }
         if (line.startsWith('## ')) {
           return (
-            <div key={i} className="text-[14px] font-bold text-white pt-2">
+            <div key={i} className="text-[14.5px] font-bold text-white pt-2">
               {renderInlineTokens(line.slice(3), `h2_${i}`)}
             </div>
           );
         }
         if (line.startsWith('# ')) {
           return (
-            <div key={i} className="text-[15px] font-extrabold text-white pt-2">
+            <div key={i} className="text-[15.5px] font-extrabold text-white pt-2">
               {renderInlineTokens(line.slice(2), `h1_${i}`)}
             </div>
           );
@@ -178,7 +180,7 @@ const MarkdownText: React.FC<{ text: string }> = ({ text }) => {
           const body = line.replace(/^\s*[-*•]\s+/, '');
           return (
             <div key={i} className="pl-2.5 flex gap-2">
-              <span className="text-[#B6FF00] shrink-0">•</span>
+              <span className="text-[#B8FF00] shrink-0">•</span>
               <span className="flex-1">{renderInlineTokens(body, `li_${i}`)}</span>
             </div>
           );
@@ -199,14 +201,19 @@ const MarkdownText: React.FC<{ text: string }> = ({ text }) => {
   );
 };
 
-export const ChatView: React.FC<ChatViewProps> = ({ lang, messages, onOpenSavedTrace }) => {
+export const ChatView: React.FC<ChatViewProps> = ({
+  lang,
+  messages,
+  onOpenSavedTrace,
+  onSpeakMessage,
+}) => {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
 
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= 96;
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= 110;
     if (nearBottom || messages.length <= 2) {
       el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
     }
@@ -222,128 +229,126 @@ export const ChatView: React.FC<ChatViewProps> = ({ lang, messages, onOpenSavedT
   return (
     <div
       ref={scrollRef}
-      className="flex-1 min-h-0 overflow-y-auto bg-[#11141B] border border-[#222734] rounded-[14px] p-3 flex flex-col gap-2.5"
+      className="flex-1 min-h-0 overflow-y-auto px-1.5 py-2 flex flex-col gap-3"
     >
-      {messages.length === 0 ? (
-        <div className="flex-1 flex flex-col items-center justify-center text-center px-6 py-10 gap-2 text-[#8B919D]">
-          <div className="text-[13px] font-semibold text-[#CFD5DF]">
-            {tr(lang, 'Ready for voice or chat', 'Valmiina puheelle tai tekstille')}
-          </div>
-          <p className="text-[12px] max-w-sm leading-relaxed">
-            {tr(
-              lang,
-              'Type a message, click a Quick Bar shortcut, or hold the Orbi orb to speak. Try "timer 5 minutes", "dim lights", "15% of 280", or ask Gemini anything.',
-              'Kirjoita viesti, klikkaa pikapalkin komentoa tai pidä Orbia pohjassa puhuaksesi. Kokeile "ajastin 5 minuuttia", "himmennä valot" tai kysy Geminiltä.'
-            )}
-          </p>
-        </div>
-      ) : (
-        messages.map((msg) => {
-          if (msg.role === 'user') {
-            return (
-              <div key={msg.id} className="flex justify-end orbi-fade-in">
-                <div
-                  title={msg.ts}
-                  className="max-w-[84%] bg-[#1E2430] text-[#F3F5F8] border border-[#2E3646] rounded-[14px] rounded-br-[4px] px-3.5 py-2 text-[13px] whitespace-pre-wrap break-words"
-                >
-                  {msg.text}
-                </div>
-              </div>
-            );
-          }
-
-          if (msg.role === 'note') {
-            return (
-              <div key={msg.id} className="flex justify-center orbi-fade-in">
-                <div className="bg-[#141821] border border-[#202532] rounded-[10px] px-3 py-1 text-[11px] text-[#8B919D] text-center">
-                  {msg.text}
-                </div>
-              </div>
-            );
-          }
-
-          if (msg.role === 'warn') {
-            return (
-              <div key={msg.id} className="flex justify-center orbi-fade-in">
-                <div className="w-full bg-[#241C0D] border border-[#5C4518] rounded-[10px] px-3 py-1.5 text-[12px] text-[#F59E0B]">
-                  {msg.text}
-                </div>
-              </div>
-            );
-          }
-
-          const isLocalTools = msg.model === 'Orbi Tools';
-          const tagColor = isLocalTools
-            ? 'text-[#4ADE80]'
-            : msg.model?.includes('Lite')
-              ? 'text-[#22AFC4]'
-              : 'text-[#F59E0B]';
-          const segments = splitMarkdownCodeBlocks(msg.text);
-          const hasSteps = Boolean(msg.traceKey && msg.stepCount && msg.stepCount > 0);
-
+      {messages.map((msg) => {
+        if (msg.role === 'user') {
           return (
-            <div key={msg.id} className="flex justify-start orbi-fade-in">
+            <div key={msg.id} className="flex justify-end orbi-fade-in">
               <div
-                onClick={() => {
-                  if (hasSteps && msg.traceKey && !window.getSelection()?.toString()) {
-                    onOpenSavedTrace(msg.traceKey);
-                  }
-                }}
-                title={
-                  hasSteps
-                    ? tr(lang, 'Click to open saved steps for this answer', 'Klikkaa avataksesi tämän vastauksen vaiheet')
-                    : undefined
-                }
-                className={`w-full bg-[#161A22] border border-[#242A37] rounded-[13px] px-3.5 py-2.5 flex flex-col gap-1.5 transition-colors ${
-                  hasSteps ? 'hover:border-[#A3E635]/40 cursor-pointer' : ''
-                }`}
+                title={msg.ts}
+                className="max-w-[82%] bg-[#1D2808] text-[#F1F3F7] border border-[#B8FF00]/38 rounded-[20px] rounded-br-[6px] px-4 py-2.5 text-[13.5px] leading-[1.5] whitespace-pre-wrap break-words"
               >
-                <div className="flex items-center gap-2 flex-wrap">
-                  {msg.model && (
-                    <span className={`text-[11px] font-bold flex items-center gap-1.5 ${tagColor}`}>
-                      <span className="text-[8px]">●</span>
-                      {msg.model}
-                    </span>
-                  )}
-                  {msg.ts && <span className="text-[10px] text-[#8B919D]">· {msg.ts}</span>}
-                  <div className="flex-1" />
-                  {hasSteps && msg.traceKey && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onOpenSavedTrace(msg.traceKey!);
-                      }}
-                      className="bg-[#141D12] border border-[#A3E635]/35 hover:bg-[#1C2918] hover:border-[#A3E635] hover:text-[#D9FF85] rounded-[7px] px-2 py-0.5 font-mono text-[10px] font-bold text-[#A3E635] cursor-pointer transition-colors"
-                    >
-                      ✓ {msg.stepCount}{' '}
-                      {tr(lang, msg.stepCount === 1 ? 'step' : 'steps', msg.stepCount === 1 ? 'vaihe' : 'vaihetta')}
-                      {msg.totalDur && msg.totalDur > 0 ? ` · ${msg.totalDur.toFixed(1)}s` : ''} ↗
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={(e) => copyMessage(e, msg)}
-                    className="text-[11px] font-semibold text-[#8B919D] hover:text-[#F1F3F5] px-1.5 py-0.5 rounded hover:bg-[#1E232F] cursor-pointer transition-colors"
-                  >
-                    {copiedMsgId === msg.id ? tr(lang, 'Copied ✓', 'Kopioitu ✓') : tr(lang, 'Copy', 'Kopioi')}
-                  </button>
-                </div>
-
-                {msg.thinking && <ThinkingAccordion text={msg.thinking} lang={lang} />}
-
-                {segments.map((seg, idx) =>
-                  seg.type === 'code' ? (
-                    <CodeBlockCard key={idx} code={seg.content} language={seg.language || 'code'} lang={lang} />
-                  ) : (
-                    <MarkdownText key={idx} text={seg.content} />
-                  )
-                )}
+                {msg.text}
               </div>
             </div>
           );
-        })
-      )}
+        }
+
+        if (msg.role === 'note') {
+          return (
+            <div key={msg.id} className="flex justify-center orbi-fade-in">
+              <div className="bg-[#12141A] border border-[#1E222D] rounded-[12px] px-3 py-1 text-[11px] text-[#969EAE] text-center">
+                {msg.text}
+              </div>
+            </div>
+          );
+        }
+
+        if (msg.role === 'warn') {
+          return (
+            <div key={msg.id} className="flex justify-center orbi-fade-in">
+              <div className="w-full bg-[#2B2009] border border-[#FFB020]/50 rounded-[14px] px-3.5 py-2 text-[12px] text-[#FFB020]">
+                {msg.text}
+              </div>
+            </div>
+          );
+        }
+
+        const isLocalTools = msg.model === 'Orbi Tools';
+        const tagColor = isLocalTools
+          ? 'text-[#B8FF00]'
+          : msg.model?.includes('Lite')
+            ? 'text-[#38BDF8]'
+            : 'text-[#FFB020]';
+        const segments = splitMarkdownCodeBlocks(msg.text);
+        const hasSteps = Boolean(msg.traceKey && msg.stepCount && msg.stepCount > 0);
+
+        return (
+          <div key={msg.id} className="flex justify-start orbi-fade-in">
+            <div
+              onClick={() => {
+                if (hasSteps && msg.traceKey && !window.getSelection()?.toString()) {
+                  onOpenSavedTrace(msg.traceKey);
+                }
+              }}
+              title={
+                hasSteps
+                  ? tr(lang, 'Click to open saved steps for this answer', 'Klikkaa avataksesi tämän vastauksen vaiheet')
+                  : undefined
+              }
+              className={`max-w-[92%] sm:max-w-[88%] bg-[#12141A] border border-[#1E222D] rounded-[20px] rounded-bl-[6px] px-4 py-3 flex flex-col gap-1.5 transition-colors ${
+                hasSteps ? 'hover:border-[#B8FF00]/45 cursor-pointer' : ''
+              }`}
+            >
+              <div className="flex items-center gap-2 flex-wrap">
+                {msg.model && (
+                  <span className={`text-[11px] font-bold flex items-center gap-1.5 ${tagColor}`}>
+                    <span className="text-[8px]">●</span>
+                    {msg.model}
+                  </span>
+                )}
+                {msg.ts && <span className="text-[10px] text-[#646C7C]">· {msg.ts}</span>}
+                <div className="flex-1" />
+                {hasSteps && msg.traceKey && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenSavedTrace(msg.traceKey!);
+                    }}
+                    className="bg-[#1D2808] border border-[#B8FF00]/40 hover:bg-[#26350B] hover:border-[#B8FF00] rounded-[9px] px-2 py-0.5 font-mono text-[10px] font-bold text-[#B8FF00] cursor-pointer transition-colors"
+                  >
+                    ✓ {msg.stepCount}{' '}
+                    {tr(lang, msg.stepCount === 1 ? 'step' : 'steps', msg.stepCount === 1 ? 'vaihe' : 'vaihetta')}
+                    {msg.totalDur && msg.totalDur > 0 ? ` · ${msg.totalDur.toFixed(1)}s` : ''} ↗
+                  </button>
+                )}
+                {onSpeakMessage && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSpeakMessage(msg.text);
+                    }}
+                    title={tr(lang, 'Read aloud', 'Lue ääneen')}
+                    className="text-[#969EAE] hover:text-[#38BDF8] p-1 rounded-[7px] hover:bg-[#191C24] cursor-pointer transition-colors"
+                  >
+                    <Volume2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={(e) => copyMessage(e, msg)}
+                  className="text-[11px] font-semibold text-[#969EAE] hover:text-[#F1F3F7] px-1.5 py-0.5 rounded-[7px] hover:bg-[#191C24] cursor-pointer transition-colors"
+                >
+                  {copiedMsgId === msg.id ? tr(lang, 'Copied ✓', 'Kopioitu ✓') : tr(lang, 'Copy', 'Kopioi')}
+                </button>
+              </div>
+
+              {msg.thinking && <ThinkingAccordion text={msg.thinking} lang={lang} />}
+
+              {segments.map((seg, idx) =>
+                seg.type === 'code' ? (
+                  <CodeBlockCard key={idx} code={seg.content} language={seg.language || 'code'} lang={lang} />
+                ) : (
+                  <MarkdownText key={idx} text={seg.content} />
+                )
+              )}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 };

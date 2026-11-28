@@ -1,5 +1,5 @@
-"""ui_orb.py — Upgraded spring-physics Orbi ring widget for Windows & macOS (PySide6).
-Drop-in compatible with existing Orb(level_fn, on_press, on_release) constructor.
+"""ui_orb.py — Android OrbiCoreCanvas-faithful reactive luminous orb for Windows & macOS (PySide6).
+Drop-in compatible with Orb(level_fn, on_press, on_release) constructor, plus optional non-interactive mini mode.
 """
 from __future__ import annotations
 
@@ -7,58 +7,56 @@ import math
 import time
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QConicalGradient, QPainter, QPen, QRadialGradient
+from PySide6.QtGui import QColor, QPainter, QPen, QRadialGradient
 from PySide6.QtWidgets import QWidget
 
 import orbi_motion as motion
 from lang import t
-from theme import AMBER, BLUE, LIME, RED
 
-ORB_SIZE = 184
-ANDROID_LIME = "#A3E635"
-ANDROID_CYAN = "#22AFC4"
-ANDROID_AMBER = "#F59E0B"
+ORB_SIZE = 148
+ANDROID_LIME = "#B8FF00"
+ANDROID_CYAN = "#38BDF8"
+ANDROID_AMBER = "#FFB020"
+ANDROID_CORAL = "#FF5A6E"
+
 STATE_COLORS = {
     "idle": ANDROID_LIME,
     "listening": ANDROID_LIME,
     "thinking": ANDROID_AMBER,
     "speaking": ANDROID_CYAN,
-    "error": RED,
+    "error": ANDROID_CORAL,
 }
 # Precomputed (r, g, b) tuples to avoid allocating QColor on every tick
 _STATE_RGB: dict[str, tuple[float, float, float]] = {
     k: (float(QColor(v).red()), float(QColor(v).green()), float(QColor(v).blue()))
     for k, v in STATE_COLORS.items()
 }
-STATE_SPEEDS = {
-    "idle": 34.0,
-    "listening": 118.0,
-    "thinking": 275.0,
-    "speaking": 148.0,
-    "error": 14.0,
-}
-
-_CENTER = QPointF(115.0, 115.0)
-_CORE_COLOR = QColor(15, 17, 21, 246)
-_CORE_RIM_COLOR = QColor(255, 255, 255, 18)
 
 
 class Orb(QWidget):
-    """Fluid spinning Orbi ring with spring physics, smooth velocity inertia, and zero-CPU hidden sleep."""
+    """Android OrbiCoreCanvas reactive orb:
+    - READY: calm breathing electric-lime luminous core + outer containment ring
+    - LISTENING: live RMS audio-reactive ripple ring + electric-lime bloom
+    - THINKING: rotating warm-amber 110° orbital arc sweep
+    - SPEAKING: undulating luminous cyan voice ripple & pulsing core
+    Zero background CPU when hidden/minimized.
+    """
 
-    ACTIVE_MS = 16    # 60 fps while interacting or speaking
-    IDLE_MS = 33      # 30 fps low-CPU idle breathing
+    ACTIVE_MS = 16    # 60 fps while active or settling
+    IDLE_MS = 33      # 30 fps smooth idle breathing
     CALM_MS = 120     # ~8 fps in reduced-motion idle mode
 
-    def __init__(self, level_fn, on_press, on_release, parent=None):
+    def __init__(self, level_fn=None, on_press=None, on_release=None, parent=None, interactive: bool = True):
         super().__init__(parent)
+        self._interactive = bool(interactive and on_press is not None)
         self.setFixedSize(ORB_SIZE, ORB_SIZE)
-        self.setCursor(Qt.PointingHandCursor)
-        self.setMouseTracking(True)
+        if self._interactive:
+            self.setCursor(Qt.PointingHandCursor)
+            self.setMouseTracking(True)
+            self.setToolTip(t("Hold to talk", "Pidä pohjassa ja puhu"))
         self.setAttribute(Qt.WA_OpaquePaintEvent, False)
-        self.setToolTip(t("Hold to talk", "Pidä pohjassa ja puhu"))
 
-        self.level_fn = level_fn
+        self.level_fn = level_fn or (lambda: 0.0)
         self.on_press = on_press
         self.on_release = on_release
 
@@ -66,8 +64,7 @@ class Orb(QWidget):
         self.loaded = False
         self.t = 0.0
         self.level = 0.0
-        self.spin = 0.0
-        self._spin_vel = 18.0
+        self.orbit = 0.0
         self._ready_flash = 0.0
 
         # Tactile hover & press spring state
@@ -76,7 +73,7 @@ class Orb(QWidget):
         self._scale = 1.0
         self._scale_vel = 0.0
 
-        # Floating-point RGB color state (no stepped int truncation)
+        # Floating-point RGB color state (smooth 260ms Android tween feel, zero per-tick allocations)
         self._rgb = list(_STATE_RGB["idle"])
         self._last_tick = time.perf_counter()
 
@@ -103,15 +100,15 @@ class Orb(QWidget):
         super().showEvent(event)
 
     def hideEvent(self, event) -> None:
-        # Pause animation timer completely while minimized or hidden -> 0% background CPU
         if self.timer.isActive():
             self.timer.stop()
         super().hideEvent(event)
 
     def enterEvent(self, event) -> None:
-        self._hovered = True
-        if self.isVisible() and self.timer.interval() != self.ACTIVE_MS:
-            self.timer.setInterval(self.ACTIVE_MS)
+        if self._interactive:
+            self._hovered = True
+            if self.isVisible() and self.timer.interval() != self.ACTIVE_MS:
+                self.timer.setInterval(self.ACTIVE_MS)
         super().enterEvent(event)
 
     def leaveEvent(self, event) -> None:
@@ -119,12 +116,12 @@ class Orb(QWidget):
         super().leaveEvent(event)
 
     def mousePressEvent(self, event) -> None:
-        if event.button() == Qt.LeftButton:
+        if self._interactive and event.button() == Qt.LeftButton and self.on_press:
             self._pressed = True
             self.on_press()
 
     def mouseReleaseEvent(self, event) -> None:
-        if event.button() == Qt.LeftButton:
+        if self._interactive and event.button() == Qt.LeftButton and self.on_release:
             self._pressed = False
             self.on_release()
 
@@ -139,20 +136,15 @@ class Orb(QWidget):
         self.t += dt
 
         if self._ready_flash > 0.0:
-            self._ready_flash = max(0.0, self._ready_flash - dt * 0.9)
+            self._ready_flash = max(0.0, self._ready_flash - dt * 1.1)
 
-        # Smooth mic audio level
-        target_lvl = float(self.level_fn()) if self.state == "listening" else 0.0
-        self.level += (target_lvl - self.level) * (1.0 - math.exp(-dt / 0.042))
+        # Smooth RMS mic level (matching Android spring feel)
+        target_lvl = max(0.0, min(1.0, float(self.level_fn()))) if self.state == "listening" else 0.0
+        self.level += (target_lvl - self.level) * (1.0 - math.exp(-dt / 0.045))
 
-        # Smooth angular velocity inertia
-        target_speed = STATE_SPEEDS[self.state]
-        if self.state == "idle" and not self.loaded:
-            target_speed = 18.0
-        k_vel = 1.0 - math.exp(-dt / motion.ORB_INERTIA_SEC)
-        self._spin_vel += (target_speed - self._spin_vel) * k_vel
+        # Android 1400ms linear orbital sweep (~257 deg/sec)
         if not motion.REDUCED_MOTION:
-            self.spin = (self.spin + self._spin_vel * dt) % 360.0
+            self.orbit = (self.orbit + 257.14 * dt) % 360.0
 
         # Critically damped spring for tactile press/hover scale
         target_scale = motion.ORB_PRESS_SCALE if self._pressed else (1.035 if self._hovered else 1.0)
@@ -162,9 +154,9 @@ class Orb(QWidget):
         self._scale_vel += accel * dt
         self._scale += self._scale_vel * dt
 
-        # Smooth floating-point RGB transition (zero allocations)
+        # Smooth RGB color tween (~260ms)
         tr, tg, tb = _STATE_RGB[self.state]
-        k_col = 1.0 - math.exp(-dt / 0.14)
+        k_col = 1.0 - math.exp(-dt / 0.11)
         self._rgb[0] += (tr - self._rgb[0]) * k_col
         self._rgb[1] += (tg - self._rgb[1]) * k_col
         self._rgb[2] += (tb - self._rgb[2]) * k_col
@@ -187,102 +179,78 @@ class Orb(QWidget):
     def paintEvent(self, _event) -> None:
         p = QPainter(self)
         p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
-        p.scale(self.width() / 230.0, self.height() / 230.0)
+
+        w, h = float(self.width()), float(self.height())
+        radius = (min(w, h) / 2.0) * self._scale
+        center = QPointF(w / 2.0, h / 2.0)
+
         r = int(self._rgb[0])
-        g_ch = int(self._rgb[1])
+        g = int(self._rgb[1])
         b = int(self._rgb[2])
-        flash = self._ready_flash
+        bright = motion.ORB_GLOW_INTENSITY * (1.0 if self.loaded or not self._interactive else 0.72)
+
+        def col(alpha_f: float) -> QColor:
+            return QColor(r, g, b, int(max(0.0, min(255.0, alpha_f * 255.0 * bright))))
+
+        # Android breathing (1.8s) & fast pulse (0.62s)
+        if motion.REDUCED_MOTION:
+            breathe = 0.97
+            pulse_fast = 0.94
+        else:
+            breathe = 0.97 + 0.07 * math.sin(self.t * (math.pi / 1.8))
+            pulse_fast = 0.94 + 0.14 * math.sin(self.t * (math.pi / 0.62))
 
         if self.state == "idle":
-            pulse = (0.0 if motion.REDUCED_MOTION else 0.024 * math.sin(self.t * 1.9)) + flash * 0.08
-            bright = (0.88 if self.loaded else 0.44) + flash * 0.34
+            reactive_boost = breathe + self._ready_flash * 0.08
         elif self.state == "listening":
-            pulse = 0.035 + self.level * 0.21
-            bright = 1.08
-        elif self.state == "thinking":
-            pulse = 0.028 * math.sin(self.t * 5.6)
-            bright = 1.02
-        elif self.state == "speaking":
-            cadence = abs(math.sin(self.t * 7.2)) * abs(math.sin(self.t * 2.4 + 0.9))
-            pulse = 0.04 + 0.095 * cadence
-            bright = 1.06
+            reactive_boost = 0.92 + (self.level * 0.24) + ((pulse_fast - 0.94) * 0.25)
+        elif self.state in ("thinking", "speaking"):
+            reactive_boost = pulse_fast
         else:
-            pulse, bright = 0.0, 0.88
+            reactive_boost = 0.95
 
-        bright *= motion.ORB_GLOW_INTENSITY
-
-        def c(alpha: float, boost: int = 0) -> QColor:
-            return QColor(
-                min(255, r + boost),
-                min(255, g_ch + boost),
-                min(255, b + boost),
-                int(max(0, min(255, alpha * bright))),
-            )
-
-        rr = 60.0 * (1.0 + pulse) * self._scale
-
-        # Layered radial ambient glow
-        halo_r = rr * (1.84 + flash * 0.24)
-        grad = QRadialGradient(_CENTER, halo_r)
-        grad.setColorAt(0.0, c(20))
-        grad.setColorAt(0.45, c(76 if self.loaded else 34))
-        grad.setColorAt(0.74, c(34 if self.loaded else 14))
-        grad.setColorAt(1.0, c(0))
+        # 1. Outer ambient bloom (OrbiCoreCanvas.kt)
+        bloom = QRadialGradient(center, radius)
+        bloom.setColorAt(0.0, col(0.22 if self.state == "idle" else 0.36))
+        bloom.setColorAt(0.55, col(0.07))
+        bloom.setColorAt(1.0, QColor(r, g, b, 0))
         p.setPen(Qt.NoPen)
-        p.setBrush(grad)
-        p.drawEllipse(_CENTER, halo_r, halo_r)
+        p.setBrush(bloom)
+        p.drawEllipse(center, radius, radius)
 
-        # Dual harmonic listening ripples
-        if self.state == "listening":
+        # 2. Audio-reactive ripple ring during LISTENING or SPEAKING (or startup ready flash)
+        if self.state in ("listening", "speaking"):
+            delta = (self.level * 0.22) if self.state == "listening" else ((pulse_fast - 0.80) * 0.5)
+            ripple_r = min(radius * 0.96, radius * (0.72 + delta))
             p.setBrush(Qt.NoBrush)
-            for idx in range(2):
-                phase = (self.t * 1.45 + idx * 0.5) % 1.0
-                rip_r = rr + 12.0 + phase * (30.0 + self.level * 22.0)
-                alpha = (1.0 - phase) * (95.0 + self.level * 145.0)
-                p.setPen(QPen(c(alpha, boost=30), 2.2 - phase * 0.8))
-                p.drawEllipse(_CENTER, rip_r, rip_r)
-        elif flash > 0.01:
-            rip_r = rr + 10.0 + (1.0 - flash) * 32.0
+            p.setPen(QPen(col(0.30), max(1.5, radius * 0.055)))
+            p.drawEllipse(center, ripple_r, ripple_r)
+        elif self._ready_flash > 0.01:
+            ripple_r = min(radius * 0.96, radius * (0.72 + (1.0 - self._ready_flash) * 0.24))
             p.setBrush(Qt.NoBrush)
-            p.setPen(QPen(c(185.0 * flash, boost=55), 2.6))
-            p.drawEllipse(_CENTER, rip_r, rip_r)
+            p.setPen(QPen(col(0.45 * self._ready_flash), max(1.5, radius * 0.05)))
+            p.drawEllipse(center, ripple_r, ripple_r)
 
-        # Hollow #0F1115 obsidian cockpit core with crisp inner hairline
-        core_r = rr - 8.5
-        p.setPen(QPen(_CORE_RIM_COLOR, 1.0))
-        p.setBrush(_CORE_COLOR)
-        p.drawEllipse(_CENTER, core_r, core_r)
-
-        # Main neon-lime / state conical outer ring
-        ring_w = 15.5 * self._scale
-        cg = QConicalGradient(_CENTER, -self.spin)
-        cg.setColorAt(0.00, c(255, boost=82))
-        cg.setColorAt(0.14, c(244, boost=28))
-        cg.setColorAt(0.46, c(155))
-        cg.setColorAt(0.76, c(110))
-        cg.setColorAt(0.92, c(215, boost=24))
-        cg.setColorAt(1.00, c(255, boost=82))
+        # 3. Precision outer containment ring (0.72 * radius)
+        ring_r = radius * 0.72
+        ring_stroke = max(1.6, radius * 0.075)
         p.setBrush(Qt.NoBrush)
-        p.setPen(QPen(cg, ring_w, Qt.SolidLine, Qt.RoundCap))
-        p.drawEllipse(_CENTER, rr, rr)
+        p.setPen(QPen(col(0.28 if self.state == "thinking" else 0.84), ring_stroke))
+        p.drawEllipse(center, ring_r, ring_r)
 
-        # Signature embedded #22AFC4 cyan inner ring (counter-rotating shimmer)
-        inner_r = rr - ring_w * 0.62
-        cyan_col = QColor(34, 175, 196, int(max(0, min(255, 210 * bright))))
-        cyan_soft = QColor(34, 175, 196, int(max(0, min(255, 80 * bright))))
-        ig = QConicalGradient(_CENTER, self.spin * 0.85)
-        ig.setColorAt(0.00, cyan_col)
-        ig.setColorAt(0.35, cyan_soft)
-        ig.setColorAt(0.70, cyan_col)
-        ig.setColorAt(1.00, cyan_col)
-        p.setPen(QPen(ig, 3.2 * self._scale, Qt.SolidLine, Qt.RoundCap))
-        p.drawEllipse(_CENTER, inner_r, inner_r)
+        # 4. Rotating 110° orbital arc when THINKING
+        if self.state == "thinking":
+            arc_rect = QRectF(center.x() - ring_r, center.y() - ring_r, ring_r * 2.0, ring_r * 2.0)
+            p.setPen(QPen(col(1.0), ring_stroke * 1.45, Qt.SolidLine, Qt.RoundCap))
+            p.drawArc(arc_rect, int(-self.orbit * 16), -110 * 16)
 
-        # Outer orbital accents
-        orbit_r = rr + 16.5
-        orect = QRectF(115.0 - orbit_r, 115.0 - orbit_r, orbit_r * 2.0, orbit_r * 2.0)
-        p.setPen(QPen(c(170, boost=45), 2.4, Qt.SolidLine, Qt.RoundCap))
-        p.drawArc(orect, int(self.spin * 16), 72 * 16)
-        p.setPen(QPen(QColor(34, 175, 196, int(max(0, min(255, 135 * bright)))), 1.8, Qt.SolidLine, Qt.RoundCap))
-        p.drawArc(orect, int((-self.spin * 0.65 + 180.0) * 16), 54 * 16)
-
+        # 5. Luminous off-center radial-gradient inner core (White -> Primary -> Soft Primary)
+        core_r = min(radius * 0.56, radius * 0.42 * reactive_boost)
+        hi_pt = QPointF(center.x() - core_r * 0.18, center.y() - core_r * 0.18)
+        core_grad = QRadialGradient(hi_pt, core_r * 1.15)
+        core_grad.setColorAt(0.0, QColor(255, 255, 255, int(min(255, 240 * bright))))
+        core_grad.setColorAt(0.48, col(0.95))
+        core_grad.setColorAt(1.0, col(0.55))
+        p.setPen(Qt.NoPen)
+        p.setBrush(core_grad)
+        p.drawEllipse(center, core_r, core_r)

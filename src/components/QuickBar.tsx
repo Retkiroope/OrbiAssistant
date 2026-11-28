@@ -7,6 +7,7 @@ interface QuickBarProps {
   lang: LangCode;
   items: QuickBarItem[];
   timers: ActiveTimer[];
+  centered?: boolean;
   onRunCommand: (cmd: string) => void;
   onSaveItems: (items: QuickBarItem[]) => void;
   onToggleTimerPause: (id: string) => void;
@@ -16,13 +17,13 @@ interface QuickBarProps {
 
 const ACCENT_CLASSES: Record<QuickAccent, string> = {
   neutral:
-    'bg-[#181C25] border-[#282F3D] text-[#D6DBE3] hover:bg-[#1F2430] hover:border-[#A3E635]/50 hover:text-[#A3E635]',
+    'bg-[#12141A] border-[#2B3140] text-[#F1F3F7] hover:bg-[#191C24] hover:border-[#B8FF00]/55 hover:text-[#B8FF00]',
   lime:
-    'bg-[#172013] border-[#A3E635]/45 text-[#A3E635] hover:bg-[#1F2B19] hover:border-[#A3E635]',
+    'bg-[#1D2808] border-[#B8FF00]/50 text-[#B8FF00] hover:bg-[#26350B] hover:border-[#B8FF00]',
   amber:
-    'bg-[#221C11] border-[#F59E0B]/50 text-[#FCD34D] hover:bg-[#2C2314] hover:border-[#F59E0B]',
+    'bg-[#2B2009] border-[#FFB020]/50 text-[#FFB020] hover:bg-[#38290C] hover:border-[#FFB020]',
   cyan:
-    'bg-[#112026] border-[#22AFC4]/45 text-[#5EEAD4] hover:bg-[#162B33] hover:border-[#22AFC4]',
+    'bg-[#0B2230] border-[#38BDF8]/50 text-[#38BDF8] hover:bg-[#102E40] hover:border-[#38BDF8]',
 };
 
 type ParamKind = 'open' | 'volume' | 'lights' | 'timer' | 'youtube' | 'settings' | null;
@@ -44,6 +45,7 @@ export const QuickBar: React.FC<QuickBarProps> = ({
   lang,
   items,
   timers,
+  centered = false,
   onRunCommand,
   onSaveItems,
   onToggleTimerPause,
@@ -149,60 +151,64 @@ export const QuickBar: React.FC<QuickBarProps> = ({
 
   return (
     <>
-      <div className="bg-[#12151C] border border-[#232936] rounded-[13px] px-2 py-1.5 flex flex-col gap-1.5">
-        <div className="flex items-center gap-1.5 flex-wrap">
+      <div className={`flex flex-col gap-2 ${centered ? 'items-center' : ''}`}>
+        <div
+          className={`flex items-center gap-1.5 flex-wrap ${
+            centered ? 'justify-center max-w-[540px]' : ''
+          }`}
+        >
           {items.map((item) => (
             <button
               key={item.id}
               type="button"
               onClick={() => onRunCommand(item.cmd)}
               title={item.trigger ? `${item.cmd}  (voice: "${item.trigger}")` : item.cmd}
-              className={`border rounded-[8px] px-2.5 py-1 text-[11px] font-semibold cursor-pointer transition-colors ${ACCENT_CLASSES[item.accent]}`}
+              className={`border rounded-[14px] px-3 py-1.5 text-[11.5px] font-semibold cursor-pointer transition-colors ${ACCENT_CLASSES[item.accent]}`}
             >
               {item.label}
             </button>
           ))}
-          <div className="flex-1" />
+          {!centered && <div className="flex-1" />}
           <button
             type="button"
             onClick={openBuilder}
             title={tr(lang, 'Customize Quick Bar & add command combos', 'Muokkaa pikapalkkia & lisää komboja')}
-            className="border border-[#262C38] rounded-[8px] px-2 py-1 text-[11px] font-semibold text-[#8B919D] hover:border-[#A3E635] hover:text-[#A3E635] hover:bg-[#181D15] cursor-pointer transition-colors"
+            className="bg-[#12141A] border border-[#1E222D] rounded-[14px] px-2.5 py-1.5 text-[11px] font-semibold text-[#969EAE] hover:border-[#B8FF00] hover:text-[#B8FF00] hover:bg-[#1D2808] cursor-pointer transition-colors"
           >
             {tr(lang, '✎ Edit', '✎ Muokkaa')}
           </button>
         </div>
 
         {timers.length > 0 && (
-          <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+          <div className={`flex items-center gap-1.5 flex-wrap ${centered ? 'justify-center' : ''}`}>
             {timers.map((tm) => (
               <div
                 key={tm.id}
-                className="bg-[#151820] border border-[#262C38] rounded-[9px] px-2.5 py-1 inline-flex items-center gap-2 orbi-fade-in"
+                className="bg-[#12141A] border border-[#2B3140] rounded-[14px] px-3 py-1 inline-flex items-center gap-2 orbi-fade-in"
               >
-                <span className="text-[#A3E635] text-xs">⏱</span>
-                <span className="text-[#E2E7EF] text-[11px] font-semibold">{tm.label}</span>
-                <span className="font-mono text-[12px] font-bold text-[#A3E635] tabular-nums">
+                <span className="text-[#B8FF00] text-xs">⏱</span>
+                <span className="text-[#F1F3F7] text-[11px] font-semibold">{tm.label}</span>
+                <span className="font-mono text-[12px] font-bold text-[#B8FF00] tabular-nums">
                   {formatMmSs(tm.remainingSec)}
                 </span>
                 <button
                   type="button"
                   onClick={() => onToggleTimerPause(tm.id)}
-                  className="text-[11px] text-[#959BA6] hover:text-[#F1F3F5] hover:bg-[#232834] px-1.5 py-0.5 rounded-[5px] cursor-pointer"
+                  className="text-[11px] text-[#969EAE] hover:text-[#F1F3F7] hover:bg-[#191C24] px-1.5 py-0.5 rounded-[7px] cursor-pointer"
                 >
                   {tm.paused ? tr(lang, 'Resume', 'Jatka') : tr(lang, 'Pause', 'Tauko')}
                 </button>
                 <button
                   type="button"
                   onClick={() => onAddTimerSeconds(tm.id, 300)}
-                  className="text-[11px] text-[#959BA6] hover:text-[#F1F3F5] hover:bg-[#232834] px-1.5 py-0.5 rounded-[5px] cursor-pointer"
+                  className="text-[11px] text-[#969EAE] hover:text-[#F1F3F7] hover:bg-[#191C24] px-1.5 py-0.5 rounded-[7px] cursor-pointer"
                 >
                   +5m
                 </button>
                 <button
                   type="button"
                   onClick={() => onRemoveTimer(tm.id)}
-                  className="text-[11px] text-[#959BA6] hover:text-[#F1F3F5] hover:bg-[#232834] px-1.5 py-0.5 rounded-[5px] cursor-pointer"
+                  className="text-[11px] text-[#969EAE] hover:text-[#FF5A6E] hover:bg-[#191C24] px-1.5 py-0.5 rounded-[7px] cursor-pointer"
                 >
                   ✕
                 </button>
@@ -212,23 +218,23 @@ export const QuickBar: React.FC<QuickBarProps> = ({
         )}
       </div>
 
-      {/* Quick Bar & Instant Combo Builder Modal (ported from ui_quick_bar.py) */}
+      {/* Quick Bar & Instant Combo Builder Modal */}
       {builderOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-[2px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-[2px] flex items-center justify-center p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget) setBuilderOpen(false);
           }}
         >
-          <div className="bg-[#0F1115] border border-[#262C38] rounded-[16px] w-full max-w-[630px] max-h-[90vh] flex flex-col overflow-hidden shadow-2xl orbi-fade-in">
-            <div className="flex items-center justify-between px-4 py-3 border-b border-[#222734] bg-[#12151C]">
-              <h2 className="text-[15px] font-extrabold text-[#F1F3F5]">
+          <div className="bg-[#0A0B0E] border border-[#2B3140] rounded-[20px] w-full max-w-[630px] max-h-[90vh] flex flex-col overflow-hidden shadow-2xl orbi-fade-in">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-[#1E222D] bg-[#12141A]">
+              <h2 className="text-[15px] font-extrabold text-[#F1F3F7]">
                 {tr(lang, 'Customize Quick Bar & Instant Combos', 'Muokkaa pikapalkkia & pikakomboja')}
               </h2>
               <button
                 type="button"
                 onClick={resetDefaults}
-                className="bg-[#181C24] border border-[#282E3B] rounded-[7px] px-2.5 py-1 text-[11px] font-semibold text-[#C7CDD6] hover:border-[#A3E635]/55 hover:text-[#A3E635] cursor-pointer"
+                className="bg-[#191C24] border border-[#2B3140] rounded-[10px] px-2.5 py-1 text-[11px] font-semibold text-[#969EAE] hover:border-[#B8FF00]/55 hover:text-[#B8FF00] cursor-pointer"
               >
                 {tr(lang, 'Reset defaults', 'Palauta oletukset')}
               </button>
@@ -236,43 +242,43 @@ export const QuickBar: React.FC<QuickBarProps> = ({
 
             <div className="p-4 overflow-y-auto flex flex-col gap-3">
               {/* Active shortcuts */}
-              <div className="text-[10px] font-bold uppercase tracking-wider text-[#8B919D]">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#646C7C]">
                 {tr(lang, 'ACTIVE BAR SHORTCUTS (click ◀ ▶ to reorder)', 'AKTIIVISET PIKAPAINIKKEET (järjestä ◀ ▶)')}
               </div>
-              <div className="bg-[#12151C] border border-[#242936] rounded-[10px] p-2 max-h-40 overflow-y-auto flex flex-col gap-1.5">
+              <div className="bg-[#12141A] border border-[#1E222D] rounded-[14px] p-2 max-h-40 overflow-y-auto flex flex-col gap-1.5">
                 {draftItems.map((item, idx) => (
                   <div
                     key={item.id}
-                    className="bg-[#161A22] border border-[#242936] rounded-[8px] px-2.5 py-1.5 flex items-center gap-2"
+                    className="bg-[#191C24] border border-[#2B3140] rounded-[10px] px-2.5 py-1.5 flex items-center gap-2"
                   >
-                    <span className="text-[12px] font-bold text-[#F1F3F5] shrink-0">{item.label}</span>
-                    <span className="font-mono text-[11px] text-[#8B919D] truncate flex-1">{item.cmd}</span>
+                    <span className="text-[12px] font-bold text-[#F1F3F7] shrink-0">{item.label}</span>
+                    <span className="font-mono text-[11px] text-[#969EAE] truncate flex-1">{item.cmd}</span>
                     <div className="flex items-center gap-0.5 shrink-0">
                       <button
                         type="button"
                         onClick={() => moveItem(idx, -1)}
-                        className="px-1.5 py-0.5 text-[11px] text-[#959BA6] hover:text-white hover:bg-[#232834] rounded cursor-pointer"
+                        className="px-1.5 py-0.5 text-[11px] text-[#969EAE] hover:text-white hover:bg-[#222631] rounded cursor-pointer"
                       >
                         ◀
                       </button>
                       <button
                         type="button"
                         onClick={() => moveItem(idx, 1)}
-                        className="px-1.5 py-0.5 text-[11px] text-[#959BA6] hover:text-white hover:bg-[#232834] rounded cursor-pointer"
+                        className="px-1.5 py-0.5 text-[11px] text-[#969EAE] hover:text-white hover:bg-[#222631] rounded cursor-pointer"
                       >
                         ▶
                       </button>
                       <button
                         type="button"
                         onClick={() => editItem(item)}
-                        className="px-1.5 py-0.5 text-[11px] text-[#959BA6] hover:text-white hover:bg-[#232834] rounded cursor-pointer"
+                        className="px-1.5 py-0.5 text-[11px] text-[#969EAE] hover:text-white hover:bg-[#222631] rounded cursor-pointer"
                       >
                         ✎
                       </button>
                       <button
                         type="button"
                         onClick={() => deleteItem(idx)}
-                        className="px-1.5 py-0.5 text-[11px] text-[#959BA6] hover:text-[#EF4444] hover:bg-[#232834] rounded cursor-pointer"
+                        className="px-1.5 py-0.5 text-[11px] text-[#969EAE] hover:text-[#FF5A6E] hover:bg-[#222631] rounded cursor-pointer"
                       >
                         ✕
                       </button>
@@ -282,8 +288,8 @@ export const QuickBar: React.FC<QuickBarProps> = ({
               </div>
 
               {/* Combo Builder Card */}
-              <div className="bg-[#161A22] border border-[#242A37] rounded-[13px] p-3.5 flex flex-col gap-2.5">
-                <div className="text-[12px] font-bold text-[#A3E635]">
+              <div className="bg-[#12141A] border border-[#1E222D] rounded-[16px] p-3.5 flex flex-col gap-2.5">
+                <div className="text-[12px] font-bold text-[#B8FF00]">
                   {tr(lang, 'Create / Edit Chained Command Combo', 'Luo tai muokkaa ketjutettu pikakombo')}
                 </div>
 
@@ -292,18 +298,18 @@ export const QuickBar: React.FC<QuickBarProps> = ({
                     value={labelIn}
                     onChange={(e) => setLabelIn(e.target.value)}
                     placeholder={tr(lang, 'Button label (e.g. 🎮 Gaming)', 'Painikkeen nimi (esim. 🎮 Pelitila)')}
-                    className="flex-1 min-w-0 bg-[#12151C] border border-[#262C38] focus:border-[#A3E635]/60 rounded-[8px] px-2.5 py-1.5 text-[12px] text-[#F1F3F5] outline-none"
+                    className="flex-1 min-w-0 bg-[#191C24] border border-[#2B3140] focus:border-[#B8FF00] rounded-[10px] px-2.5 py-1.5 text-[12px] text-[#F1F3F7] outline-none"
                   />
                   <input
                     value={triggerIn}
                     onChange={(e) => setTriggerIn(e.target.value)}
                     placeholder={tr(lang, 'Voice trigger (e.g. gaming mode)', 'Äänikomento (esim. pelitila)')}
-                    className="flex-1 min-w-0 bg-[#12151C] border border-[#262C38] focus:border-[#A3E635]/60 rounded-[8px] px-2.5 py-1.5 text-[12px] text-[#F1F3F5] outline-none"
+                    className="flex-1 min-w-0 bg-[#191C24] border border-[#2B3140] focus:border-[#B8FF00] rounded-[10px] px-2.5 py-1.5 text-[12px] text-[#F1F3F7] outline-none"
                   />
                   <select
                     value={accentIn}
                     onChange={(e) => setAccentIn(e.target.value as QuickAccent)}
-                    className="bg-[#12151C] border border-[#262C38] rounded-[8px] px-2 py-1.5 text-[12px] text-[#F1F3F5] outline-none"
+                    className="bg-[#191C24] border border-[#2B3140] rounded-[10px] px-2 py-1.5 text-[12px] text-[#F1F3F7] outline-none"
                   >
                     <option value="lime">lime</option>
                     <option value="cyan">cyan</option>
@@ -312,7 +318,7 @@ export const QuickBar: React.FC<QuickBarProps> = ({
                   </select>
                 </div>
 
-                <div className="text-[10px] font-bold uppercase tracking-wider text-[#8B919D]">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-[#646C7C]">
                   {tr(lang, 'PARAMETERIZED BLOCKS (click to pick value & append)', 'MUOKATTAVAT PALIKAT (klikkaa ja lisää)')}
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -330,7 +336,7 @@ export const QuickBar: React.FC<QuickBarProps> = ({
                       key={lbl}
                       type="button"
                       onClick={() => setParamPicker(paramPicker === kind ? null : kind)}
-                      className="bg-[#122127] border border-[#22AFC4]/40 hover:bg-[#182D35] hover:border-[#22AFC4] rounded-[7px] px-2 py-1 text-[11px] font-semibold text-[#67E8F9] cursor-pointer"
+                      className="bg-[#0B2230] border border-[#38BDF8]/45 hover:bg-[#102E40] hover:border-[#38BDF8] rounded-[9px] px-2.5 py-1 text-[11px] font-semibold text-[#38BDF8] cursor-pointer"
                     >
                       {lbl}
                     </button>
@@ -339,7 +345,7 @@ export const QuickBar: React.FC<QuickBarProps> = ({
 
                 {/* Inline Parameter Picker */}
                 {paramPicker && (
-                  <div className="bg-[#11141B] border border-[#22AFC4]/35 rounded-[9px] p-2 flex flex-wrap items-center gap-1.5 orbi-fade-in">
+                  <div className="bg-[#0A0B0E] border border-[#38BDF8]/35 rounded-[12px] p-2.5 flex flex-wrap items-center gap-1.5 orbi-fade-in">
                     {paramPicker === 'open' && (
                       <>
                         {['Spotify', 'Chrome', 'Discord', 'Steam', 'VS Code', 'Notepad'].map((app) => (
@@ -347,7 +353,7 @@ export const QuickBar: React.FC<QuickBarProps> = ({
                             key={app}
                             type="button"
                             onClick={() => appendPhrase(`open ${app}`)}
-                            className="bg-[#181C24] border border-[#282E3B] rounded-[7px] px-2 py-1 text-[11px] text-[#C7CDD6] hover:border-[#A3E635]/55 hover:text-[#A3E635] cursor-pointer"
+                            className="bg-[#191C24] border border-[#2B3140] rounded-[9px] px-2 py-1 text-[11px] text-[#F1F3F7] hover:border-[#B8FF00]/55 hover:text-[#B8FF00] cursor-pointer"
                           >
                             {app}
                           </button>
@@ -362,7 +368,7 @@ export const QuickBar: React.FC<QuickBarProps> = ({
                             }
                           }}
                           placeholder="Custom app…"
-                          className="flex-1 min-w-[110px] bg-[#161A22] border border-[#262C38] rounded-[7px] px-2 py-1 text-[11px] text-[#F1F3F5] outline-none"
+                          className="flex-1 min-w-[110px] bg-[#12141A] border border-[#2B3140] rounded-[9px] px-2 py-1 text-[11px] text-[#F1F3F7] outline-none"
                         />
                       </>
                     )}
@@ -373,7 +379,7 @@ export const QuickBar: React.FC<QuickBarProps> = ({
                             key={pct}
                             type="button"
                             onClick={() => appendPhrase(`set volume to ${pct}`)}
-                            className="bg-[#181C24] border border-[#282E3B] rounded-[7px] px-2 py-1 text-[11px] text-[#C7CDD6] hover:border-[#A3E635]/55 hover:text-[#A3E635] cursor-pointer"
+                            className="bg-[#191C24] border border-[#2B3140] rounded-[9px] px-2 py-1 text-[11px] text-[#F1F3F7] hover:border-[#B8FF00]/55 hover:text-[#B8FF00] cursor-pointer"
                           >
                             {pct}%
                           </button>
@@ -386,13 +392,13 @@ export const QuickBar: React.FC<QuickBarProps> = ({
                           onChange={(e) => setVolVal(Number(e.target.value))}
                           className="orbi-slider flex-1 min-w-[80px]"
                         />
-                        <span className="font-mono text-[11px] font-bold text-[#A3E635] w-9 text-right">
+                        <span className="font-mono text-[11px] font-bold text-[#B8FF00] w-9 text-right">
                           {volVal}%
                         </span>
                         <button
                           type="button"
                           onClick={() => appendPhrase(`set volume to ${volVal}`)}
-                          className="bg-[#181C24] border border-[#282E3B] rounded-[7px] px-2 py-1 text-[11px] text-[#C7CDD6] hover:border-[#A3E635]/55 hover:text-[#A3E635] cursor-pointer"
+                          className="bg-[#191C24] border border-[#2B3140] rounded-[9px] px-2 py-1 text-[11px] text-[#F1F3F7] hover:border-[#B8FF00]/55 hover:text-[#B8FF00] cursor-pointer"
                         >
                           Add
                         </button>
@@ -410,7 +416,7 @@ export const QuickBar: React.FC<QuickBarProps> = ({
                           key={txt}
                           type="button"
                           onClick={() => appendPhrase(cmd)}
-                          className="bg-[#181C24] border border-[#282E3B] rounded-[7px] px-2 py-1 text-[11px] text-[#C7CDD6] hover:border-[#A3E635]/55 hover:text-[#A3E635] cursor-pointer"
+                          className="bg-[#191C24] border border-[#2B3140] rounded-[9px] px-2 py-1 text-[11px] text-[#F1F3F7] hover:border-[#B8FF00]/55 hover:text-[#B8FF00] cursor-pointer"
                         >
                           {txt}
                         </button>
@@ -428,7 +434,7 @@ export const QuickBar: React.FC<QuickBarProps> = ({
                             key={txt}
                             type="button"
                             onClick={() => appendPhrase(cmd)}
-                            className="bg-[#181C24] border border-[#282E3B] rounded-[7px] px-2 py-1 text-[11px] text-[#C7CDD6] hover:border-[#A3E635]/55 hover:text-[#A3E635] cursor-pointer"
+                            className="bg-[#191C24] border border-[#2B3140] rounded-[9px] px-2 py-1 text-[11px] text-[#F1F3F7] hover:border-[#B8FF00]/55 hover:text-[#B8FF00] cursor-pointer"
                           >
                             {txt}
                           </button>
@@ -443,7 +449,7 @@ export const QuickBar: React.FC<QuickBarProps> = ({
                             }
                           }}
                           placeholder="min…"
-                          className="w-16 bg-[#161A22] border border-[#262C38] rounded-[7px] px-2 py-1 text-[11px] text-[#F1F3F5] outline-none"
+                          className="w-16 bg-[#12141A] border border-[#2B3140] rounded-[9px] px-2 py-1 text-[11px] text-[#F1F3F7] outline-none"
                         />
                       </>
                     )}
@@ -459,7 +465,7 @@ export const QuickBar: React.FC<QuickBarProps> = ({
                             }
                           }}
                           placeholder="YouTube search query…"
-                          className="flex-1 bg-[#161A22] border border-[#262C38] rounded-[7px] px-2 py-1 text-[11px] text-[#F1F3F5] outline-none"
+                          className="flex-1 bg-[#12141A] border border-[#2B3140] rounded-[9px] px-2 py-1 text-[11px] text-[#F1F3F7] outline-none"
                         />
                         <button
                           type="button"
@@ -469,7 +475,7 @@ export const QuickBar: React.FC<QuickBarProps> = ({
                               setYtQuery('');
                             }
                           }}
-                          className="bg-[#181C24] border border-[#282E3B] rounded-[7px] px-2 py-1 text-[11px] text-[#C7CDD6] hover:border-[#A3E635]/55 hover:text-[#A3E635] cursor-pointer"
+                          className="bg-[#191C24] border border-[#2B3140] rounded-[9px] px-2 py-1 text-[11px] text-[#F1F3F7] hover:border-[#B8FF00]/55 hover:text-[#B8FF00] cursor-pointer"
                         >
                           Add
                         </button>
@@ -481,7 +487,7 @@ export const QuickBar: React.FC<QuickBarProps> = ({
                           key={pg}
                           type="button"
                           onClick={() => appendPhrase(`open ${pg.toLowerCase()}`)}
-                          className="bg-[#181C24] border border-[#282E3B] rounded-[7px] px-2 py-1 text-[11px] text-[#C7CDD6] hover:border-[#A3E635]/55 hover:text-[#A3E635] cursor-pointer"
+                          className="bg-[#191C24] border border-[#2B3140] rounded-[9px] px-2 py-1 text-[11px] text-[#F1F3F7] hover:border-[#B8FF00]/55 hover:text-[#B8FF00] cursor-pointer"
                         >
                           {pg}
                         </button>
@@ -489,7 +495,7 @@ export const QuickBar: React.FC<QuickBarProps> = ({
                   </div>
                 )}
 
-                <div className="text-[10px] font-bold uppercase tracking-wider text-[#8B919D]">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-[#646C7C]">
                   {tr(lang, 'ONE-TAP INSTANT BLOCKS', 'YHDEN KLIKKAUKSEN PIKAPALIKAT')}
                 </div>
                 <div className="grid grid-cols-5 gap-1.5">
@@ -498,7 +504,7 @@ export const QuickBar: React.FC<QuickBarProps> = ({
                       key={lbl}
                       type="button"
                       onClick={() => appendPhrase(phrase)}
-                      className="bg-[#181C25] border border-[#272D3B] hover:border-[#A3E635]/55 hover:text-[#A3E635] rounded-[7px] px-2 py-1 text-[11px] font-semibold text-[#CFD5DF] cursor-pointer truncate"
+                      className="bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00]/55 hover:text-[#B8FF00] rounded-[9px] px-2 py-1 text-[11px] font-semibold text-[#F1F3F7] cursor-pointer truncate"
                     >
                       {lbl}
                     </button>
@@ -513,11 +519,11 @@ export const QuickBar: React.FC<QuickBarProps> = ({
                     'Combined sentence: e.g. set volume to 35, dim lights and timer 5 minutes',
                     'Yhdistetty komento: esim. set volume to 35, dim lights and timer 5 minutes'
                   )}
-                  className="w-full bg-[#12151C] border border-[#262C38] focus:border-[#A3E635]/60 rounded-[8px] px-3 py-2 text-[12px] text-[#F1F3F5] outline-none"
+                  className="w-full bg-[#191C24] border border-[#2B3140] focus:border-[#B8FF00] rounded-[12px] px-3 py-2 text-[12px] text-[#F1F3F7] outline-none"
                 />
 
                 {stepsPreview.length > 0 && (
-                  <div className="bg-[#141D12] border border-[#A3E635]/35 rounded-[8px] px-2.5 py-1.5 text-[#A3E635] font-mono text-[11px] font-semibold">
+                  <div className="bg-[#1D2808] border border-[#B8FF00]/40 rounded-[10px] px-2.5 py-1.5 text-[#B8FF00] font-mono text-[11px] font-semibold">
                     ✓ Instant offline ({stepsPreview.length} step{stepsPreview.length === 1 ? '' : 's'}):{' '}
                     {stepsPreview.join('  →  ')}
                   </div>
@@ -529,14 +535,14 @@ export const QuickBar: React.FC<QuickBarProps> = ({
                     onClick={() => {
                       if (cmdIn.trim()) onRunCommand(cmdIn.trim());
                     }}
-                    className="bg-[#181C24] border border-[#282E3B] rounded-[7px] px-3 py-1.5 text-[11px] font-semibold text-[#C7CDD6] hover:border-[#A3E635]/55 hover:text-[#A3E635] cursor-pointer"
+                    className="bg-[#191C24] border border-[#2B3140] rounded-[10px] px-3 py-1.5 text-[11px] font-semibold text-[#F1F3F7] hover:border-[#B8FF00]/55 hover:text-[#B8FF00] cursor-pointer"
                   >
                     {tr(lang, '▶ Test now', '▶ Testaa nyt')}
                   </button>
                   <button
                     type="button"
                     onClick={clearForm}
-                    className="bg-[#181C24] border border-[#282E3B] rounded-[7px] px-3 py-1.5 text-[11px] font-semibold text-[#C7CDD6] hover:border-[#A3E635]/55 hover:text-[#A3E635] cursor-pointer"
+                    className="bg-[#191C24] border border-[#2B3140] rounded-[10px] px-3 py-1.5 text-[11px] font-semibold text-[#969EAE] hover:border-[#B8FF00]/55 hover:text-[#B8FF00] cursor-pointer"
                   >
                     {tr(lang, 'Clear', 'Tyhjennä')}
                   </button>
@@ -544,7 +550,7 @@ export const QuickBar: React.FC<QuickBarProps> = ({
                   <button
                     type="button"
                     onClick={saveFormItem}
-                    className="bg-[#A3E635] hover:bg-[#B8F255] text-[#0B0C0E] rounded-[9px] px-3.5 py-1.5 text-[12px] font-bold cursor-pointer"
+                    className="bg-[#B8FF00] hover:bg-[#C9FF3A] text-[#0A0B0E] rounded-[12px] px-3.5 py-1.5 text-[12px] font-bold cursor-pointer"
                   >
                     {editingId
                       ? tr(lang, 'Save changes', 'Tallenna muutokset')
@@ -554,11 +560,11 @@ export const QuickBar: React.FC<QuickBarProps> = ({
               </div>
             </div>
 
-            <div className="px-4 py-2.5 border-t border-[#222734] bg-[#12151C] flex justify-end">
+            <div className="px-4 py-2.5 border-t border-[#1E222D] bg-[#12141A] flex justify-end">
               <button
                 type="button"
                 onClick={() => setBuilderOpen(false)}
-                className="bg-[#A3E635] hover:bg-[#B8F255] text-[#0B0C0E] rounded-[10px] px-4 py-1.5 text-[12px] font-bold cursor-pointer"
+                className="bg-[#B8FF00] hover:bg-[#C9FF3A] text-[#0A0B0E] rounded-[12px] px-4 py-1.5 text-[12px] font-bold cursor-pointer"
               >
                 {tr(lang, 'Done', 'Valmis')}
               </button>

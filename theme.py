@@ -1,11 +1,11 @@
-# theme.py - Orbi's look. The shared look of all apps lives in
-# AHK\shared\ui_theme.py; only Orbi's own extra rules go here.
+# theme.py - Orbi's look (Android Tactile Nocturne aesthetic + 100% standalone fallback).
+# Works both inside AHK/ (with shared/ui_theme.py) and standalone (e.g. downloaded zip / Orbi.exe).
 import os
 import sys
 
 
-def _find_shared():
-    """Walk up from this file to the AHK folder and put shared/ on the import path."""
+def _find_shared() -> bool:
+    """Walk up from this file to see if AHK/shared/ui_theme.py exists nearby."""
     d = os.path.dirname(os.path.abspath(__file__))
     for _ in range(6):
         d = os.path.dirname(d)
@@ -13,15 +13,156 @@ def _find_shared():
         if os.path.exists(os.path.join(s, "ui_theme.py")) or os.path.exists(os.path.join(s, "ui_theme.pyc")):
             if s not in sys.path:
                 sys.path.insert(0, s)
-            return
-    raise ImportError("shared\\ui_theme.py was not found in the AHK folder. "
-                      "It holds the look of every app - put the shared folder back next to this app.")
+            return True
+    return False
 
 
-_find_shared()
-from ui_theme import *            # noqa: E402,F401,F403  colours, font(), qc(), STYLE ...
-from ui_theme import STYLE as BASE_STYLE, app_badge as _shared_app_badge   # noqa: E402
-from window_tools import dark_title_bar as _dark_title_bar   # noqa: E402  shared dark Windows title bar
+# ---------------------------------------------------------------- standalone defaults (Tactile Nocturne)
+BG = "#0A0B0E"
+CARD = "#12141A"
+CARD_HI = "#191C24"
+CARD_HIGHEST = "#222631"
+BORDER = "#2B3140"
+BORDER_SUBTLE = "#1E222D"
+TEXT = "#F1F3F7"
+MUTED = "#969EAE"
+DIM = "#646C7C"
+LIME = "#B8FF00"
+LIME_DIM = "#8CC700"
+LIME_CONTAINER = "#1D2808"
+AMBER = "#FFB020"
+AMBER_CONTAINER = "#2B2009"
+BLUE = "#38BDF8"
+CYAN = "#38BDF8"
+CYAN_CONTAINER = "#0B2230"
+RED = "#FF5A6E"
+RED_CONTAINER = "#2C1218"
+
+
+def font(size: int = 12, weight: int = 400):
+    from PySide6.QtGui import QFont
+    fam = "SF Pro Text" if sys.platform == "darwin" else "Segoe UI Variable Text"
+    f = QFont(fam, int(size))
+    if weight >= 800:
+        f.setWeight(QFont.ExtraBold)
+    elif weight >= 700:
+        f.setWeight(QFont.Bold)
+    elif weight >= 600:
+        f.setWeight(QFont.DemiBold)
+    elif weight >= 500:
+        f.setWeight(QFont.Medium)
+    else:
+        f.setWeight(QFont.Normal)
+    return f
+
+
+def qc(color: str, alpha: int = 255):
+    from PySide6.QtGui import QColor
+    c = QColor(color)
+    if alpha != 255:
+        c.setAlpha(max(0, min(255, int(alpha))))
+    return c
+
+
+def _standalone_dark_title_bar(widget) -> None:
+    """Apply native Windows 10/11 dark title bar via DWM when shared/window_tools.py is absent."""
+    if sys.platform != "win32" or widget is None:
+        return
+    try:
+        import ctypes
+        hwnd = int(widget.winId())
+        val = ctypes.c_int(1)
+        dwmapi = ctypes.windll.dwmapi
+        # DWMWA_USE_IMMERSIVE_DARK_MODE: 20 (Win11 / Win10 2004+), fallback 19 (older Win10)
+        if dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(val), ctypes.sizeof(val)) != 0:
+            dwmapi.DwmSetWindowAttribute(hwnd, 19, ctypes.byref(val), ctypes.sizeof(val))
+    except Exception:
+        pass
+
+
+def _standalone_app_badge(app: str, size: int = 22):
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QColor, QPainter, QPen, QPixmap, QRadialGradient
+    from PySide6.QtWidgets import QLabel
+    lbl = QLabel()
+    lbl.setFixedSize(size, size)
+    lbl.setAlignment(Qt.AlignCenter)
+    lbl.setStyleSheet("background: transparent; border: none;")
+    pm = QPixmap(size * 2, size * 2)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    c = float(size)
+    r = size * 0.72
+    p.setPen(QPen(QColor(LIME), max(2.0, size * 0.14)))
+    p.setBrush(Qt.NoBrush)
+    p.drawEllipse(int(c - r), int(c - r), int(r * 2), int(r * 2))
+    grad = QRadialGradient(c - r * 0.15, c - r * 0.15, r * 0.65)
+    grad.setColorAt(0.0, QColor(255, 255, 255, 240))
+    grad.setColorAt(0.55, QColor(184, 255, 0, 235))
+    grad.setColorAt(1.0, QColor(184, 255, 0, 110))
+    p.setPen(Qt.NoPen)
+    p.setBrush(grad)
+    cr = r * 0.56
+    p.drawEllipse(int(c - cr), int(c - cr), int(cr * 2), int(cr * 2))
+    p.end()
+    lbl.setPixmap(pm.scaled(size, size, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+    return lbl
+
+
+def icon_button(name: str, size: int = 24):
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QPushButton
+    glyphs = {
+        "settings": "⚙",
+        "chats": "↺",
+        "history": "↺",
+        "usage": "📊",
+        "home": "☀",
+        "close": "✕",
+        "add": "+",
+    }
+    btn = QPushButton(glyphs.get(str(name).lower(), "⚙"))
+    btn.setObjectName("icon")
+    btn.setCursor(Qt.PointingHandCursor)
+    btn.setFixedSize(max(28, size + 6), max(28, size + 6))
+    return btn
+
+
+BASE_STYLE = f"""
+QWidget {{ background: {BG}; color: {TEXT}; font-family: 'Segoe UI Variable Text', 'Segoe UI'; font-size: 13px; }}
+QDialog {{ background: {BG}; color: {TEXT}; }}
+QLabel {{ background: transparent; color: {TEXT}; }}
+QFrame#card {{ background: {CARD}; border: 1px solid {BORDER_SUBTLE}; border-radius: 16px; }}
+QPushButton {{ background: {CARD_HI}; color: {TEXT}; border: 1px solid {BORDER}; border-radius: 10px;
+               padding: 6px 12px; font-weight: 600; }}
+QPushButton:hover {{ background: {CARD_HIGHEST}; border-color: #3A4256; }}
+QPushButton#primary {{ background: {LIME}; color: #0A0B0E; border: none; border-radius: 12px; font-weight: 800; }}
+QPushButton#primary:hover {{ background: #C8FF38; }}
+QPushButton#danger {{ background: {RED_CONTAINER}; color: {RED}; border: 1px solid rgba(255, 90, 110, 0.45);
+                      border-radius: 10px; font-weight: 700; }}
+QPushButton#danger:hover {{ background: #3D1720; border-color: {RED}; color: #FFFFFF; }}
+QLineEdit, QComboBox {{ background: {CARD}; color: {TEXT}; border: 1px solid {BORDER}; border-radius: 10px;
+                        padding: 6px 10px; }}
+QLineEdit:focus, QComboBox:focus {{ border-color: {LIME}; }}
+QMenu {{ background: {CARD}; color: {TEXT}; border: 1px solid {BORDER}; border-radius: 12px; padding: 5px; }}
+QMenu::item {{ padding: 7px 20px; border-radius: 8px; }}
+QMenu::item:selected {{ background: {LIME_CONTAINER}; color: {LIME}; }}
+QToolTip {{ background: {CARD_HI}; color: {TEXT}; border: 1px solid {BORDER}; border-radius: 8px; padding: 5px 8px; }}
+"""
+_shared_app_badge = _standalone_app_badge
+_dark_title_bar = _standalone_dark_title_bar
+
+if _find_shared():
+    try:
+        from ui_theme import *            # noqa: E402,F401,F403  colours, font(), qc(), STYLE ...
+        from ui_theme import STYLE as BASE_STYLE, app_badge as _shared_app_badge   # noqa: E402
+    except Exception:
+        pass
+    try:
+        from window_tools import dark_title_bar as _dark_title_bar   # noqa: E402
+    except Exception:
+        _dark_title_bar = _standalone_dark_title_bar
 
 EMBEDDING = []      # non-empty while ui_side_panel builds a page: no own title bar (no native window) then
 
@@ -50,12 +191,7 @@ def app_badge(app, size=22):
     return _shared_app_badge(app, size)
 
 
-# ---------------------------------------------------------------- look: Classic / Modern (26 Nov)
-# Classic = the look up to 26 Nov, kept exactly as it was so the user can switch back.
-# Modern  = softer 2026 style: deeper background, rounder cards, more air, chat bubbles that fade in,
-#           side panels that slide open. Same dark + lime brand.
-# Picked in Settings > LOOK (config "look"); env ORBI_LOOK=classic|modern wins (used by look_preview.py).
-# Colours are read when a module imports them, so a change shows fully after Orbi restarts.
+# ---------------------------------------------------------------- look: Classic / Modern
 LOOKS = ("modern", "classic")
 
 
@@ -81,116 +217,81 @@ def modern() -> bool:
 
 _CLASSIC = {"BG": BG, "CARD": CARD, "CARD_HI": CARD_HI, "BORDER": BORDER, "TEXT": TEXT, "MUTED": MUTED}
 if modern():
-    BG, CARD, CARD_HI, BORDER, TEXT, MUTED = "#0d0e11", "#16181c", "#1e2126", "#262a31", "#f1f3f5", "#959ba6"
-    # the shared stylesheet was made with the Classic colours: swap them for the Modern ones
+    # Exact Android Orbi Tactile Nocturne Palette (Color.kt / Theme.kt)
+    BG = "#0A0B0E"
+    CARD = "#12141A"
+    CARD_HI = "#191C24"
+    CARD_HIGHEST = "#222631"
+    BORDER = "#2B3140"
+    BORDER_SUBTLE = "#1E222D"
+    TEXT = "#F1F3F7"
+    MUTED = "#969EAE"
+    DIM = "#646C7C"
+    LIME = "#B8FF00"
+    AMBER = "#FFB020"
+    BLUE = "#38BDF8"
+    CYAN = "#38BDF8"
+    RED = "#FF5A6E"
     for _k in ("BG", "CARD", "CARD_HI", "BORDER", "TEXT", "MUTED"):
         BASE_STYLE = BASE_STYLE.replace(_CLASSIC[_k], globals()[_k])
-SURFACE = "#121418" if modern() else "#18191d"      # side panel / toolbar background
+
+SURFACE = "#12141A" if modern() else "#18191d"
 
 STYLE = BASE_STYLE + f"""
-QWidget {{ font-family: 'Segoe UI'; }}
+QWidget {{ font-family: 'Segoe UI Variable Text', 'Segoe UI'; }}
 QFrame#card QWidget#chatInner, QFrame#card QWidget#qt_scrollarea_vcontainer {{ background: transparent; }}
 QPushButton {{ padding: 5px 10px; font-size: 12px; }}
 QPushButton#primary {{ font-size: 13px; padding: 8px 16px; }}
 QPushButton#danger {{ padding: 8px 16px; }}
 QPushButton#icon {{ padding: 5px 9px; }}
 QLineEdit {{ padding: 7px 10px; font-size: 14px; font-weight: 400; }}
-QPlainTextEdit {{ background: {CARD}; color: {TEXT}; border: 2px solid {BORDER}; border-radius: 10px;
-                  padding: 4px 6px; font-size: 14px; selection-background-color: {LIME}; selection-color: #101010; }}
+QPlainTextEdit {{ background: {CARD}; color: {TEXT}; border: 1px solid {BORDER}; border-radius: 20px;
+                  padding: 8px 14px; font-size: 14px; selection-background-color: {LIME}; selection-color: #0A0B0E; }}
 QPlainTextEdit:focus {{ border-color: {LIME}; }}
 QScrollArea {{ background: transparent; border: none; }}
-QScrollBar:vertical {{ background: transparent; width: 10px; margin: 8px 2px 8px 0; border: none; }}
-QScrollBar::handle:vertical {{ background: #333741; border-radius: 4px; min-height: 28px; }}
-QScrollBar::handle:vertical:hover {{ background: #4a505e; }}
+QScrollBar:vertical {{ background: transparent; width: 6px; margin: 6px 1px 6px 0; border: none; }}
+QScrollBar::handle:vertical {{ background: #2B3140; border-radius: 3px; min-height: 28px; }}
+QScrollBar::handle:vertical:hover {{ background: #3E465B; }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0px; border: none; }}
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
 QMenu::item {{ padding: 7px 22px 7px 26px; }}
-QPushButton#modelBtn {{ background: {CARD}; border: 1px solid {BORDER}; border-radius: 8px;
-                        padding: 0 11px; min-height: 28px; max-height: 28px; font-size: 12px; font-weight: 700; }}
-QPushButton#modelBtn:hover {{ background: {CARD_HI}; border-color: #3d4049; }}
-QPushButton#costChip {{ background: transparent; border: 1px solid #25272d; border-radius: 8px;
-                        padding: 0 9px; min-height: 28px; max-height: 28px; font-size: 11px; font-weight: 600; color: {MUTED}; }}
-QPushButton#costChip:hover {{ border-color: #3d4049; color: {TEXT}; background: {CARD}; }}
-QFrame#topBarGroup {{ background: #18191d; border: 1px solid #26282f; border-radius: 9px; }}
-QFrame#topBarGroup QPushButton {{ background: transparent; border: none; border-radius: 6px;
-                                  padding: 0 8px; min-height: 24px; max-height: 24px;
+QPushButton#modelBtn {{ background: {CARD_HI}; border: 1px solid rgba(184, 255, 0, 0.35); border-radius: 14px;
+                        padding: 0 12px; min-height: 30px; max-height: 30px; font-size: 12px; font-weight: 700; }}
+QPushButton#modelBtn:hover {{ background: #222631; border-color: {LIME}; }}
+QPushButton#costChip {{ background: {CARD}; border: 1px solid {BORDER_SUBTLE}; border-radius: 14px;
+                        padding: 0 11px; min-height: 30px; max-height: 30px; font-size: 11px; font-weight: 600; color: {MUTED}; }}
+QPushButton#costChip:hover {{ border-color: {BORDER}; color: {TEXT}; background: {CARD_HI}; }}
+QFrame#topBarGroup {{ background: transparent; border: none; }}
+QFrame#topBarGroup QPushButton {{ background: transparent; border: none; border-radius: 10px;
+                                  padding: 0 8px; min-height: 28px; max-height: 28px;
                                   font-size: 11px; font-weight: 600; color: {MUTED}; }}
 QFrame#topBarGroup QPushButton:hover {{ background: {CARD_HI}; color: {TEXT}; }}
-QFrame#topBarGroup QPushButton#talkKey {{ background: #202228; border: 1px solid #32353d;
-                                          border-radius: 6px; padding: 0 8px; font-size: 11px;
+QFrame#topBarGroup QPushButton#talkKey {{ background: {CARD_HI}; border: 1px solid {BORDER};
+                                          border-radius: 8px; padding: 0 8px; font-size: 10px;
                                           font-weight: 700; color: {TEXT}; }}
-QFrame#topBarGroup QPushButton#talkKey:hover {{ border-color: #4a4e59; background: #282b33; }}
-QPushButton#talkKey {{ background: #17181c; border: 1px solid #3a3d44; border-bottom-width: 2px;
-                       border-radius: 7px; padding: 3px 9px; font-size: 11px; font-weight: 800; color: {TEXT}; }}
-QPushButton#talkKey:hover {{ border-color: {MUTED}; }}
-QFrame#stepsPill {{ background: {CARD}; border: 1px solid {BORDER}; border-radius: 12px; }}
-QFrame#stepsPill[running="true"] {{ border-color: #5a4318; background: #1d1a14; }}
+QFrame#topBarGroup QPushButton#talkKey:hover {{ border-color: {LIME}; color: {LIME}; }}
+QFrame#stepsPill {{ background: {CARD}; border: 1px solid {BORDER_SUBTLE}; border-radius: 14px; }}
+QFrame#stepsPill[running="true"] {{ border-color: rgba(255, 176, 32, 0.45); background: {AMBER_CONTAINER}; }}
 QFrame#stepsPill QPushButton {{ background: transparent; border: none; padding: 3px 10px;
                                 font-size: 11px; font-weight: 700; color: {MUTED}; min-height: 20px; }}
 QFrame#stepsPill QPushButton:hover {{ color: {TEXT}; }}
-QFrame#stepsPill QPushButton#stepsPopBtn {{ padding: 3px 8px; border-left: 1px solid {BORDER};
+QFrame#stepsPill QPushButton#stepsPopBtn {{ padding: 3px 8px; border-left: 1px solid {BORDER_SUBTLE};
                                             border-top-left-radius: 0; border-bottom-left-radius: 0;
-                                            border-top-right-radius: 11px; border-bottom-right-radius: 11px; }}
+                                            border-top-right-radius: 13px; border-bottom-right-radius: 13px; }}
 QFrame#stepsPill QPushButton#stepsPopBtn:hover {{ background: {CARD_HI}; color: {LIME}; }}
-QFrame#activityCard {{ background: #18191d; border: 1px solid {BORDER}; border-radius: 12px; }}
-QFrame#stepRow {{ background: transparent; border-radius: 7px; }}
-QFrame#stepRow:hover {{ background: #212329; }}
-QFrame#stepPopupCard {{ background: {CARD}; border: 1px solid {BORDER}; border-radius: 10px; }}
-QFrame#stepPopupCard:hover {{ border-color: #3a3d46; }}
-"""
-
-# side panel (Settings / Chats / Live Steps ... open beside the chat, 26 Nov) - both looks
-STYLE += f"""
-QFrame#sidePanel {{ background: {SURFACE}; border: 1px solid {BORDER}; border-radius: 12px; }}
+QFrame#activityCard {{ background: {CARD}; border: 1px solid {BORDER_SUBTLE}; border-radius: 14px; }}
+QFrame#stepRow {{ background: transparent; border-radius: 8px; }}
+QFrame#stepRow:hover {{ background: {CARD_HI}; }}
+QFrame#stepPopupCard {{ background: {CARD}; border: 1px solid {BORDER_SUBTLE}; border-radius: 12px; }}
+QFrame#stepPopupCard:hover {{ border-color: {BORDER}; }}
+QFrame#sidePanel {{ background: {SURFACE}; border: 1px solid {BORDER_SUBTLE}; border-radius: 18px; }}
 QFrame#sidePanel QLabel#panelTitle {{ background: transparent; color: {TEXT}; font-size: 13px; font-weight: 700; }}
 QFrame#sidePanel QPushButton#panelClose {{ background: transparent; border: none; color: {MUTED};
                                            font-size: 15px; padding: 0; min-width: 28px; max-width: 28px;
-                                           min-height: 28px; max-height: 28px; border-radius: 8px; }}
+                                           min-height: 28px; max-height: 28px; border-radius: 10px; }}
 QFrame#sidePanel QPushButton#panelClose:hover {{ background: {CARD_HI}; color: {TEXT}; }}
-QFrame#panelHead {{ background: transparent; border: none; border-bottom: 1px solid {BORDER};
-                    border-top-left-radius: 12px; border-top-right-radius: 12px; }}
-"""
-
-if modern():
-    STYLE += f"""
-QWidget {{ font-family: 'Segoe UI Variable Text', 'Segoe UI'; }}
-QFrame#card {{ background: {CARD}; border: 1px solid {BORDER}; border-radius: 18px; }}
-QLabel#title {{ color: {MUTED}; font-size: 11px; font-weight: 600; letter-spacing: 1.4px; }}
-QPushButton {{ background: {CARD_HI}; border: 1px solid {BORDER}; border-radius: 11px;
-               padding: 6px 13px; font-size: 12px; font-weight: 600; }}
-QPushButton:hover {{ background: #262a31; border-color: #333842; }}
-QPushButton:pressed {{ background: #2d323a; }}
-QPushButton#primary {{ background: {LIME}; color: #0b0c0e; border: none; border-radius: 12px;
-                       padding: 8px 18px; font-size: 13px; font-weight: 700; }}
-QPushButton#primary:hover {{ background: #c8ff3d; }}
-QPushButton#primary:pressed {{ background: #a3e600; }}
-QPushButton#icon {{ border-radius: 10px; }}
-QPushButton#iconBtn {{ border-radius: 10px; }}
-QLineEdit {{ background: {CARD}; border: 1px solid {BORDER}; border-radius: 12px; padding: 8px 12px; }}
-QLineEdit:focus {{ border-color: rgba(182, 255, 0, 0.55); }}
-QPlainTextEdit {{ background: {CARD}; border: 1px solid {BORDER}; border-radius: 16px; padding: 6px 10px; }}
-QPlainTextEdit:focus {{ border-color: rgba(182, 255, 0, 0.55); background: #181b20; }}
-QComboBox {{ border-radius: 10px; padding: 6px 12px; }}
-QMenu {{ background: #17191d; border: 1px solid {BORDER}; border-radius: 12px; padding: 6px; }}
-QMenu::item {{ padding: 8px 24px 8px 26px; border-radius: 8px; }}
-QMenu::item:selected {{ background: #23272e; color: {LIME}; }}
-QPushButton#modelBtn {{ background: {CARD}; border: 1px solid {BORDER}; border-radius: 14px; padding: 0 13px; }}
-QPushButton#modelBtn:hover {{ background: {CARD_HI}; border-color: #363b45; }}
-QPushButton#costChip {{ border: 1px solid {BORDER}; border-radius: 14px; padding: 0 11px; }}
-QFrame#topBarGroup {{ background: {CARD}; border: 1px solid {BORDER}; border-radius: 14px; }}
-QFrame#topBarGroup QPushButton {{ border-radius: 10px; }}
-QFrame#topBarGroup QPushButton#talkKey {{ background: #22262c; border: 1px solid #343944; border-radius: 8px; }}
-QFrame#stepsPill {{ border-radius: 14px; }}
-QFrame#activityCard {{ background: {SURFACE}; border-radius: 16px; }}
-QFrame#stepPopupCard {{ border-radius: 14px; }}
-QFrame#sidePanel {{ border-radius: 18px; }}
-QFrame#panelHead {{ border-top-left-radius: 18px; border-top-right-radius: 18px; }}
-QScrollBar:vertical {{ background: transparent; width: 10px; margin: 10px 3px 10px 0; border: none; }}
-QScrollBar::handle:vertical {{ background: #333741; border-radius: 3px; min-height: 28px; }}
-QScrollBar::handle:vertical:hover {{ background: #4a505e; }}
-QFrame#segment, QFrame#segmentSmall {{ border-radius: 13px; }}
-QFrame#segment QPushButton:checked, QFrame#segmentSmall QPushButton:checked {{ border-radius: 10px; }}
-QToolTip {{ background: #17191d; color: {TEXT}; border: 1px solid {BORDER}; border-radius: 8px; padding: 5px 8px; }}
+QFrame#panelHead {{ background: transparent; border: none; border-bottom: 1px solid {BORDER_SUBTLE};
+                    border-top-left-radius: 18px; border-top-right-radius: 18px; }}
 """
 
 # ORBI_VISUAL_UPGRADE_THEME

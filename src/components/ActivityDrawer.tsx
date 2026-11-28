@@ -29,16 +29,16 @@ export const ActivityDrawer: React.FC<ActivityDrawerProps> = ({
     <div className="flex flex-col gap-1.5">
       <div className="flex justify-center">
         <div
-          className={`inline-flex items-center rounded-[10px] border transition-colors ${
+          className={`inline-flex items-center rounded-[14px] border transition-colors ${
             running
-              ? 'bg-[#191610] border-[#F59E0B]/45 text-[#F59E0B]'
-              : 'bg-[#14171E] border-[#252B37] text-[#959BA6]'
+              ? 'bg-[#2B2009] border-[#FFB020]/50 text-[#FFB020]'
+              : 'bg-[#12141A] border-[#1E222D] text-[#969EAE]'
           }`}
         >
           <button
             type="button"
             onClick={onToggle}
-            className="px-3 py-1 text-[11px] font-bold hover:text-[#F1F3F5] cursor-pointer flex items-center gap-1.5"
+            className="px-3 py-1 text-[11px] font-bold hover:text-[#F1F3F7] cursor-pointer flex items-center gap-1.5"
           >
             <span>{running ? '●' : '✓'}</span>
             <span>
@@ -52,7 +52,7 @@ export const ActivityDrawer: React.FC<ActivityDrawerProps> = ({
             type="button"
             onClick={onPopOut}
             title={tr(lang, 'Open Steps in side panel', 'Avaa vaiheet sivupaneeliin')}
-            className="px-2.5 py-1 border-l border-[#252B37] text-[11px] font-bold hover:bg-[#1E2126] hover:text-[#A3E635] rounded-r-[9px] cursor-pointer transition-colors"
+            className="px-2.5 py-1 border-l border-[#1E222D] text-[11px] font-bold hover:bg-[#191C24] hover:text-[#B8FF00] rounded-r-[13px] cursor-pointer transition-colors"
           >
             ↗
           </button>
@@ -60,32 +60,32 @@ export const ActivityDrawer: React.FC<ActivityDrawerProps> = ({
       </div>
 
       {expanded && (
-        <div className="bg-[#12151C] border border-[#222732] rounded-[12px] p-2.5 max-h-40 overflow-y-auto flex flex-col gap-1.5 orbi-fade-in">
+        <div className="bg-[#12141A] border border-[#1E222D] rounded-[16px] p-2.5 max-h-40 overflow-y-auto flex flex-col gap-1.5 orbi-fade-in">
           {steps.map((s, idx) => {
             const isRun = s.status === 'running';
             const isErr = s.status === 'error';
             const badgeColor = isRun
-              ? 'text-[#FFB020] bg-[#FFB020]/15'
+              ? 'text-[#FFB020] bg-[#2B2009]'
               : isErr
-                ? 'text-[#EF4444] bg-[#EF4444]/15'
-                : 'text-[#B6FF00] bg-[#B6FF00]/15';
+                ? 'text-[#FF5A6E] bg-[#2C1218]'
+                : 'text-[#B8FF00] bg-[#1D2808]';
             const glyph = isRun ? '●' : isErr ? '✕' : '✓';
             return (
               <div
                 key={s.id}
-                className="flex items-center gap-2 px-2 py-1 rounded-[7px] hover:bg-[#212329] text-[11px]"
+                className="flex items-center gap-2 px-2 py-1 rounded-[9px] hover:bg-[#191C24] text-[11px]"
               >
                 <span
                   className={`w-[18px] h-[18px] rounded-full flex items-center justify-center text-[10px] font-extrabold shrink-0 ${badgeColor}`}
                 >
                   {glyph}
                 </span>
-                <span className="text-[#E6EBF2] truncate flex-1 font-medium">
+                <span className="text-[#F1F3F7] truncate flex-1 font-medium">
                   {idx + 1}. {s.desc}
                 </span>
                 <span
                   className={`font-mono text-[11px] shrink-0 ${
-                    isRun ? 'text-[#FFB020]' : 'text-[#8B919D]'
+                    isRun ? 'text-[#FFB020]' : 'text-[#646C7C]'
                   }`}
                 >
                   {isRun ? 'live…' : s.duration > 0 ? `${s.duration.toFixed(1)}s` : ''}

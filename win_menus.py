@@ -1,4 +1,4 @@
-"""OrbiWindow part: header buttons, mode/model menus, chats, settings actions, popup + window events.
+"""JarvisWindow part: header buttons, mode/model menus, chats, settings actions, popup + window events.
 Split out of app.py (24 Nov) so each file stays small."""
 import threading
 from datetime import datetime
@@ -21,7 +21,7 @@ from win_models import ModelMenuMixin  # noqa: E402 (split 25 Nov)
 
 
 class MenusMixin(ModelMenuMixin):
-    """OrbiWindow part: header buttons, mode/model menus, chats, settings actions, popup + window events."""
+    """JarvisWindow part: header buttons, mode/model menus, chats, settings actions, popup + window events."""
 
     def _tick_clock(self):
         self.clock.setText(datetime.now().strftime("%H:%M"))
@@ -43,7 +43,6 @@ class MenusMixin(ModelMenuMixin):
         """Redraw header buttons and all texts that depend on mode / language."""
         mode = self.assistant.mode
         self.lang_btn.setText("FI" if lang.is_fi(self.cfg) else "EN")
-        self.lang_btn.setStyleSheet(f"color: {TEXT}; font-weight: 700; min-width: 24px;")
         self.lang_btn.setToolTip(t("Language: English. Click for Finnish.", "Kieli: suomi. Klikkaa vaihtaaksesi englantiin."))
         self.more_btn.setToolTip(t("Settings: start with Windows, open Orbi key, word fixes, Claude API key, trusted folders",
                                    "Asetukset: käynnistys, Orbin avausnäppäin, sanakorjaukset, Claude API -avain, luotetut kansiot"))
@@ -53,25 +52,23 @@ class MenusMixin(ModelMenuMixin):
             c_name = next((n for m, n, _ in usage.MODELS if m == cur_c), "Claude API")
             label = f"{c_name} (API)"
         elif mode == "gemini":
-            label = model_label(self.assistant.current_model())
+            label = t("Gemini API", "Gemini API")
         elif mode == "local":
             label = "Orbi Tools"
         else:
             label = model_label(self.assistant.current_model())
-        self.mode_btn.setText(label + "  ▾")
+        self.mode_btn.setText(f"●  {label}  ▾")
         self.mode_btn.setToolTip(t("Claude Pro = your subscription; it can also work on your projects when you ask.\n"
                                    "OpenCode = free models (DeepSeek, GLM, Mimo) with PC tools & shell (zero cost).\n"
                                    "Claude API = credits (chat and PC commands only).\n"
                                    "Gemini API = Google AI Studio API key (free tier / per-token pricing).\n"
-                                   "OpenRouter = free key; picks a free model for each answer (chat and PC commands).\n"
                                    "Antigravity = Google's agent with your Google sign-in (free, works like Claude Pro).",
                                    "Claude Pro = tilauksesi; se voi myös työstää projektejasi pyynnöstä.\n"
                                    "OpenCode = ilmaiset mallit (DeepSeek, GLM, Mimo) PC-työkaluilla ja komentotulkilla (ilmainen).\n"
                                    "Claude API = krediitit (vain keskustelu ja PC-komennot).\n"
                                    "Gemini API = Google AI Studio API -avain (ilmainen kiintiö / token-hinta).\n"
-                                   "OpenRouter = ilmainen avain; valitsee ilmaisen mallin joka vastaukseen (keskustelu ja PC-komennot).\n"
                                    "Antigravity = Googlen agentti Google-kirjautumisella (ilmainen, toimii kuin Claude Pro)."))
-        if edition.SHARED:          # shared Orbi, "All models": every AI, files only in Documents
+        if edition.SHARED:          # shared Jarvis, "All models": every AI, files only in Documents
             self.mode_btn.setToolTip(t("Antigravity = Google's AI with your Google account. Free.\n"
                                        "OpenCode = free models (DeepSeek, GLM, MiMo).\n"
                                        "Gemini API = free key from Google.\n"
@@ -85,18 +82,18 @@ class MenusMixin(ModelMenuMixin):
         if edition.SHARED:
             self.more_btn.setToolTip(t("Settings: free or all models, start with Windows, open Orbi key, voice",
                                        "Asetukset: ilmaiset tai kaikki mallit, käynnistys, Orbin avausnäppäin, ääni"))
-        if edition.free_only(self.cfg):     # shared Orbi, "Free models": no costs
+        if edition.free_only(self.cfg):     # shared Jarvis, "Free models": no costs
             self.mode_btn.setToolTip(t("Antigravity = Google's AI with your Google account. Free.\n"
                                        "OpenCode = free models (DeepSeek, GLM, MiMo). Free.\n"
-                                       "Gemini API / OpenRouter = free key. Free.\n"
                                        "More AIs: ⚙ Settings > AI models > All models.",
                                        "Antigravity = Googlen tekoäly Google-tililläsi. Ilmainen.\n"
                                        "OpenCode = ilmaiset mallit (DeepSeek, GLM, MiMo). Ilmainen.\n"
-                                       "Gemini API / OpenRouter = ilmainen avain. Ilmainen.\n"
                                        "Lisää tekoälyjä: ⚙ Asetukset > Tekoälymallit > Kaikki mallit."))
         self.usage_btn.setVisible(True)
-        self.new_btn.setText(t("New chat", "Uusi"))
-        self.chats_btn.setText(t("Chats", "Vanhat"))
+        if self.new_btn.objectName() != "dockCircleBtn":
+            self.new_btn.setText(t("New chat", "Uusi"))
+        if self.chats_btn.objectName() != "dockCircleBtn":
+            self.chats_btn.setText(t("Chats", "Vanhat"))
         self.chats_btn.setToolTip(t("Reopen an old chat (saved on this PC, newest 50 kept)",
                                     "Avaa vanha keskustelu (tallessa tällä koneella, uusimmat 50)"))
         self.new_btn.setToolTip(t("New chat (forget this conversation)", "Uusi keskustelu (unohda tämä keskustelu)"))
@@ -112,23 +109,31 @@ class MenusMixin(ModelMenuMixin):
             self.home_btn.setText(t("Home", "Koti"))
             self.home_btn.setToolTip(t("Control IKEA lights", "Ohjaa IKEA-valoja"))
             self.home_btn.setVisible(not edition.SIMPLE)
-        self.input.setPlaceholderText(t("Type here - Enter sends, Shift+Enter = new line", "Kirjoita tähän - Enter lähettää, Shift+Enter = uusi rivi"))
-        self.send_btn.setText(t("Queue", "Jonoon") if self.busy else t("Send", "Lähetä"))
+        self.input.setPlaceholderText(
+            t("Queue next message…", "Lisää seuraava jonoon…") if self.busy else
+            t("Message Orbi…", "Viesti Orbille…")
+        )
+        if self.send_btn.objectName() == "dockSendBtn":
+            self.send_btn.setText("＋" if self.busy else "➤")
+        else:
+            self.send_btn.setText(t("Queue", "Jonoon") if self.busy else t("Send", "Lähetä"))
         if hasattr(self, "stop_btn"):
-            self.stop_btn.setText(t("■ Stop", "■ Pysäytä"))
+            if self.stop_btn.objectName() != "dockStopBtn":
+                self.stop_btn.setText(t("■ Stop", "■ Pysäytä"))
             self.stop_btn.setToolTip(t("Stop the current task (Esc)", "Pysäytä nykyinen tehtävä (Esc)"))
             self.stop_btn.setVisible(bool(self.busy))
         self.orb.setToolTip(t("Hold to talk", "Pidä pohjassa ja puhu"))
-        self.mode_btn.setStyleSheet(f"color: {dict(claude=AMBER, claude_pro=LIME, gemini=BLUE, openrouter=BLUE, antigravity=BLUE, opencode=LIME).get(mode, TEXT)};")
+        mode_col = dict(claude=AMBER, claude_pro=LIME, gemini=BLUE, antigravity=BLUE, opencode=LIME).get(mode, TEXT)
+        self.mode_btn.setStyleSheet(f"color: {mode_col}; border-color: {mode_col};")
         self.key_btn.setText(key_name(self.talk_vk))
         self.refresh_usage()
         on_top = bool(self.cfg.get("always_on_top", False))
-        self.pin_btn.setStyleSheet(f"color: {LIME}; background: rgba(182, 255, 0, 0.10);" if on_top else "")
+        self.pin_btn.setStyleSheet(f"color: {LIME}; background: rgba(184, 255, 0, 0.12);" if on_top else "")
         muted = bool(self.cfg.get("voice_muted", False))
-        self.mute_btn.setText(t("Voice off", "Ääni pois") if muted else t("Voice on", "Ääni päällä"))
-        self.mute_btn.setToolTip(t("Click to turn Orbi's spoken replies on/off (text replies still show)",
-                                   "Klikkaa: Orbiin puhutut vastaukset päälle/pois (tekstivastaukset näkyvät silti)"))
-        self.mute_btn.setStyleSheet(f"color: {RED}; background: rgba(255, 82, 82, 0.10);" if muted else "")
+        self.mute_btn.setText("🔇" if muted else "🔊")
+        self.mute_btn.setToolTip(t("Voice muted — click to turn Orbi's spoken replies on", "Ääni pois — klikkaa laittaaksesi äänen päälle") if muted
+                                 else t("Voice on — click to mute Orbi's spoken replies", "Ääni päällä — klikkaa mykistääksesi"))
+        self.mute_btn.setStyleSheet(f"color: {RED}; background: rgba(255, 90, 110, 0.12);" if muted else f"color: {LIME};")
 
     def _new_chat(self):
         if self.busy:
@@ -137,19 +142,22 @@ class MenusMixin(ModelMenuMixin):
         self.chat.log.start()
         self.chat.clear()
         self.chat.add("note", t("New chat started.", "Uusi keskustelu aloitettu."))
+        if hasattr(self, "_sync_hero_empty"):
+            self._sync_hero_empty()
 
     # ------------------------------------------------------------ side panel pages (26 Nov: were own windows)
-    def _side_page(self, key, make, title, on_close=None, panel=None, cache=False):
+    def _side_page(self, key, make, title, on_close=None, panel=None):
         """Open a page in the side panel; a minimized Orbi is opened first (e.g. "open settings" by voice)."""
         if self.isMinimized() or not self.isVisible():
             self.showNormal()
             self.raise_()
             self.activateWindow()
-        return (panel or self.side).open_page(key, make, title, on_close, cache=cache)
+        return (panel or self.side).open_page(key, make, title, on_close)
 
     def _open_dev_panel(self):
         from ui_settings import DevSettingsDialog
-        return self._side_page("dev", lambda: DevSettingsDialog(self), t("Dev Settings", "Kehitysasetukset"))
+        return self._side_page("dev", lambda: DevSettingsDialog(self), t("Dev Settings", "Kehitysasetukset"),
+                               panel=self.left_side)
 
     def _open_chats(self):
         from ui_chats import ChatsDialog
@@ -196,6 +204,8 @@ class MenusMixin(ModelMenuMixin):
         else:
             self.chat.add("note", t("Old chat reopened - the AI remembers it, just keep typing.",
                                     "Vanha keskustelu avattu - tekoäly muistaa sen, jatka vain kirjoittamista."))
+        if hasattr(self, "_sync_hero_empty"):
+            self._sync_hero_empty()
 
     def _toggle_language(self):
         if self.busy:
@@ -222,8 +232,6 @@ class MenusMixin(ModelMenuMixin):
             self.usage_btn.setText(t("Orbi Tools · Local", "Orbi Tools · Paikallinen"))
         elif m == "gemini":
             self.usage_btn.setText("Gemini API" if api <= 0 else f"Gemini API · {eur(self.cfg, api)}")
-        elif m == "openrouter":
-            self.usage_btn.setText("OpenRouter Free" if api <= 0 else f"OpenRouter Free · API {eur(self.cfg, api)}")
         else:
             self.usage_btn.setText(f"{pro} · API {eur(self.cfg, api)}")
 
@@ -239,7 +247,7 @@ class MenusMixin(ModelMenuMixin):
                                t("Home", "Koti"))
 
     def _open_settings(self):
-        return self._side_page("settings", lambda: SettingsDialog(self), t("Settings", "Asetukset"), cache=True)
+        return self._side_page("settings", lambda: SettingsDialog(self), t("Settings", "Asetukset"))
 
     def _set_pause_key(self, on):
         """Open key: a small helper (PauseKey.pyw) watches cfg open_key (default Pause), also when Orbi is closed."""
@@ -324,7 +332,7 @@ class MenusMixin(ModelMenuMixin):
         else:
             self.chat.add("note", t("Orbi won't start with Windows anymore.", "Orbi ei enää käynnisty Windowsin mukana."))
 
-    # ------------------------------------------------------------ voice popup (Orbi minimized)
+    # ------------------------------------------------------------ voice popup (Jarvis minimized)
     def _popup_send(self, text):
         self.input.setText(text)
         self.speech_draft = True            # came from the microphone -> short spoken answer
@@ -387,14 +395,8 @@ class MenusMixin(ModelMenuMixin):
         side = (self.side.width() if self.side.isVisible() else 0) + (
             self.left_side.width() if getattr(self, "left_side", None) and self.left_side.isVisible() else 0
         )
-        # The pad must not raise the window's minimum width: else a wide (or maximized) window could never get
-        # narrow again. So the column's minimum = its content + the smallest pad (28 Nov).
-        m = root.contentsMargins()
-        content_min = root.minimumSize().width() - m.left() - m.right()
-        if self.main_col.maximumWidth() >= 16777215 and self.main_col.minimumWidth() != content_min + 32:
-            self.main_col.setMinimumWidth(content_min + 32)     # not while the side panel slides (fixed width)
-        pad = max(16, (self.width() - side - max(self.CONTENT_MAX, content_min)) // 2)
-        if m.left() != pad:
+        pad = max(16, (self.width() - side - self.CONTENT_MAX) // 2)
+        if root.contentsMargins().left() != pad:
             root.setContentsMargins(pad, 12, pad, 16)
 
     def changeEvent(self, e):
@@ -408,10 +410,10 @@ class MenusMixin(ModelMenuMixin):
                         p.close()
                 self._open_steps()
         if e.type() == e.Type.WindowStateChange and not self.isMinimized() and self.popup.mode in ("draft", "ready"):
-            self.popup.hide()               # Orbi opened: the normal text box / window is visible
+            self.popup.hide()               # Jarvis opened: the normal text box / window is visible
         elif (e.type() == e.Type.WindowStateChange and self.isMinimized() and self.busy
               and self.popup.mode in ("hidden", "ready")):
-            # minimized while Orbi is working: the popup shows what it's doing right away (user, 24 Nov)
+            # minimized while Jarvis is working: the popup shows what it's doing right away (user, 24 Nov)
             self.popup.mode = "thinking"
             self.popup.show_status(self.sub.text() or self.big.text())
         elif (e.type() == e.Type.WindowStateChange and self.isMinimized() and not self.busy

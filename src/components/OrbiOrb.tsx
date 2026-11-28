@@ -7,27 +7,29 @@ interface OrbiOrbProps {
   audioLevel: number;
   reducedMotion: boolean;
   glowIntensity: number;
-  tooltip: string;
-  onPress: () => void;
-  onRelease: () => void;
+  tooltip?: string;
+  interactive?: boolean;
+  onPress?: () => void;
+  onRelease?: () => void;
 }
 
+// Exact Android Orbi Tactile Nocturne Color.kt state colors
 const STATE_RGB: Record<OrbState, [number, number, number]> = {
-  idle: [163, 230, 53],      // #A3E635 Android Lime
-  listening: [163, 230, 53], // #A3E635 Android Lime
-  thinking: [245, 158, 11],  // #F59E0B Amber
-  speaking: [34, 175, 196],  // #22AFC4 Cyan
-  error: [239, 68, 68],      // #EF4444 Red
+  idle: [184, 255, 0],      // #B8FF00 ElectricLime
+  listening: [184, 255, 0], // #B8FF00 ElectricLime
+  thinking: [255, 176, 32], // #FFB020 WarmAmber
+  speaking: [56, 189, 248], // #38BDF8 LuminousCyan
+  error: [255, 90, 110],    // #FF5A6E SoftCoral
 };
 
-const STATE_SPEEDS: Record<OrbState, number> = {
-  idle: 34,
-  listening: 118,
-  thinking: 275,
-  speaking: 148,
-  error: 14,
-};
-
+/**
+ * OrbiCoreCanvas — exact port of Android's OrbiCoreCanvas.kt:
+ *   1. Soft ambient outer radial bloom
+ *   2. Audio-reactive RMS ripple ring (listening / speaking)
+ *   3. Precision outer containment ring (0.72 * radius)
+ *   4. Rotating 110° rounded amber orbital arc (thinking)
+ *   5. Luminous off-center radial-gradient inner core (white -> primary -> deep primary)
+ */
 export const OrbiOrb: React.FC<OrbiOrbProps> = ({
   state,
   size,
@@ -35,17 +37,18 @@ export const OrbiOrb: React.FC<OrbiOrbProps> = ({
   reducedMotion,
   glowIntensity,
   tooltip,
+  interactive = true,
   onPress,
   onRelease,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const propsRef = useRef({ state, audioLevel, reducedMotion, glowIntensity });
+  const propsRef = useRef({ state, audioLevel, reducedMotion, glowIntensity, interactive });
   const hoveredRef = useRef(false);
   const pressedRef = useRef(false);
 
   useEffect(() => {
-    propsRef.current = { state, audioLevel, reducedMotion, glowIntensity };
-  }, [state, audioLevel, reducedMotion, glowIntensity]);
+    propsRef.current = { state, audioLevel, reducedMotion, glowIntensity, interactive };
+  }, [state, audioLevel, reducedMotion, glowIntensity, interactive]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -57,44 +60,37 @@ export const OrbiOrb: React.FC<OrbiOrbProps> = ({
     let lastTime = performance.now();
     let t = 0;
     let level = 0;
-    let spin = 0;
-    let spinVel = 34;
+    let orbitDeg = 0;
     let scale = 1.0;
     let scaleVel = 0;
-    let readyFlash = 0.8;
-    const rgb: [number, number, number] = [163, 230, 53];
+    const rgb: [number, number, number] = [...STATE_RGB[propsRef.current.state]];
 
     const render = (now: number) => {
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
       t += dt;
 
-      const { state: curState, audioLevel: rawLvl, reducedMotion: rm, glowIntensity: glow } = propsRef.current;
+      const { state: curState, audioLevel: rawLvl, reducedMotion: rm, glowIntensity: glow, interactive: isInter } =
+        propsRef.current;
 
-      if (readyFlash > 0) {
-        readyFlash = Math.max(0, readyFlash - dt * 0.9);
-      }
+      // Smooth audio level
+      const targetLvl = curState === 'listening' ? Math.max(0, Math.min(1, rawLvl)) : 0;
+      level += (targetLvl - level) * (1 - Math.exp(-dt / 0.045));
 
-      const targetLvl = curState === 'listening' ? rawLvl : 0;
-      level += (targetLvl - level) * (1 - Math.exp(-dt / 0.042));
-
-      // Smooth angular velocity inertia (0.14s from orbi_motion.py)
-      const targetSpeed = STATE_SPEEDS[curState];
-      const kVel = 1 - Math.exp(-dt / 0.14);
-      spinVel += (targetSpeed - spinVel) * kVel;
+      // Thinking orbital arc rotation (1400ms per full revolution -> ~257 deg/s)
       if (!rm) {
-        spin = (spin + spinVel * dt) % 360;
+        orbitDeg = (orbitDeg + 257 * dt) % 360;
       }
 
-      // Critically damped spring for tactile press/hover scale (stiffness 240, pressScale 0.93)
-      const targetScale = pressedRef.current ? 0.93 : hoveredRef.current ? 1.035 : 1.0;
+      // Tactile spring for interactive hover / press
+      const targetScale = !isInter ? 1.0 : pressedRef.current ? 0.93 : hoveredRef.current ? 1.04 : 1.0;
       const stiffness = 240;
       const damping = 2 * Math.sqrt(stiffness) * 0.82;
       const accel = (targetScale - scale) * stiffness - scaleVel * damping;
       scaleVel += accel * dt;
       scale += scaleVel * dt;
 
-      // Floating-point RGB interpolation
+      // Smooth state color crossfade
       const tgt = STATE_RGB[curState];
       const kCol = 1 - Math.exp(-dt / 0.14);
       rgb[0] += (tgt[0] - rgb[0]) * kCol;
@@ -102,7 +98,7 @@ export const OrbiOrb: React.FC<OrbiOrbProps> = ({
       rgb[2] += (tgt[2] - rgb[2]) * kCol;
 
       const dpr = window.devicePixelRatio || 1;
-      const pxSize = Math.round(size * dpr);
+      const pxSize = Math.max(1, Math.round(size * dpr));
       if (canvas.width !== pxSize || canvas.height !== pxSize) {
         canvas.width = pxSize;
         canvas.height = pxSize;
@@ -112,124 +108,84 @@ export const OrbiOrb: React.FC<OrbiOrbProps> = ({
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-      // Map 230x230 virtual coordinate space to canvas (exact match to ui_orb.py)
-      const ratio = canvas.width / 230;
-      ctx.scale(ratio, ratio);
-
-      const cx = 115;
-      const cy = 115;
+      const cx = canvas.width / 2;
+      const cy = canvas.height / 2;
+      const baseR = (Math.min(canvas.width, canvas.height) / 2) * scale;
       const r = Math.round(rgb[0]);
       const g = Math.round(rgb[1]);
       const b = Math.round(rgb[2]);
+      const rgba = (a: number) => `rgba(${r}, ${g}, ${b}, ${Math.max(0, Math.min(1, a)).toFixed(3)})`;
 
-      let pulse = 0;
-      let bright = 0.88;
-      if (curState === 'idle') {
-        pulse = (rm ? 0 : 0.025 * Math.sin(t * 1.9)) + readyFlash * 0.07;
-        bright = 0.88 + readyFlash * 0.3;
-      } else if (curState === 'listening') {
-        pulse = 0.035 + level * 0.21;
-        bright = 1.08;
-      } else if (curState === 'thinking') {
-        pulse = rm ? 0.015 : 0.028 * Math.sin(t * 5.6);
-        bright = 1.0;
-      } else if (curState === 'speaking') {
-        const cadence = Math.abs(Math.sin(t * 7.2)) * Math.abs(Math.sin(t * 2.4 + 0.9));
-        pulse = rm ? 0.03 : 0.04 + 0.095 * cadence;
-        bright = 1.06;
-      }
+      // Android OrbiCoreCanvas breathing wave (2600ms cycle: 0.92 -> 1.06)
+      const breathe = rm ? 1.0 : 0.99 + 0.07 * Math.sin(t * ((Math.PI * 2) / 2.6));
+      const speakWave =
+        curState === 'speaking' && !rm
+          ? 0.06 * Math.abs(Math.sin(t * 7.2)) * Math.abs(Math.sin(t * 2.5 + 0.8))
+          : 0;
+      const clampedGlow = Math.max(0.4, Math.min(1.4, glow));
 
-      bright *= glow;
-
-      const col = (alpha255: number, boost = 0) => {
-        const rr = Math.min(255, r + boost);
-        const gg = Math.min(255, g + boost);
-        const bb = Math.min(255, b + boost);
-        const aa = Math.max(0, Math.min(1, (alpha255 * bright) / 255));
-        return `rgba(${rr}, ${gg}, ${bb}, ${aa.toFixed(3)})`;
-      };
-
-      const rr = 60 * (1 + pulse) * scale;
-
-      // 1. Layered radial ambient glow
-      const haloR = rr * (1.82 + readyFlash * 0.2);
-      const halo = ctx.createRadialGradient(cx, cy, 0, cx, cy, haloR);
-      halo.addColorStop(0.0, col(24));
-      halo.addColorStop(0.45, col(78));
-      halo.addColorStop(0.74, col(36));
-      halo.addColorStop(1.0, col(0));
-      ctx.fillStyle = halo;
+      // 1. Soft outer ambient glow bloom
+      const glowRadius = baseR * (curState === 'listening' ? 1.02 : 0.96);
+      const glowAlpha = (curState === 'idle' ? 0.22 : 0.36) * clampedGlow;
+      const bloom = ctx.createRadialGradient(cx, cy, 0, cx, cy, glowRadius);
+      bloom.addColorStop(0.0, rgba(glowAlpha));
+      bloom.addColorStop(0.55, rgba(glowAlpha * 0.32));
+      bloom.addColorStop(1.0, rgba(0));
+      ctx.fillStyle = bloom;
       ctx.beginPath();
-      ctx.arc(cx, cy, haloR, 0, Math.PI * 2);
+      ctx.arc(cx, cy, glowRadius, 0, Math.PI * 2);
       ctx.fill();
 
-      // 2. Dual harmonic listening ripples
-      if (curState === 'listening' && !rm) {
-        for (let idx = 0; idx < 2; idx++) {
-          const phase = (t * 1.45 + idx * 0.5) % 1;
-          const ripR = rr + 12 + phase * (30 + level * 22);
-          const alpha = (1 - phase) * (95 + level * 145);
-          ctx.strokeStyle = col(alpha, 30);
-          ctx.lineWidth = 2.2 - phase * 0.8;
-          ctx.beginPath();
-          ctx.arc(cx, cy, ripR, 0, Math.PI * 2);
-          ctx.stroke();
-        }
+      // 2. Audio-reactive ripple ring (listening / speaking)
+      if ((curState === 'listening' || curState === 'speaking') && !rm) {
+        const amp = curState === 'listening' ? 0.1 + level * 0.2 : 0.1 + speakWave * 1.6;
+        const rippleR = Math.min(baseR * 0.94, baseR * (0.64 + amp * 0.32));
+        ctx.strokeStyle = rgba(0.42 * clampedGlow);
+        ctx.lineWidth = Math.max(1.5 * dpr, baseR * 0.045);
+        ctx.beginPath();
+        ctx.arc(cx, cy, rippleR, 0, Math.PI * 2);
+        ctx.stroke();
       }
 
-      // 3. Hollow #0F1115 obsidian cockpit core
-      ctx.fillStyle = 'rgba(15, 17, 21, 0.94)';
+      // 3. Outer containment ring (0.72 * radius, stroke 0.075 * radius)
+      const ringR = baseR * 0.72;
+      const ringStroke = Math.max(1.4 * dpr, baseR * 0.075);
+      ctx.strokeStyle = rgba(curState === 'idle' ? 0.45 : 0.85);
+      ctx.lineWidth = ringStroke;
       ctx.beginPath();
-      ctx.arc(cx, cy, Math.max(10, rr - 8.5), 0, Math.PI * 2);
+      ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // 4. Thinking orbital arc (110° rounded arc rotating smoothly)
+      if (curState === 'thinking') {
+        const startRad = ((orbitDeg - 90) * Math.PI) / 180;
+        const sweepRad = (110 * Math.PI) / 180;
+        ctx.strokeStyle = rgba(0.98);
+        ctx.lineWidth = Math.max(1.8 * dpr, baseR * 0.095);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(cx, cy, ringR, startRad, startRad + sweepRad);
+        ctx.stroke();
+      }
+
+      // 5. Luminous off-center radial inner core (white 94% -> primary 95% -> primary 55%)
+      const coreScale =
+        curState === 'listening'
+          ? 0.48 + level * 0.16
+          : curState === 'speaking'
+            ? 0.48 + speakWave * 1.2
+            : 0.46 * breathe;
+      const coreR = Math.max(2 * dpr, baseR * coreScale);
+      const offX = cx - coreR * 0.25;
+      const offY = cy - coreR * 0.25;
+      const coreGrad = ctx.createRadialGradient(offX, offY, 0, cx, cy, coreR * 1.45);
+      coreGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0.94)');
+      coreGrad.addColorStop(0.45, rgba(0.95));
+      coreGrad.addColorStop(1.0, rgba(0.55));
+      ctx.fillStyle = coreGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, coreR, 0, Math.PI * 2);
       ctx.fill();
-
-      // 4. Main neon-lime / state conical outer ring
-      const ringW = 15.5 * scale;
-      const spinRad = (spin * Math.PI) / 180;
-      const cg = ctx.createConicGradient(spinRad, cx, cy);
-      cg.addColorStop(0.0, col(255, 82));
-      cg.addColorStop(0.14, col(242, 28));
-      cg.addColorStop(0.46, col(155));
-      cg.addColorStop(0.76, col(110));
-      cg.addColorStop(0.92, col(215, 24));
-      cg.addColorStop(1.0, col(255, 82));
-      ctx.strokeStyle = cg;
-      ctx.lineWidth = ringW;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.arc(cx, cy, rr, 0, Math.PI * 2);
-      ctx.stroke();
-
-      // 5. Embedded #22AFC4 cyan inner shimmer ring (counter-rotating)
-      const innerR = rr - ringW * 0.62;
-      const cyanHi = `rgba(34, 175, 196, ${Math.min(1, (205 * bright) / 255).toFixed(3)})`;
-      const cyanLo = `rgba(34, 175, 196, ${Math.min(1, (85 * bright) / 255).toFixed(3)})`;
-      const ig = ctx.createConicGradient(-spinRad * 0.85, cx, cy);
-      ig.addColorStop(0.0, cyanHi);
-      ig.addColorStop(0.35, cyanLo);
-      ig.addColorStop(0.7, cyanHi);
-      ig.addColorStop(1.0, cyanHi);
-      ctx.strokeStyle = ig;
-      ctx.lineWidth = 3.2 * scale;
-      ctx.beginPath();
-      ctx.arc(cx, cy, Math.max(8, innerR), 0, Math.PI * 2);
-      ctx.stroke();
-
-      // 6. Outer orbital accents
-      const orbitR = rr + 16.5;
-      ctx.strokeStyle = col(165, 45);
-      ctx.lineWidth = 2.4;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.arc(cx, cy, orbitR, -spinRad, -spinRad + (72 * Math.PI) / 180);
-      ctx.stroke();
-
-      ctx.strokeStyle = `rgba(34, 175, 196, ${Math.min(1, (130 * bright) / 255).toFixed(3)})`;
-      ctx.lineWidth = 1.8;
-      const oppStart = ((spin * 0.65 + 180) * Math.PI) / 180;
-      ctx.beginPath();
-      ctx.arc(cx, cy, orbitR, oppStart, oppStart + (54 * Math.PI) / 180);
-      ctx.stroke();
 
       ctx.restore();
       rafId = requestAnimationFrame(render);
@@ -246,27 +202,28 @@ export const OrbiOrb: React.FC<OrbiOrbProps> = ({
       height={size}
       style={{ width: size, height: size }}
       title={tooltip}
-      className="cursor-pointer select-none shrink-0 touch-none"
+      className={`${interactive ? 'cursor-pointer' : 'pointer-events-none'} select-none shrink-0 touch-none`}
       onMouseEnter={() => {
-        hoveredRef.current = true;
+        if (interactive) hoveredRef.current = true;
       }}
       onMouseLeave={() => {
         hoveredRef.current = false;
-        if (pressedRef.current) {
+        if (interactive && pressedRef.current) {
           pressedRef.current = false;
-          onRelease();
+          onRelease?.();
         }
       }}
       onPointerDown={(e) => {
-        if (e.button !== 0) return;
+        if (!interactive || e.button !== 0) return;
         e.currentTarget.setPointerCapture(e.pointerId);
         pressedRef.current = true;
-        onPress();
+        onPress?.();
       }}
       onPointerUp={(e) => {
+        if (!interactive) return;
         if (pressedRef.current) {
           pressedRef.current = false;
-          onRelease();
+          onRelease?.();
         }
         if (e.currentTarget.hasPointerCapture(e.pointerId)) {
           e.currentTarget.releasePointerCapture(e.pointerId);

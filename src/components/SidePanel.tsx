@@ -108,9 +108,9 @@ export const SidePanel: React.FC<SidePanelProps> = ({
   const fiVoices = availableVoices.filter((v) => v.lang.toLowerCase().startsWith('fi'));
 
   return (
-    <aside className="w-full lg:w-[480px] xl:w-[510px] shrink-0 h-full flex flex-col bg-[#12151C] border border-[#242936] rounded-[14px] overflow-hidden orbi-fade-in">
-      {/* Studio Segmented Tab Header */}
-      <div className="flex items-center gap-1 px-2.5 py-2 border-b border-[#222734] bg-[#12151C]">
+    <aside className="w-full lg:w-[460px] xl:w-[490px] shrink-0 h-full flex flex-col bg-[#12141A] border-l border-[#1E222D] overflow-hidden orbi-fade-in">
+      {/* Tactile Nocturne Segmented Tab Header */}
+      <div className="flex items-center gap-1 px-3 py-2.5 border-b border-[#1E222D] bg-[#0A0B0E]">
         {tabs.map((tab) => {
           const active = activeTab === tab.key;
           return (
@@ -118,10 +118,10 @@ export const SidePanel: React.FC<SidePanelProps> = ({
               key={tab.key}
               type="button"
               onClick={() => onSelectTab(tab.key)}
-              className={`px-2.5 py-1 rounded-[7px] text-[11px] font-semibold cursor-pointer transition-colors ${
+              className={`px-2.5 py-1 rounded-[10px] text-[11px] font-bold cursor-pointer transition-colors ${
                 active
-                  ? 'bg-[#1A2215] border border-[#A3E635]/45 text-[#A3E635]'
-                  : 'border border-transparent text-[#8B919D] hover:bg-[#1A1E28] hover:text-[#F1F3F5]'
+                  ? 'bg-[#1D2808] border border-[#B8FF00]/45 text-[#B8FF00]'
+                  : 'border border-transparent text-[#969EAE] hover:bg-[#191C24] hover:text-[#F1F3F7]'
               }`}
             >
               {tab.label}
@@ -133,7 +133,7 @@ export const SidePanel: React.FC<SidePanelProps> = ({
           type="button"
           onClick={onClose}
           title="Close (Esc)"
-          className="w-7 h-7 flex items-center justify-center rounded-[8px] text-[#8B919D] hover:bg-[#1E2126] hover:text-[#F1F3F5] cursor-pointer text-sm"
+          className="w-7 h-7 flex items-center justify-center rounded-[10px] text-[#969EAE] hover:bg-[#191C24] hover:text-[#F1F3F7] cursor-pointer text-sm"
         >
           ✕
         </button>

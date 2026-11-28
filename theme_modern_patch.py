@@ -1,5 +1,8 @@
-"""theme_modern_patch.py — Extra QSS rules for upgraded Orbi widgets (Windows + macOS).
-Import and append EXTRA_STYLE to theme.STYLE in theme.py.
+"""theme_modern_patch.py — Exact Android Orbi Tactile Nocturne QSS for desktop PySide6 (Windows + macOS).
+Palette mirrors OrbiAssistantAndroid Color.kt & Theme.kt:
+  ObsidianBg #0A0B0E · Surface #12141A · SurfaceHigh #191C24 · SurfaceHighest #222631
+  Outline #2B3140 · OutlineSubtle #1E222D · ElectricLime #B8FF00 · LimeContainer #1D2808
+  WarmAmber #FFB020 · LuminousCyan #38BDF8 · SoftCoral #FF5A6E
 """
 import sys
 
@@ -7,24 +10,24 @@ UI_FONT = "'SF Pro Text', 'Helvetica Neue'" if sys.platform == "darwin" else "'S
 MONO_FONT = "'SF Mono', 'JetBrains Mono', 'Cascadia Code', Consolas"
 
 EXTRA_STYLE = f"""
-/* Orbi v4.1 Studio Dark Cockpit — Native PySide6 Polish */
-QWidget {{ font-family: {UI_FONT}; color: #F1F3F5; }}
-QWidget#mainWindow, QDialog {{ background: #0F1115; }}
+/* Orbi Tactile Nocturne — Android-Matched Obsidian + Electric Lime */
+QWidget {{ font-family: {UI_FONT}; color: #F1F3F7; }}
+QWidget#mainWindow, QDialog {{ background: #0A0B0E; }}
 QLabel {{ background: transparent; }}
 
-/* Sleek 6px Translucent Scrollbars Everywhere */
+/* Sleek 6px Translucent Scrollbars */
 QScrollBar:vertical {{
     background: transparent;
     width: 6px;
     margin: 4px 1px 4px 1px;
 }}
 QScrollBar::handle:vertical {{
-    background: #282E3B;
+    background: #2B3140;
     border-radius: 3px;
     min-height: 28px;
 }}
 QScrollBar::handle:vertical:hover {{
-    background: #3B4457;
+    background: #3F475C;
 }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical,
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{
@@ -32,457 +35,485 @@ QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{
     height: 0px;
 }}
 
-/* Unified Crisp Buttons & Primary Acid-Lime CTA */
+/* Crisp Tactile Buttons & Electric Lime Primary CTA */
 QPushButton {{
-    background: #181C25;
-    border: 1px solid #262C3A;
-    border-radius: 9px;
-    padding: 5px 12px;
+    background: #191C24;
+    border: 1px solid #2B3140;
+    border-radius: 12px;
+    padding: 6px 12px;
     font-size: 12px;
     font-weight: 600;
-    color: #E2E7EF;
+    color: #F1F3F7;
 }}
 QPushButton:hover {{
-    background: #1F2532;
-    border-color: #364054;
+    background: #222631;
+    border-color: #3A4256;
     color: #FFFFFF;
 }}
 QPushButton:pressed {{
-    background: #141820;
+    background: #141720;
 }}
 QPushButton:disabled {{
-    background: #13161D;
-    border-color: #1E232E;
-    color: #555D6E;
+    background: #12141A;
+    border-color: #1E222D;
+    color: #646C7C;
 }}
 QPushButton#primary {{
-    background: #A3E635;
-    color: #0B0D10;
-    border: 1px solid #A3E635;
-    border-radius: 10px;
+    background: #B8FF00;
+    color: #0A0B0E;
+    border: 1px solid #B8FF00;
+    border-radius: 14px;
     padding: 7px 16px;
     font-size: 12px;
     font-weight: 800;
 }}
 QPushButton#primary:hover {{
-    background: #B8F255;
-    border-color: #B8F255;
-    color: #0B0D10;
+    background: #C8FF38;
+    border-color: #C8FF38;
+    color: #0A0B0E;
 }}
 QPushButton#primary:pressed {{
-    background: #8FD124;
-    border-color: #8FD124;
+    background: #9FE000;
+    border-color: #9FE000;
 }}
 QPushButton#danger {{
-    background: #2A1418;
-    color: #FCA5A5;
-    border: 1px solid rgba(239, 68, 68, 0.55);
-    border-radius: 9px;
+    background: #2C1218;
+    color: #FF5A6E;
+    border: 1px solid rgba(255, 90, 110, 0.45);
+    border-radius: 12px;
     padding: 6px 14px;
     font-weight: 700;
 }}
 QPushButton#danger:hover {{
-    background: #3B1A20;
-    border-color: #EF4444;
+    background: #3D1720;
+    border-color: #FF5A6E;
     color: #FFFFFF;
 }}
 QPushButton#delete {{
-    background: #181C25;
-    border: 1px solid #262C3A;
-    border-radius: 8px;
-    color: #8B919D;
+    background: #191C24;
+    border: 1px solid #2B3140;
+    border-radius: 10px;
+    color: #969EAE;
     padding: 4px 8px;
 }}
 QPushButton#delete:hover {{
-    background: #2A1418;
-    border-color: rgba(239, 68, 68, 0.55);
-    color: #FCA5A5;
+    background: #2C1218;
+    border-color: rgba(255, 90, 110, 0.55);
+    color: #FF5A6E;
 }}
 QMenu {{
-    background: #141821;
-    border: 1px solid #2A3140;
-    border-radius: 11px;
-    padding: 5px;
-    color: #F1F3F5;
+    background: #12141A;
+    border: 1px solid #2B3140;
+    border-radius: 14px;
+    padding: 6px;
+    color: #F1F3F7;
 }}
 QMenu::item {{
-    padding: 7px 20px 7px 22px;
-    border-radius: 7px;
+    padding: 8px 20px 8px 22px;
+    border-radius: 9px;
     font-size: 12px;
 }}
 QMenu::item:selected {{
-    background: #1D2617;
-    color: #A3E635;
+    background: #1D2808;
+    color: #B8FF00;
 }}
 QMenu::separator {{
     height: 1px;
-    background: #222734;
+    background: #1E222D;
     margin: 4px 8px;
 }}
 QToolTip {{
-    background: #161A22;
-    color: #E2E7EF;
-    border: 1px solid #2C3342;
-    border-radius: 8px;
+    background: #191C24;
+    color: #F1F3F7;
+    border: 1px solid #2B3140;
+    border-radius: 10px;
     padding: 5px 9px;
     font-size: 11px;
 }}
 
-/* Custom Acid-Lime Sliders (replaces default Windows blue slider!) */
+/* Electric Lime Sliders */
 QSlider::groove:horizontal {{
     height: 6px;
-    background: #202530;
+    background: #191C24;
     border-radius: 3px;
 }}
 QSlider::sub-page:horizontal {{
-    background: #A3E635;
+    background: #B8FF00;
     border-radius: 3px;
 }}
 QSlider::handle:horizontal {{
-    background: #F1F3F5;
-    border: 2px solid #A3E635;
+    background: #F1F3F7;
+    border: 2px solid #B8FF00;
     width: 14px;
     height: 14px;
     margin: -5px 0;
     border-radius: 8px;
 }}
 QSlider::handle:horizontal:hover {{
-    background: #A3E635;
+    background: #B8FF00;
 }}
 
-/* Crisp Dark ComboBoxes & Inputs */
+/* Inputs & ComboBoxes */
 QComboBox, QLineEdit {{
-    background: #161A22;
-    border: 1px solid #262C38;
-    border-radius: 9px;
-    padding: 6px 10px;
-    color: #F1F3F5;
+    background: #12141A;
+    border: 1px solid #2B3140;
+    border-radius: 12px;
+    padding: 7px 11px;
+    color: #F1F3F7;
     font-size: 12px;
 }}
 QComboBox:hover, QLineEdit:focus {{
-    border-color: rgba(163, 230, 53, 0.6);
+    border-color: rgba(184, 255, 0, 0.65);
 }}
 QComboBox::drop-down {{
     border: none;
     width: 22px;
 }}
 QComboBox QAbstractItemView {{
-    background: #161A22;
-    border: 1px solid #2C3342;
-    selection-background-color: #1D2617;
-    selection-color: #A3E635;
-    color: #F1F3F5;
+    background: #12141A;
+    border: 1px solid #2B3140;
+    selection-background-color: #1D2808;
+    selection-color: #B8FF00;
+    color: #F1F3F7;
     outline: 0;
 }}
 
-/* Studio Top Header Bar */
+/* Android-Style Clean Two-Row Top Bar on #0A0B0E + Hairline Divider */
 QFrame#studioTopBar {{
-    background: #12151C;
-    border: 1px solid #222734;
-    border-radius: 13px;
+    background: #0A0B0E;
+    border: none;
+    border-bottom: 1px solid #1E222D;
+    border-radius: 0px;
 }}
 QFrame#studioTopBar QLabel, QFrame#studioTopBar QLabel#title {{
     background: transparent;
     border: none;
-    color: #E2E7EF;
+    color: #F1F3F7;
+    font-size: 15px;
     font-weight: 800;
-    letter-spacing: 1.5px;
-    padding: 0 3px;
+    letter-spacing: 1.6px;
+    padding: 0 2px;
 }}
 QLabel#clockLabel {{
     background: transparent;
     border: none;
-    color: #959BA6;
+    color: #646C7C;
     font-family: {MONO_FONT};
     font-size: 11px;
     font-weight: 700;
     letter-spacing: 0.4px;
     padding: 0 2px;
 }}
-
-/* Sleek Horizontal Hero Orb Stage */
-QFrame#heroStrip {{
-    background: #13161E;
-    border: 1px solid #222734;
-    border-radius: 14px;
-}}
-QLabel#heroTitle {{
-    color: #FFFFFF;
-    background: transparent;
-}}
-QLabel#heroSub {{
-    color: #959BA6;
-    background: transparent;
-}}
-QPushButton#heroWakeBtn {{
-    color: #A3E635;
-    background: rgba(163, 230, 53, 0.08);
-    border: 1px solid rgba(163, 230, 53, 0.28);
-    border-radius: 7px;
-    padding: 2px 9px;
-    margin-top: 2px;
-}}
-QPushButton#heroWakeBtn:hover {{
-    background: rgba(163, 230, 53, 0.16);
-    border-color: rgba(163, 230, 53, 0.55);
-}}
-QPushButton#compactOrbBtn {{
-    background: #181C25;
-    border: 1px solid #262C38;
-    border-radius: 8px;
-    padding: 4px 10px;
+QPushButton#langPillBtn {{
+    background: #191C24;
+    border: 1px solid #2B3140;
+    border-radius: 10px;
+    padding: 0 10px;
+    min-height: 28px;
+    max-height: 28px;
     font-size: 11px;
-    font-weight: 600;
-    color: #959BA6;
+    font-weight: 800;
+    color: #B8FF00;
 }}
-QPushButton#compactOrbBtn:hover {{
-    color: #F1F3F5;
-    border-color: #3A4254;
-    background: #1F2532;
+QPushButton#langPillBtn:hover {{
+    background: #222631;
+    border-color: rgba(184, 255, 0, 0.55);
 }}
-
-/* Refined Top Header Controls */
 QPushButton#modelBtn {{
-    background: #161A22;
-    border: 1px solid #262C38;
-    border-radius: 9px;
-    padding: 0 11px;
-    min-height: 27px;
-    max-height: 27px;
+    background: #191C24;
+    border: 1px solid rgba(184, 255, 0, 0.40);
+    border-radius: 14px;
+    padding: 0 13px;
+    min-height: 32px;
+    max-height: 32px;
     font-size: 12px;
     font-weight: 700;
+    color: #F1F3F7;
 }}
 QPushButton#modelBtn:hover {{
-    background: #1C212C;
-    border-color: rgba(163, 230, 53, 0.5);
+    background: #222631;
+    border-color: #B8FF00;
 }}
 QPushButton#costChip {{
-    background: #161A22;
-    border: 1px solid #242936;
-    border-radius: 9px;
-    padding: 0 10px;
-    min-height: 27px;
-    max-height: 27px;
+    background: #12141A;
+    border: 1px solid #1E222D;
+    border-radius: 14px;
+    padding: 0 12px;
+    min-height: 32px;
+    max-height: 32px;
     font-family: {MONO_FONT};
     font-size: 11px;
     font-weight: 600;
-    color: #959BA6;
+    color: #969EAE;
 }}
 QPushButton#costChip:hover {{
-    background: #1C212C;
-    border-color: #364054;
-    color: #F1F3F5;
+    background: #191C24;
+    border-color: #2B3140;
+    color: #F1F3F7;
 }}
 QFrame#topBarGroup {{
-    background: #161A22;
-    border: 1px solid #242936;
-    border-radius: 9px;
+    background: transparent;
+    border: none;
 }}
 QFrame#topBarGroup QPushButton {{
     background: transparent;
     border: none;
-    border-radius: 6px;
+    border-radius: 10px;
     padding: 0 7px;
-    min-height: 23px;
-    max-height: 23px;
+    min-height: 28px;
+    max-height: 28px;
     font-size: 11px;
     font-weight: 600;
-    color: #959BA6;
+    color: #969EAE;
 }}
 QFrame#topBarGroup QPushButton:hover {{
-    background: #202634;
-    color: #F1F3F5;
+    background: #191C24;
+    color: #F1F3F7;
 }}
 QFrame#topBarGroup QPushButton#talkKey {{
-    background: #1D222E;
-    border: 1px solid #2E3545;
-    border-radius: 6px;
-    padding: 0 8px;
+    background: #191C24;
+    border: 1px solid #2B3140;
+    border-radius: 9px;
+    padding: 0 9px;
     font-family: {MONO_FONT};
     font-size: 10px;
     font-weight: 700;
-    color: #E2E7EF;
+    color: #F1F3F7;
 }}
 QFrame#topBarGroup QPushButton#talkKey:hover {{
-    border-color: rgba(163, 230, 53, 0.55);
-    color: #A3E635;
+    border-color: rgba(184, 255, 0, 0.55);
+    color: #B8FF00;
+}}
+QFrame#topBarGroup QPushButton#settingsAccentBtn {{
+    color: #B8FF00;
+    font-size: 14px;
+    padding: 0 7px;
+}}
+QFrame#topBarGroup QPushButton#settingsAccentBtn:hover {{
+    background: #1D2808;
+    color: #C8FF38;
 }}
 
-/* Side Panel Studio Segmented Tabs + Settings Segmented Tabs */
+/* Adaptive Android Empty-Chat Centered Hero + Slim Active Status Bar */
+QFrame#heroStrip {{
+    background: #12141A;
+    border: 1px solid #1E222D;
+    border-radius: 18px;
+}}
+QFrame#heroStrip[empty="true"] {{
+    background: transparent;
+    border: none;
+    border-radius: 0px;
+}}
+QLabel#heroTitle {{
+    color: #F1F3F7;
+    background: transparent;
+}}
+QLabel#heroSub {{
+    color: #969EAE;
+    background: transparent;
+}}
+QPushButton#heroWakeBtn {{
+    color: #B8FF00;
+    background: #1D2808;
+    border: 1px solid rgba(184, 255, 0, 0.35);
+    border-radius: 10px;
+    padding: 3px 11px;
+    margin-top: 3px;
+}}
+QPushButton#heroWakeBtn:hover {{
+    background: #27360B;
+    border-color: #B8FF00;
+}}
+QPushButton#compactOrbBtn {{
+    background: #191C24;
+    border: 1px solid #2B3140;
+    border-radius: 10px;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #969EAE;
+}}
+QPushButton#compactOrbBtn:hover {{
+    color: #F1F3F7;
+    border-color: #3E465B;
+    background: #222631;
+}}
+
+/* Side Panel & Segmented Tabs */
 QFrame#sidePanel {{
-    background: #12151C;
-    border: 1px solid #242936;
-    border-radius: 14px;
+    background: #12141A;
+    border: 1px solid #1E222D;
+    border-radius: 18px;
 }}
 QFrame#panelHead {{
-    background: #12151C;
-    border-bottom: 1px solid #222734;
-    border-top-left-radius: 14px;
-    border-top-right-radius: 14px;
+    background: #12141A;
+    border-bottom: 1px solid #1E222D;
+    border-top-left-radius: 18px;
+    border-top-right-radius: 18px;
 }}
 QPushButton#panelTabBtn {{
     background: transparent;
     border: none;
-    border-radius: 7px;
+    border-radius: 9px;
     padding: 5px 10px;
     font-size: 11px;
     font-weight: 600;
-    color: #8b919d;
+    color: #969EAE;
 }}
 QPushButton#panelTabBtn:hover {{
-    background: #1a1e28;
-    color: #f1f3f5;
+    background: #191C24;
+    color: #F1F3F7;
 }}
 QPushButton#panelTabBtn[active="true"] {{
-    background: #1A2215;
-    border: 1px solid rgba(163, 230, 53, 0.45);
-    color: #A3E635;
+    background: #1D2808;
+    border: 1px solid rgba(184, 255, 0, 0.45);
+    color: #B8FF00;
 }}
 QFrame#settingsSegBar {{
-    background: #141821;
-    border: 1px solid #262C3A;
-    border-radius: 10px;
+    background: #12141A;
+    border: 1px solid #1E222D;
+    border-radius: 12px;
 }}
 QPushButton#settingsSegBtn {{
     background: transparent;
     border: 1px solid transparent;
-    border-radius: 7px;
+    border-radius: 9px;
     padding: 6px 8px;
     font-size: 11px;
     font-weight: 600;
-    color: #8b919d;
+    color: #969EAE;
 }}
 QPushButton#settingsSegBtn:hover {{
-    background: #1C212D;
-    color: #f1f3f5;
+    background: #191C24;
+    color: #F1F3F7;
 }}
 QPushButton#settingsSegBtn[active="true"] {{
-    background: #1A2215;
-    border: 1px solid rgba(163, 230, 53, 0.5);
-    color: #A3E635;
+    background: #1D2808;
+    border: 1px solid rgba(184, 255, 0, 0.50);
+    color: #B8FF00;
 }}
 
-/* Studio-Styled Customizable Quick Commands Container & Chips */
+/* Android-Style Instant Commands Chips & Timers */
 QFrame#quickBarContainer {{
-    background: #12151C;
-    border: 1px solid #232936;
-    border-radius: 13px;
+    background: transparent;
+    border: none;
 }}
 QPushButton#quickCmdBtn {{
-    background: #181C25;
-    border: 1px solid #282F3D;
-    border-radius: 8px;
-    padding: 5px 10px;
+    background: #12141A;
+    border: 1px solid #2B3140;
+    border-radius: 14px;
+    padding: 6px 12px;
     font-size: 11px;
     font-weight: 600;
-    color: #d6dbe3;
+    color: #F1F3F7;
 }}
 QPushButton#quickCmdBtn:hover {{
-    background: #1f2430;
-    border-color: rgba(163, 230, 53, 0.5);
-    color: #A3E635;
+    background: #191C24;
+    border-color: rgba(184, 255, 0, 0.55);
+    color: #B8FF00;
 }}
 QPushButton#quickCmdAmber {{
-    background: #221C11;
-    border: 1px solid rgba(245, 158, 11, 0.5);
-    border-radius: 8px;
-    padding: 5px 10px;
+    background: #2B2009;
+    border: 1px solid rgba(255, 176, 32, 0.48);
+    border-radius: 14px;
+    padding: 6px 12px;
     font-size: 11px;
     font-weight: 600;
-    color: #FCD34D;
+    color: #FFB020;
 }}
 QPushButton#quickCmdAmber:hover {{
-    background: #2c2314;
-    border-color: #F59E0B;
+    background: #382A0C;
+    border-color: #FFB020;
 }}
 QPushButton#quickCmdLime {{
-    background: #172013;
-    border: 1px solid rgba(163, 230, 53, 0.45);
-    border-radius: 8px;
-    padding: 5px 10px;
+    background: #12141A;
+    border: 1px solid rgba(184, 255, 0, 0.50);
+    border-radius: 14px;
+    padding: 6px 12px;
     font-size: 11px;
-    font-weight: 600;
-    color: #A3E635;
+    font-weight: 700;
+    color: #B8FF00;
 }}
 QPushButton#quickCmdLime:hover {{
-    background: #1f2b19;
-    border-color: #A3E635;
+    background: #1D2808;
+    border-color: #B8FF00;
 }}
 QPushButton#quickCmdCyan {{
-    background: #112026;
-    border: 1px solid rgba(34, 175, 196, 0.45);
-    border-radius: 8px;
-    padding: 5px 10px;
+    background: #0B2230;
+    border: 1px solid rgba(56, 189, 248, 0.48);
+    border-radius: 14px;
+    padding: 6px 12px;
     font-size: 11px;
     font-weight: 600;
-    color: #5EEAD4;
+    color: #38BDF8;
 }}
 QPushButton#quickCmdCyan:hover {{
-    background: #162b33;
-    border-color: #22AFC4;
+    background: #103044;
+    border-color: #38BDF8;
 }}
 QPushButton#quickEditBtn {{
     background: transparent;
-    border: 1px solid #262C38;
-    border-radius: 8px;
-    padding: 4px 8px;
-    font-size: 12px;
-    color: #8b919d;
+    border: 1px solid #2B3140;
+    border-radius: 14px;
+    padding: 5px 10px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #969EAE;
 }}
 QPushButton#quickEditBtn:hover {{
-    border-color: #A3E635;
-    color: #A3E635;
-    background: #181D15;
+    border-color: #B8FF00;
+    color: #B8FF00;
+    background: #1D2808;
 }}
 QPushButton#comboParamChip {{
-    background: #122127;
-    border: 1px solid rgba(34, 175, 196, 0.4);
-    border-radius: 7px;
-    padding: 4px 8px;
+    background: #0B2230;
+    border: 1px solid rgba(56, 189, 248, 0.42);
+    border-radius: 10px;
+    padding: 5px 9px;
     font-size: 11px;
     font-weight: 600;
-    color: #67E8F9;
+    color: #38BDF8;
 }}
 QPushButton#comboParamChip:hover {{
-    background: #182d35;
-    border-color: #22AFC4;
+    background: #103044;
+    border-color: #38BDF8;
 }}
 QPushButton#comboInstantChip {{
-    background: #181C25;
-    border: 1px solid #272D3B;
-    border-radius: 7px;
-    padding: 4px 7px;
+    background: #191C24;
+    border: 1px solid #2B3140;
+    border-radius: 10px;
+    padding: 5px 8px;
     font-size: 11px;
     font-weight: 600;
-    color: #cfd5df;
+    color: #F1F3F7;
 }}
 QPushButton#comboInstantChip:hover {{
-    border-color: rgba(163, 230, 53, 0.55);
-    color: #A3E635;
+    border-color: rgba(184, 255, 0, 0.55);
+    color: #B8FF00;
 }}
 QFrame#comboPickerBox {{
-    background: #11141B;
-    border: 1px solid rgba(34, 175, 196, 0.35);
-    border-radius: 9px;
+    background: #0D0F14;
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    border-radius: 12px;
 }}
 QLabel#comboPreviewPill {{
-    background: #141D12;
-    border: 1px solid rgba(163, 230, 53, 0.35);
-    border-radius: 8px;
+    background: #1D2808;
+    border: 1px solid rgba(184, 255, 0, 0.42);
+    border-radius: 10px;
     padding: 6px 10px;
-    color: #A3E635;
+    color: #B8FF00;
     font-family: {MONO_FONT};
     font-size: 11px;
     font-weight: 600;
 }}
-
 QFrame#timerChip {{
-    background: #151820;
-    border: 1px solid #262C38;
-    border-radius: 9px;
+    background: #12141A;
+    border: 1px solid rgba(184, 255, 0, 0.35);
+    border-radius: 14px;
 }}
 QLabel#timerName {{
-    color: #E2E7EF;
+    color: #F1F3F7;
     font-size: 11px;
     font-weight: 600;
     background: transparent;
@@ -491,72 +522,226 @@ QLabel#timerClock {{
     font-family: {MONO_FONT};
     font-size: 12px;
     font-weight: 700;
-    color: #A3E635;
+    color: #B8FF00;
     background: transparent;
 }}
 QPushButton#timerMiniBtn {{
     background: transparent;
     border: none;
-    color: #959ba6;
-    padding: 2px 5px;
+    color: #969EAE;
+    padding: 2px 6px;
     font-size: 11px;
 }}
 QPushButton#timerMiniBtn:hover {{
-    color: #f1f3f5;
-    background: #232834;
-    border-radius: 5px;
+    color: #F1F3F7;
+    background: #222631;
+    border-radius: 6px;
 }}
 
-/* Chat Surface, Elevated Assistant Cards & Crisp User Bubbles */
+/* Android Seamless Chat Stream + Electric Lime User Bubbles + Obsidian Assistant Cards */
 QFrame#card {{
-    background: #11141B;
-    border: 1px solid #222734;
-    border-radius: 14px;
+    background: #0A0B0E;
+    border: none;
+    border-radius: 0px;
 }}
 QFrame#assistantCard {{
-    background: #161A22;
-    border: 1px solid #242A37;
-    border-radius: 13px;
+    background: #12141A;
+    border: 1px solid #1E222D;
+    border-radius: 20px;
+    border-bottom-left-radius: 6px;
 }}
 QFrame#assistantCard[hasSteps="true"]:hover {{
-    border-color: rgba(163, 230, 53, 0.42);
+    border-color: rgba(184, 255, 0, 0.42);
 }}
 QPushButton#answerStepsChip {{
-    background: #141D12;
-    border: 1px solid rgba(163, 230, 53, 0.36);
-    border-radius: 7px;
+    background: #1D2808;
+    border: 1px solid rgba(184, 255, 0, 0.38);
+    border-radius: 9px;
     padding: 2px 8px;
     font-family: {MONO_FONT};
     font-size: 10px;
     font-weight: 700;
-    color: #A3E635;
+    color: #B8FF00;
 }}
 QPushButton#answerStepsChip:hover {{
-    background: #1C2918;
-    border-color: #A3E635;
-    color: #D9FF85;
+    background: #27360B;
+    border-color: #B8FF00;
+}}
+QPushButton#answerSpeakBtn {{
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 2px 6px;
+    font-size: 12px;
+    color: #969EAE;
+}}
+QPushButton#answerSpeakBtn:hover {{
+    background: #191C24;
+    border-color: #2B3140;
+    color: #F1F3F7;
+}}
+QPushButton#answerSpeakBtn[speaking="true"] {{
+    background: #0B2230;
+    border: 1px solid rgba(56, 189, 248, 0.55);
+    color: #38BDF8;
 }}
 QLabel#userBubble {{
-    background: #1E2430;
-    color: #F3F5F8;
-    border: 1px solid #2E3646;
-    border-radius: 14px;
-    border-bottom-right-radius: 4px;
-    padding: 8px 14px;
+    background: #1D2808;
+    color: #F1F3F7;
+    border: 1px solid rgba(184, 255, 0, 0.38);
+    border-radius: 20px;
+    border-bottom-right-radius: 6px;
+    padding: 10px 14px;
 }}
 QLabel#systemNote {{
-    color: #8b919d;
-    background: #141821;
-    border: 1px solid #202532;
-    border-radius: 10px;
-    padding: 4px 12px;
+    color: #969EAE;
+    background: rgba(25, 28, 36, 0.65);
+    border: none;
+    border-radius: 12px;
+    padding: 5px 12px;
+    font-style: italic;
 }}
 
-/* Sleek Bottom Composer Dock */
-QFrame#composerDock {{
-    background: #12151C;
-    border: 1px solid #222734;
+/* Android Learned Speech Fix Toast Pill */
+QFrame#learnedToast {{
+    background: #1D2808;
+    border: 1px solid rgba(184, 255, 0, 0.45);
     border-radius: 14px;
+}}
+QLabel#learnedToastBadge {{
+    color: #B8FF00;
+    font-size: 11px;
+    font-weight: 800;
+    background: transparent;
+}}
+QLabel#learnedToastText {{
+    color: #F1F3F7;
+    font-family: {MONO_FONT};
+    font-size: 11px;
+    font-weight: 600;
+    background: transparent;
+}}
+QPushButton#learnedToastClose {{
+    background: transparent;
+    border: none;
+    border-radius: 8px;
+    color: #B8FF00;
+    padding: 2px 6px;
+    font-size: 12px;
+    font-weight: 700;
+}}
+QPushButton#learnedToastClose:hover {{
+    background: rgba(184, 255, 0, 0.16);
+}}
+
+/* Android Queued Follow-Ups Bar */
+QFrame#queuedBar {{
+    background: #12141A;
+    border: 1px solid rgba(255, 176, 32, 0.38);
+    border-radius: 14px;
+}}
+QLabel#queuedHeader {{
+    color: #FFB020;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.6px;
+    background: transparent;
+}}
+QFrame#queuedChip {{
+    background: #191C24;
+    border: 1px solid #2B3140;
+    border-radius: 10px;
+}}
+QLabel#queuedIndex {{
+    color: #FFB020;
+    font-family: {MONO_FONT};
+    font-size: 10px;
+    font-weight: 800;
+    background: transparent;
+}}
+QLabel#queuedText {{
+    color: #F1F3F7;
+    font-size: 11px;
+    font-weight: 500;
+    background: transparent;
+}}
+QPushButton#queuedRemoveBtn {{
+    background: transparent;
+    border: none;
+    border-radius: 6px;
+    color: #969EAE;
+    padding: 1px 6px;
+    font-size: 11px;
+    font-weight: 700;
+}}
+QPushButton#queuedRemoveBtn:hover {{
+    background: #2C1218;
+    color: #FF5A6E;
+}}
+
+/* Android Bottom Composer Dock (Circular Icon Buttons + 24px Pill Input) */
+QFrame#composerDock {{
+    background: #0A0B0E;
+    border: none;
+    border-top: 1px solid #1E222D;
+    border-radius: 0px;
+}}
+QPushButton#dockCircleBtn {{
+    background: #191C24;
+    border: 1px solid #2B3140;
+    border-radius: 21px;
+    padding: 0px;
+    font-size: 15px;
+    font-weight: 700;
+    color: #969EAE;
+}}
+QPushButton#dockCircleBtn:hover {{
+    background: #222631;
+    border-color: #3E465B;
+    color: #F1F3F7;
+}}
+QPushButton#dockMicBtn {{
+    background: #191C24;
+    border: 1px solid #2B3140;
+    border-radius: 21px;
+    padding: 0px;
+    font-size: 15px;
+    font-weight: 700;
+    color: #B8FF00;
+}}
+QPushButton#dockMicBtn:hover {{
+    background: #222631;
+    border-color: rgba(184, 255, 0, 0.55);
+}}
+QPushButton#dockMicBtn[listening="true"] {{
+    background: #B8FF00;
+    border: 2px solid #B8FF00;
+    color: #0A0B0E;
+}}
+QPushButton#dockSendBtn {{
+    background: #B8FF00;
+    border: none;
+    border-radius: 21px;
+    padding: 0px;
+    font-size: 15px;
+    font-weight: 800;
+    color: #0A0B0E;
+}}
+QPushButton#dockSendBtn:hover {{
+    background: #C8FF38;
+}}
+QPushButton#dockStopBtn {{
+    background: #B8FF00;
+    border: none;
+    border-radius: 21px;
+    padding: 0px;
+    font-size: 14px;
+    font-weight: 800;
+    color: #0A0B0E;
+}}
+QPushButton#dockStopBtn:hover {{
+    background: #FF5A6E;
+    color: #FFFFFF;
 }}
 
 /* Collapsible Thinking & Fenced Markdown CodeBlock Cards */
@@ -567,282 +752,283 @@ QFrame#thinkingCard {{
 QPushButton#thinkingToggle {{
     background: transparent;
     border: none;
-    color: #8b919d;
+    color: #969EAE;
     font-size: 11px;
     font-weight: 600;
     padding: 2px 0;
 }}
 QPushButton#thinkingToggle:hover {{
-    color: #f1f3f5;
+    color: #F1F3F7;
 }}
 QLabel#thinkingBody {{
-    background: #101218;
-    color: #959ba6;
-    border: 1px solid #20242d;
-    border-radius: 8px;
+    background: #0D0F14;
+    color: #969EAE;
+    border: 1px solid #1E222D;
+    border-radius: 10px;
     padding: 8px 10px;
     font-size: 11px;
 }}
 QFrame#codeBlockCard {{
-    background: #0b0d10;
-    border: 1px solid #252a34;
-    border-radius: 10px;
+    background: #0D0F14;
+    border: 1px solid #1E222D;
+    border-radius: 12px;
     margin-top: 4px;
 }}
 QFrame#codeBlockHead {{
-    background: #13161c;
-    border-bottom: 1px solid #232833;
-    border-top-left-radius: 10px;
-    border-top-right-radius: 10px;
+    background: #12141A;
+    border-bottom: 1px solid #1E222D;
+    border-top-left-radius: 12px;
+    border-top-right-radius: 12px;
 }}
 QLabel#codeLangLabel {{
     font-family: {MONO_FONT};
     font-size: 11px;
     font-weight: 600;
-    color: #959ba6;
+    color: #969EAE;
     background: transparent;
 }}
 QLabel#codeBlockBody {{
     font-family: {MONO_FONT};
     font-size: 12px;
-    color: #e6ebf2;
+    color: #F1F3F7;
     padding: 10px 12px;
     background: transparent;
 }}
 QPushButton#codeCopyBtn {{
-    background: #1c2029;
-    border: 1px solid #2d3340;
-    border-radius: 6px;
+    background: #191C24;
+    border: 1px solid #2B3140;
+    border-radius: 8px;
     padding: 2px 9px;
     font-size: 11px;
     font-weight: 600;
-    color: #f1f3f5;
+    color: #F1F3F7;
 }}
 QPushButton#codeCopyBtn:hover {{
-    border-color: #b6ff00;
-    color: #b6ff00;
+    border-color: #B8FF00;
+    color: #B8FF00;
 }}
 
-/* Sleek Bottom Composer Dock */
+/* Android Pill Composer Input */
 QPlainTextEdit {{
-    background: #13161c;
-    border: 1px solid #252a34;
-    border-radius: 14px;
-    padding: 8px 12px;
+    background: #12141A;
+    border: 1px solid #2B3140;
+    border-radius: 21px;
+    padding: 9px 14px;
+    color: #F1F3F7;
 }}
 QPlainTextEdit:focus {{
-    border-color: rgba(182, 255, 0, 0.6);
-    background: #151921;
+    border-color: #B8FF00;
+    background: #12141A;
 }}
 
 QProgressBar#quotaBar {{
-    background: #1e2126;
+    background: #191C24;
     border: none;
-    border-radius: 3px;
+    border-radius: 4px;
 }}
 QProgressBar#quotaBar::chunk {{
-    background: #b6ff00;
-    border-radius: 3px;
+    background: #B8FF00;
+    border-radius: 4px;
 }}
 QProgressBar#quotaBarWarn::chunk {{
-    background: #ffb020;
-    border-radius: 3px;
+    background: #FFB020;
+    border-radius: 4px;
 }}
 
-/* Upgraded Live Steps Panel & Inline Activity Drawer (v3) */
+/* Live Steps Panel & Inline Activity Drawer */
 QDialog#stepsWindow {{
-    background: #0d0f14;
+    background: #0A0B0E;
 }}
 QLabel#stepsSectionTitle {{
-    color: #f1f3f5;
+    color: #F1F3F7;
     font-size: 12px;
     font-weight: 700;
     background: transparent;
 }}
 QLabel#stepsMetaCount {{
-    color: #959ba6;
+    color: #969EAE;
     font-family: {MONO_FONT};
     font-size: 11px;
     font-weight: 600;
     background: transparent;
 }}
 QLabel#stepsEmptyBox {{
-    background: #14171e;
-    border: 1px solid #232833;
-    border-radius: 10px;
-    color: #959ba6;
+    background: #12141A;
+    border: 1px solid #1E222D;
+    border-radius: 12px;
+    color: #969EAE;
     padding: 14px;
     font-size: 12px;
 }}
 QFrame#savedTraceBanner {{
-    background: #121B20;
-    border: 1px solid rgba(34, 175, 196, 0.42);
-    border-radius: 9px;
+    background: #0B2230;
+    border: 1px solid rgba(56, 189, 248, 0.42);
+    border-radius: 11px;
 }}
 QLabel#savedTraceMeta {{
-    color: #7DD3FC;
+    color: #38BDF8;
     font-size: 11px;
     font-weight: 600;
     background: transparent;
 }}
 QPushButton#savedNavBtn {{
-    background: #18232A;
-    border: 1px solid #273742;
-    border-radius: 6px;
+    background: #12141A;
+    border: 1px solid #2B3140;
+    border-radius: 8px;
     padding: 2px 7px;
     font-size: 12px;
     font-weight: 700;
-    color: #cbd5e1;
+    color: #F1F3F7;
 }}
 QPushButton#savedNavBtn:hover {{
-    border-color: #22AFC4;
-    color: #ffffff;
+    border-color: #38BDF8;
+    color: #FFFFFF;
 }}
 QPushButton#savedNavBtn:disabled {{
-    color: #4b5563;
-    border-color: #1f2730;
+    color: #646C7C;
+    border-color: #1E222D;
 }}
 QPushButton#backToLiveBtn {{
-    background: #172013;
-    border: 1px solid rgba(163, 230, 53, 0.45);
-    border-radius: 6px;
+    background: #1D2808;
+    border: 1px solid rgba(184, 255, 0, 0.45);
+    border-radius: 8px;
     padding: 3px 8px;
     font-size: 10px;
     font-weight: 700;
-    color: #A3E635;
+    color: #B8FF00;
 }}
 QPushButton#backToLiveBtn:hover {{
-    background: #1f2c1a;
-    border-color: #A3E635;
+    background: #27360B;
+    border-color: #B8FF00;
 }}
 QFrame#stepTraceCard {{
-    background: #14171e;
-    border: 1px solid #232833;
-    border-radius: 10px;
+    background: #12141A;
+    border: 1px solid #1E222D;
+    border-radius: 12px;
 }}
 QFrame#stepTraceCardRunning {{
-    background: #191610;
+    background: #2B2009;
     border: 1px solid rgba(255, 176, 32, 0.45);
-    border-radius: 10px;
+    border-radius: 12px;
 }}
 QLabel#stepTraceDur {{
-    color: #8b919d;
+    color: #969EAE;
     font-family: {MONO_FONT};
     font-size: 11px;
     font-weight: 600;
     background: transparent;
 }}
 QLabel#stepTraceDurRunning {{
-    color: #ffb020;
+    color: #FFB020;
     font-family: {MONO_FONT};
     font-size: 11px;
     font-weight: 700;
     background: transparent;
 }}
 QLabel#stepTraceToolTag {{
-    color: #737985;
+    color: #646C7C;
     font-family: {MONO_FONT};
     font-size: 10px;
     background: transparent;
 }}
 QLabel#stepTraceCmd {{
-    color: #b7beca;
-    background: #0d1016;
-    border: 1px solid #202530;
-    border-radius: 6px;
+    color: #F1F3F7;
+    background: #0D0F14;
+    border: 1px solid #1E222D;
+    border-radius: 8px;
     padding: 5px 8px;
     font-family: {MONO_FONT};
     font-size: 11px;
 }}
 QPushButton#stepTraceCopyBtn, QPushButton#stepsCopyAllBtn {{
-    background: #181c24;
-    border: 1px solid #282e3b;
-    border-radius: 7px;
-    color: #c7cdd6;
+    background: #191C24;
+    border: 1px solid #2B3140;
+    border-radius: 9px;
+    color: #F1F3F7;
     font-size: 11px;
     font-weight: 600;
     padding: 4px 10px;
 }}
 QPushButton#stepTraceCopyBtn:hover, QPushButton#stepsCopyAllBtn:hover {{
-    border-color: rgba(182, 255, 0, 0.55);
-    color: #b6ff00;
-    background: #1d222c;
+    border-color: rgba(184, 255, 0, 0.55);
+    color: #B8FF00;
+    background: #222631;
 }}
 QFrame#stepsPill {{
-    background: #14171e;
-    border: 1px solid #252b37;
-    border-radius: 10px;
+    background: #12141A;
+    border: 1px solid #1E222D;
+    border-radius: 14px;
 }}
 QFrame#stepsPill[running="true"] {{
-    background: #191610;
+    background: #2B2009;
     border-color: rgba(255, 176, 32, 0.45);
 }}
 QFrame#activityCard {{
-    background: #12151c;
-    border: 1px solid #222732;
-    border-radius: 12px;
+    background: #12141A;
+    border: 1px solid #1E222D;
+    border-radius: 14px;
 }}
 
-/* Upgraded Floating VoicePopup & TimerPopup (v3) */
+/* Floating VoicePopup & TimerPopup (Android Overlay Aesthetic) */
 QFrame#popupCard {{
-    background: #111318;
-    border: 1px solid #272d38;
-    border-radius: 18px;
+    background: #0A0B0E;
+    border: 1px solid #2B3140;
+    border-radius: 22px;
 }}
 QFrame#popupCard QLabel {{
     background: transparent;
     border: none;
 }}
 QLabel#popupBrand {{
-    color: #f1f3f5;
+    color: #F1F3F7;
     font-size: 12px;
     font-weight: 800;
-    letter-spacing: 1px;
+    letter-spacing: 1.2px;
 }}
 QLabel#popupModelChip {{
-    color: #959ba6;
-    background: #181c24;
-    border: 1px solid #262c38;
-    border-radius: 7px;
-    padding: 2px 8px;
+    color: #969EAE;
+    background: #191C24;
+    border: 1px solid #2B3140;
+    border-radius: 10px;
+    padding: 2px 9px;
     font-size: 11px;
     font-weight: 600;
 }}
 QFrame#popupDivider {{
-    background: #1e232d;
+    background: #1E222D;
     border: none;
 }}
 QLabel#popupAnswerBox {{
-    background: #151821;
-    border: 1px solid #222733;
-    border-radius: 12px;
+    background: #12141A;
+    border: 1px solid #1E222D;
+    border-radius: 16px;
     padding: 10px 12px;
 }}
 QPushButton#popupGhostBtn {{
-    background: #181c24;
-    border: 1px solid #282e3b;
-    border-radius: 8px;
-    color: #d6dbe3;
+    background: #191C24;
+    border: 1px solid #2B3140;
+    border-radius: 10px;
+    color: #F1F3F7;
     font-size: 11px;
     font-weight: 600;
     padding: 4px 10px;
 }}
 QPushButton#popupGhostBtn:hover {{
-    border-color: rgba(182, 255, 0, 0.55);
-    color: #b6ff00;
-    background: #1e232d;
+    border-color: rgba(184, 255, 0, 0.55);
+    color: #B8FF00;
+    background: #222631;
 }}
 QPushButton#popupCloseBtn {{
     background: transparent;
     border: 1px solid transparent;
-    border-radius: 8px;
-    color: #8b919d;
+    border-radius: 10px;
+    color: #969EAE;
     font-size: 12px;
     font-weight: 700;
     padding: 3px 8px;
 }}
 QPushButton#popupCloseBtn:hover {{
-    background: #222630;
-    color: #ffffff;
+    background: #191C24;
+    color: #FFFFFF;
 }}
 """

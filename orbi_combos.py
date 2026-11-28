@@ -28,6 +28,7 @@ _POLITE_STRIP_RE = re.compile(
 )
 
 _STEP_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"^(?:wait|pause\s+for|sleep|odota)\s+\d+", re.I), "Wait"),
     (re.compile(r"\b(light|lights|lamp|valo|valot|lamppu|himmennä|kirkasta)\b", re.I), "Lights"),
     (re.compile(r"\b(mute|unmute|mykistä)\b", re.I), "Mute"),
     (re.compile(r"\b(vol|volume|äänenvoimakkuus|ääni)\b", re.I), "Volume"),
@@ -110,9 +111,14 @@ _WINDOW_STEP_RE = re.compile(
     r"pienennä|suurenna|palauta|siirry|vaihda)\b",
     re.IGNORECASE,
 )
+_WAIT_STEP_RE = re.compile(
+    r"^(?:wait|pause\s+for|sleep|odota)\s+(\d+(?:[.,]\d+)?)\s*"
+    r"(s|sec|secs|second|seconds|sek|sekunti|sekuntia|m|min|mins|minute|minutes|minuutti|minuuttia)?$",
+    re.IGNORECASE,
+)
 _DOMAIN_OR_URL_RE = re.compile(r"^(?:https?://|[a-z0-9-]+\.[a-z]{2,})(?:/.*)?$", re.IGNORECASE)
 _LOCAL_STEP_RE = re.compile(
-    r"\b(volume|vol|mute|unmute|louder|quieter|play|pause|resume|next|skip|prev|previous|stop|"
+    r"\b(volume|vol|mute|unmute|louder|quieter|play|pause|resume|next|skip|prev|previous|stop|wait|odota|"
     r"open|close|quit|kill|start|launch|minimi[sz]e|maximi[sz]e|restore|focus|switch\s+to|"
     r"lock|sleep|restart|reboot|shut\s*down|screenshot|timer|ajastin|light|lights|lamp|"
     r"youtube|google|search|clipboard|desktop|recycle|settings|"
@@ -120,6 +126,21 @@ _LOCAL_STEP_RE = re.compile(
     r"pienennä|suurenna|palauta|siirry|lukitse|lepotila|käynnistä|kuvakaappaus|valot|valo|lamppu|asetukset)\b",
     re.IGNORECASE,
 )
+
+
+def parse_wait_seconds(part: str) -> float | None:
+    """Parse an explicit combo delay like 'wait 3s' or 'odota 5 sekuntia' -> seconds (clamped 0.2..30.0)."""
+    m = _WAIT_STEP_RE.fullmatch(part.strip().rstrip(".!?"))
+    if not m:
+        return None
+    val = float(m.group(1).replace(",", "."))
+    unit = (m.group(2) or "s").lower()
+    secs = val * 60.0 if unit.startswith("m") else val
+    return max(0.2, min(30.0, secs))
+
+
+def _fmt_wait_secs(secs: float) -> str:
+    return f"{int(round(secs))}s" if abs(secs - round(secs)) < 0.05 else f"{secs:.1f}s"
 
 
 def load_quick_items(cfg: dict[str, Any] | None) -> list[dict[str, str]]:
@@ -136,6 +157,42 @@ def save_quick_items(cfg: dict[str, Any] | None, items: list[dict[str, str]]) ->
             save_config(cfg)
         except Exception as exc:
             print(f"  (save quick_bar_items: {exc})")
+
+
+def record_quick_usage(cfg: dict[str, Any] | None, cmd: str) -> None:
+    """Increment usage frequency for a quick command so top shortcuts float to the front."""
+    key = (cmd or "").strip().lower()
+    if cfg is None or not key:
+        return
+    counts = cfg.get("quick_cmd_usage")
+    if not isinstance(counts, dict):
+        counts = {}
+        cfg["quick_cmd_usage"] = counts
+    counts[key] = int(counts.get(key, 0) or 0) + 1
+    try:
+        from core import save_config
+        save_config(cfg)
+    except Exception:
+        pass
+
+
+def quick_usage_count(cfg: dict[str, Any] | None, cmd: str) -> int:
+    if not isinstance(cfg, dict):
+        return 0
+    counts = cfg.get("quick_cmd_usage")
+    if not isinstance(counts, dict):
+        return 0
+    return int(counts.get((cmd or "").strip().lower(), 0) or 0)
+
+
+def ranked_quick_items(cfg: dict[str, Any] | None, items: list[dict[str, str]]) -> list[dict[str, str]]:
+    """Stable frequency-ranked order: most used quick commands float forward; unused keep custom order."""
+    if not items or (isinstance(cfg, dict) and cfg.get("rank_quick_bar", True) is False):
+        return list(items)
+    counts = cfg.get("quick_cmd_usage") if isinstance(cfg, dict) else None
+    if not isinstance(counts, dict) or not counts:
+        return list(items)
+    return sorted(items, key=lambda it: -int(counts.get((it.get("cmd") or "").strip().lower(), 0) or 0))
 
 
 def split_combo(sentence: str) -> list[str]:
@@ -155,6 +212,9 @@ def _normalize_step(part: str) -> str:
 
 def _detect_step_kind(part: str, cfg: dict[str, Any] | None = None) -> tuple[str, str]:
     low = _normalize_step(part).lower()
+    wait_s = parse_wait_seconds(low)
+    if wait_s is not None:
+        return ("wait", str(wait_s))
     if _MEDIA_STEP_RE.fullmatch(low):
         return ("media", low)
     if _WINDOW_STEP_RE.match(low):
@@ -439,7 +499,10 @@ def preview_steps(sentence: str) -> list[str]:
             if pat.search(part):
                 tag = name
                 break
-        if tag == "Open app":
+        if tag == "Wait":
+            ws = parse_wait_seconds(part)
+            steps.append(f"Wait {_fmt_wait_secs(ws)}" if ws is not None else "Wait")
+        elif tag == "Open app":
             app = re.sub(r"^(?:open|launch|start|avaa|käynnistä|close|sulje|sammuta)\s+", "", part, flags=re.I).strip()
             verb = "Close" if re.match(r"^(?:close|sulje|sammuta)\b", part, re.I) else "Open"
             steps.append(f"{verb} {app[:18]}" if app else f"{verb} app")
@@ -523,6 +586,15 @@ def run_combo_fast(
         had_win_before = False
         if kind == "open_app" and has_next:
             had_win_before = bool(_find_app_windows(target, cfg))
+
+        if kind == "wait":
+            secs = float(target)
+            lbl = _fmt_wait_secs(secs)
+            if on_status:
+                on_status(f"Waiting {lbl}...")
+            time.sleep(secs)
+            outputs.append(f"Waited {lbl}")
+            continue
 
         if on_status and total > 1:
             on_status(f"Step {idx + 1}/{total}: {part}...")
@@ -609,21 +681,21 @@ def install_combo_hook(fc_mod) -> None:
     def upgraded_fast_command(text: str, cfg: dict, ui_action=None) -> str | None:
         if not text or not isinstance(text, str):
             return None
+        # 0. Repair common EN/FI phonetic STT mishearings before combo/fast matching
+        repaired = fc_mod.repair_phonetics(text) if hasattr(fc_mod, "repair_phonetics") else text
         # 1. Saved custom combo trigger / Quick Bar button voice name
-        matched_cmd = find_matching_combo(text, cfg)
+        matched_cmd = find_matching_combo(repaired, cfg)
         if matched_cmd:
             res = run_combo_fast(matched_cmd, cfg, ui_action=ui_action)
             if res is not None:
                 return res
-        # 2. Multi-step OrbiTools chain (e.g. "open Spotify and play", "close Spotify and open VLC and play")
-        # Intercept BEFORE orig_fc so _try_open_and_play's 0.4s sleep & _chained_parts' 0s loop
-        # are upgraded to real Win32 window-ready sequential waiting!
-        parts = split_combo(text)
+        # 2. Multi-step OrbiTools chain (e.g. "open Spotify and play", "open Spotify, wait 2s and play")
+        parts = split_combo(repaired)
         if len(parts) >= 2 and is_all_local_steps(parts, cfg):
-            res = run_combo_fast(text, cfg, ui_action=ui_action)
+            res = run_combo_fast(repaired, cfg, ui_action=ui_action)
             if res is not None:
                 return res
         # 3. Single fast command (or non-local query fallthrough)
-        return orig_fc(text, cfg, ui_action=ui_action)
+        return orig_fc(repaired, cfg, ui_action=ui_action)
 
     fc_mod.fast_command = upgraded_fast_command

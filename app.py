@@ -1,7 +1,7 @@
 """Orbi window: animated orb, chat log, typing box and hold-to-talk key.
 
 Split 24 Nov so Claude reads only the part it needs:
-  app.py        OrbiWindow (__init__, _build) + run()
+  app.py        JarvisWindow (__init__, _build) + run()
   win_menus.py  header buttons, menus, chats, settings actions, window events
   win_talk.py   state, talk key, recording, drafts, sending, answers, speech
   ui_widgets.py keys, Orb, Chat, ChatInput     ui_popup.py  VoicePopup
@@ -55,13 +55,13 @@ class Bridge(QObject):
     phone_stop = Signal()
     phone_new_chat = Signal()
     quit = Signal()
-    wake = Signal()                 # wake word "Orbi" heard (wake_word.py thread -> UI)
+    wake = Signal()                 # wake word "Jarvis" heard (wake_word.py thread -> UI)
     ui_action = Signal(str)         # instant local UI commands ("settings", "chats", "usage", ...)
     timer_event = Signal(str, str)  # timer start / done / update (skills.py thread -> TimerPopup)
 
 
 # ---------------------------------------------------------------- main window
-class OrbiWindow(MenusMixin, TalkMixin, QWidget):
+class JarvisWindow(MenusMixin, TalkMixin, QWidget):
     def __init__(self):
         super().__init__()
         self.cfg = load_config()
@@ -72,7 +72,7 @@ class OrbiWindow(MenusMixin, TalkMixin, QWidget):
         self.bridge.draft.connect(self._show_draft)
         self.speech_draft = False       # True while the text box holds recognised speech
         self.heard_base = None          # what the recognizer wrote (before your fixes), to learn your word fixes
-        self.heard_auto = []            # [(heard, right)] fixes Orbi made itself in this draft
+        self.heard_auto = []            # [(heard, right)] fixes Jarvis made itself in this draft
         self.heard_alts = {}            # heard word -> Google's other guesses
         self.bridge.confirm.connect(self._ask_confirm)
         self.bridge.pick_folder.connect(self._pick_folder_ui)
@@ -88,7 +88,7 @@ class OrbiWindow(MenusMixin, TalkMixin, QWidget):
         self.bridge.wake.connect(self._on_wake)
         self.bridge.ui_action.connect(self._handle_ui_action)
 
-        if self.cfg.get("pause_key"):    # open key (default Pause) opens Orbi: make sure its helper runs (user, 24 Nov)
+        if self.cfg.get("pause_key"):    # open key (default Pause) opens Jarvis: make sure its helper runs (user, 24 Nov)
             try:
                 import pause_key
                 pause_key.start()
@@ -116,7 +116,7 @@ class OrbiWindow(MenusMixin, TalkMixin, QWidget):
 
         self.state = "idle"
         self.busy = False
-        self._prompt_queue = []         # [(text, spoken)] queued while Orbi is busy
+        self._prompt_queue = []         # [(text, spoken)] queued while Jarvis is busy
         self._cancelled_turn = False    # True right after Stop was pressed so worker doesn't show an error
         self.talk_vk = int(self.cfg.get("talk_key", 0xA3))
         self.key_was_down = False
@@ -124,7 +124,7 @@ class OrbiWindow(MenusMixin, TalkMixin, QWidget):
         self.capture_snapshot = set()
         self.mouse_talking = False
         self.wake = None                # wake_word.WakeListener while the wake word is on
-        self.wake_talking = None        # EndOfSpeech while recording a command after "Orbi"
+        self.wake_talking = None        # EndOfSpeech while recording a command after "Jarvis"
         self._wake_cmd = False
         self.remote = None              # remote_server.RemoteServer (personal Beta feature)
 
@@ -155,6 +155,7 @@ class OrbiWindow(MenusMixin, TalkMixin, QWidget):
             last = chats.recent(1)
             if last:
                 self._open_chat(last[0]["id"], at_start=True)
+        self._sync_hero_empty()
         self._startup_pending = {"keys"}
         if self.cfg.get("text_only") or not getattr(self.recorder, "available", True):
             self.chat.add("note", t("Text-only mode (voice/speech disabled).", "Vain tekstitila (puhe ja ääni pois käytöstä)."))
@@ -181,7 +182,7 @@ class OrbiWindow(MenusMixin, TalkMixin, QWidget):
         self.bridge.step_event.connect(_on_step_event)
         self.activity_drawer.mirrors.append(self.popup.steps)            # Live Steps in the minimized popup too
         self.key_status = {}            # mode -> (ok, text), from the free key check
-        # free check of the AI Orbi starts with only; another one is checked when you pick it
+        # free check of the AI Jarvis starts with only; another one is checked when you pick it
         threading.Thread(target=self._check_keys, args=((self.assistant.mode,),), daemon=True).start()
         import os as _os
         if self.cfg.get("wake_word") and _os.environ.get("QT_QPA_PLATFORM") != "offscreen":
@@ -233,117 +234,134 @@ class OrbiWindow(MenusMixin, TalkMixin, QWidget):
         root.setContentsMargins(16, 12, 16, 16) if modern else root.setContentsMargins(14, 10, 14, 14)
         root.setSpacing(10 if modern else 8)
 
-        # header: badge + title on the left, model + usage + unified toolbar pill + clock on the right
-        head = QHBoxLayout()
-        head.setSpacing(6)
-        self.lang_btn = QPushButton()
-        self.lang_btn.setObjectName("icon")
-        self.lang_btn.setCursor(Qt.PointingHandCursor)
-        self.lang_btn.clicked.connect(self._toggle_language)
-        self.mode_btn = QPushButton()
-        self.mode_btn.setObjectName("modelBtn")
-        self.mode_btn.setCursor(Qt.PointingHandCursor)
-        self.mode_menu = QMenu(self)
-        self.mode_btn.setMenu(self.mode_menu)
-        self.mode_menu.aboutToShow.connect(self._fill_mode_menu)
-        self.usage_btn = QPushButton()            # today's cost: looks like a chip, click = totals
-        self.usage_btn.setObjectName("costChip")
-        self.usage_btn.setCursor(Qt.PointingHandCursor)
-        self.usage_btn.clicked.connect(self._open_usage)
-        self.home_btn = QPushButton()             # smart home controls (IKEA lights)
-        self.home_btn.setCursor(Qt.PointingHandCursor)
-        self.home_btn.clicked.connect(self._open_home)
-        self.key_btn = QPushButton()              # talk key, shown as a subtle keycap inside the toolbar
-        self.key_btn.setObjectName("talkKey")
-        self.key_btn.setCursor(Qt.PointingHandCursor)
-        self.key_btn.clicked.connect(self._start_capture)
-        self.pin_btn = QPushButton()
-        self.pin_btn.setCursor(Qt.PointingHandCursor)
-        self.pin_btn.clicked.connect(self._toggle_pin)
-        self.mute_btn = QPushButton()                 # mute Orbi's spoken replies
-        self.mute_btn.setCursor(Qt.PointingHandCursor)
-        self.mute_btn.clicked.connect(self._toggle_mute)
-        try:                                           # ⚙ = Settings page (was a ⋮ menu, user 24 Nov)
-            from theme import icon_button
-            self.more_btn = icon_button("settings", size=24)
-        except Exception:                               # older shared/ui_theme.py without icon_button
-            self.more_btn = QPushButton("⚙")
-            self.more_btn.setObjectName("icon")
-        self.more_btn.setCursor(Qt.PointingHandCursor)
-        self.more_btn.clicked.connect(self._open_settings)
-        self.clock = QLabel("--:--")
-        self.clock.setObjectName("clockLabel" if modern else "title")
-        if modern:
-            try:
-                head.addWidget(app_badge("orbi", 18))
-            except Exception:
-                pass
+        # Android-Matched 2-Row Top Header on #0A0B0E + Hairline Divider
+        top_bar = QFrame()
+        top_bar.setObjectName("studioTopBar")
+        top_v = QVBoxLayout(top_bar)
+        top_v.setContentsMargins(6, 4, 6, 8)
+        top_v.setSpacing(6)
+
+        # Row 1: Live Mini Orb + ORBI + stretch + FI/EN lime pill + compact controls + clock
+        row1 = QHBoxLayout()
+        row1.setContentsMargins(0, 0, 0, 0)
+        row1.setSpacing(6)
+        self.mini_orb = Orb(lambda: self.recorder.level, None, None, interactive=False)
+        self.mini_orb.setFixedSize(28, 28)
+        self.mini_orb.set_loaded(True)
+        row1.addWidget(self.mini_orb)
         title = QLabel("ORBI")
         title.setObjectName("title")
-        head.addWidget(title)
+        row1.addWidget(title)
         if not edition.SIMPLE:
             import theme as _theme
             self.dev_btn = QPushButton("DEV")
             self.dev_btn.setCursor(Qt.CursorShape.PointingHandCursor)
             self.dev_btn.setToolTip(t("Open Dev Settings", "Avaa kehitysasetukset"))
             self.dev_btn.setStyleSheet(
-                f"QPushButton {{ color: {_theme.LIME}; background: rgba(182, 255, 0, 0.12); border: 1px solid rgba(182, 255, 0, 0.35); "
-                "border-radius: 6px; padding: 1px 7px; font-size: 10px; font-weight: 800; letter-spacing: 0.8px; }"
-                f"QPushButton:hover {{ background: rgba(182, 255, 0, 0.24); border-color: {_theme.LIME}; }}"
+                f"QPushButton {{ color: {_theme.LIME}; background: rgba(184, 255, 0, 0.12); border: 1px solid rgba(184, 255, 0, 0.35); "
+                "border-radius: 7px; padding: 1px 7px; font-size: 10px; font-weight: 800; letter-spacing: 0.8px; }"
+                f"QPushButton:hover {{ background: rgba(184, 255, 0, 0.24); border-color: {_theme.LIME}; }}"
             )
             self.dev_btn.clicked.connect(self._open_dev_panel)
-            head.addWidget(self.dev_btn)
-        head.addStretch()
-        head.addWidget(self.mode_btn)
-        head.addWidget(self.usage_btn)
+            row1.addWidget(self.dev_btn)
+        row1.addStretch()
+
+        self.lang_btn = QPushButton()
+        self.lang_btn.setObjectName("langPillBtn")
+        self.lang_btn.setCursor(Qt.PointingHandCursor)
+        self.lang_btn.clicked.connect(self._toggle_language)
+        row1.addWidget(self.lang_btn)
+
+        self.home_btn = QPushButton()
+        self.home_btn.setCursor(Qt.PointingHandCursor)
+        self.home_btn.clicked.connect(self._open_home)
+        self.key_btn = QPushButton()
+        self.key_btn.setObjectName("talkKey")
+        self.key_btn.setCursor(Qt.PointingHandCursor)
+        self.key_btn.clicked.connect(self._start_capture)
+        self.pin_btn = QPushButton()
+        self.pin_btn.setCursor(Qt.PointingHandCursor)
+        self.pin_btn.clicked.connect(self._toggle_pin)
+        self.mute_btn = QPushButton()
+        self.mute_btn.setCursor(Qt.PointingHandCursor)
+        self.mute_btn.clicked.connect(self._toggle_mute)
+        self.more_btn = QPushButton("⚙")
+        self.more_btn.setObjectName("settingsAccentBtn")
+        self.more_btn.setCursor(Qt.PointingHandCursor)
+        self.more_btn.clicked.connect(self._open_settings)
+
+        toolbar = QFrame()
+        toolbar.setObjectName("topBarGroup")
+        tlay = QHBoxLayout(toolbar)
+        tlay.setContentsMargins(0, 0, 0, 0)
+        tlay.setSpacing(2)
+        for w in (self.home_btn, self.key_btn, self.mute_btn, self.pin_btn, self.more_btn):
+            tlay.addWidget(w)
+        row1.addWidget(toolbar)
+
+        self.clock = QLabel("--:--")
+        self.clock.setObjectName("clockLabel" if modern else "title")
+        row1.addWidget(self.clock)
+        top_v.addLayout(row1)
+
+        # Row 2: Uncrowded Android Model Selector Pill + Usage Pill + Active Timer Pill
+        row2 = QHBoxLayout()
+        row2.setContentsMargins(0, 0, 0, 0)
+        row2.setSpacing(8)
+        self.mode_btn = QPushButton()
+        self.mode_btn.setObjectName("modelBtn")
+        self.mode_btn.setCursor(Qt.PointingHandCursor)
+        self.mode_menu = QMenu(self)
+        self.mode_btn.setMenu(self.mode_menu)
+        self.mode_menu.aboutToShow.connect(self._fill_mode_menu)
+        self.usage_btn = QPushButton()
+        self.usage_btn.setObjectName("costChip")
+        self.usage_btn.setCursor(Qt.PointingHandCursor)
+        self.usage_btn.clicked.connect(self._open_usage)
         self.timer_pill = QPushButton()
         self.timer_pill.setCursor(Qt.PointingHandCursor)
         self.timer_pill.setToolTip(t("Click to show floating timer popup", "Klikkaa näyttääksesi ajastimen"))
         self.timer_pill.setStyleSheet(
-            "QPushButton { color: #b6ff00; background: rgba(182, 255, 0, 0.10); border: 1px solid rgba(182, 255, 0, 0.35); "
-            "border-radius: 10px; padding: 3px 9px; font-size: 12px; font-weight: 700; }"
-            "QPushButton:hover { background: rgba(182, 255, 0, 0.20); }"
+            "QPushButton { color: #B8FF00; background: #1D2808; border: 1px solid rgba(184, 255, 0, 0.40); "
+            "border-radius: 14px; padding: 3px 10px; font-size: 11px; font-weight: 700; }"
+            "QPushButton:hover { background: #27360B; }"
         )
         self.timer_pill.clicked.connect(lambda: self.timer_popup.on_event("start", ""))
         self.timer_pill.hide()
-        head.addWidget(self.timer_pill)
-        toolbar = QFrame()
-        toolbar.setObjectName("topBarGroup")
-        tlay = QHBoxLayout(toolbar)
-        tlay.setContentsMargins(3, 2, 3, 2)
-        tlay.setSpacing(2)
-        for w in (self.home_btn, self.key_btn, self.mute_btn, self.pin_btn, self.lang_btn, self.more_btn):
-            tlay.addWidget(w)
-        head.addWidget(toolbar)
-        head.addSpacing(2)
-        head.addWidget(self.clock)
-        _top_bar = QFrame()  # ORBI_VISUAL_UPGRADE_V4: Studio Cockpit Header
-        _top_bar.setObjectName('studioTopBar')
-        _top_bar.setLayout(head)
-        head.setContentsMargins(10, 6, 10, 6)
-        root.addWidget(_top_bar)
+        row2.addWidget(self.mode_btn)
+        row2.addWidget(self.usage_btn)
+        row2.addWidget(self.timer_pill)
+        row2.addStretch()
+        top_v.addLayout(row2)
+        root.addWidget(top_bar)
 
-        # ORBI_VISUAL_UPGRADE_V2: Compact Horizontal Hero Orb Strip (+170px chat room)
+        # Android Adaptive Hero: Centered Empty-Chat Hero -> Slim Status Strip once conversation starts
         hero = QFrame()
         hero.setObjectName("heroStrip")
-        hero_lay = QHBoxLayout(hero)
-        hero_lay.setContentsMargins(14, 10, 14, 10)
-        hero_lay.setSpacing(14)
+        self.hero_frame = hero
+        self._hero_outer = QVBoxLayout(hero)
+        self._hero_outer.setContentsMargins(14, 14, 14, 10)
+        self._hero_outer.setSpacing(6)
+
+        self._hero_row = QHBoxLayout()
+        self._hero_row.setContentsMargins(0, 0, 0, 0)
+        self._hero_row.setSpacing(12)
 
         self.orb = Orb(lambda: self.recorder.level, self._mouse_press, self._mouse_release)
-        self.orb.setFixedSize(98, 98)
-        hero_lay.addWidget(self.orb, 0, Qt.AlignVCenter)
+        self.orb.setFixedSize(132, 132)
 
-        hero_text = QVBoxLayout()
+        self._hero_text_wrap = QWidget()
+        self._hero_text_wrap.setStyleSheet("background: transparent;")
+        hero_text = QVBoxLayout(self._hero_text_wrap)
         hero_text.setContentsMargins(0, 0, 0, 0)
-        hero_text.setSpacing(3)
-        self.big = QLabel("Ready")
+        hero_text.setSpacing(4)
+        self.big = QLabel(t("Ready when you are.", "Valmiina auttamaan."))
         self.big.setObjectName("heroTitle")
-        self.big.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-        self.big.setFont(font(19, 800))
+        self.big.setAlignment(Qt.AlignCenter)
+        self.big.setFont(font(21, 800))
         self.sub = QLabel("")
         self.sub.setObjectName("heroSub")
-        self.sub.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        self.sub.setAlignment(Qt.AlignCenter)
         self.sub.setFont(font(11, 500))
         self.sub.setWordWrap(True)
         self.wake_lbl = QPushButton("")
@@ -355,40 +373,39 @@ class OrbiWindow(MenusMixin, TalkMixin, QWidget):
         self.wake_lbl.setVisible(False)
         hero_text.addWidget(self.big)
         hero_text.addWidget(self.sub)
-        hero_text.addWidget(self.wake_lbl, 0, Qt.AlignLeft)
-        hero_lay.addLayout(hero_text, 1)
+        hero_text.addWidget(self.wake_lbl, 0, Qt.AlignHCenter)
 
-        self._compact_orb_btn = QPushButton("Compact")
+        self._compact_orb_btn = QPushButton(t("Compact", "Tiivis"))
         self._compact_orb_btn.setObjectName("compactOrbBtn")
         self._compact_orb_btn.setCursor(Qt.PointingHandCursor)
         self._orb_is_compact = False
+        self._hero_is_empty = True
+
         def _toggle_compact_orb():
             self._orb_is_compact = not self._orb_is_compact
-            sz = 54 if self._orb_is_compact else 98
-            self.orb.setFixedSize(sz, sz)
-            self.sub.setVisible(not self._orb_is_compact)
-            self._compact_orb_btn.setText("Expand" if self._orb_is_compact else "Compact")
+            self._apply_hero_size()
+
         self._compact_orb_btn.clicked.connect(_toggle_compact_orb)
-        hero_lay.addWidget(self._compact_orb_btn, 0, Qt.AlignTop)
+
+        # Start in centered empty-hero layout
+        self._hero_outer.addWidget(self.orb, 0, Qt.AlignHCenter)
+        self._hero_outer.addWidget(self._hero_text_wrap)
+        self._hero_outer.addLayout(self._hero_row)
+        self._hero_row.addStretch()
+        self._hero_row.addWidget(self._compact_orb_btn)
+        self._hero_mode_centered = True
         root.addWidget(hero)
 
         # Live Activity Steps Drawer (collapsible real-time events)
         self.activity_drawer = ActivityDrawer()
         self.activity_drawer.on_open_steps = self._open_steps      # pop-out button: steps in the side panel
         root.addWidget(self.activity_drawer)
-        try:  # ORBI_VISUAL_UPGRADE: Quick PC Commands & Timers Bar
-            import re as _re
+        try:  # Quick Instant Commands & Timers Bar
             from ui_quick_bar import QuickCommandsBar
             self.quick_bar = QuickCommandsBar(self.cfg)
 
             def _orbi_quick_cmd(cmd: str):
-                m_t = _re.search(r"\btimer\s+(\d+)\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hour|hours)?\b", cmd, _re.I)
-                if m_t:
-                    val = int(m_t.group(1))
-                    unit = (m_t.group(2) or "m").lower()
-                    secs = val * 3600 if unit.startswith("h") else (val if unit.startswith("s") else val * 60)
-                    lbl = f"{val}{'h' if unit.startswith('h') else ('s' if unit.startswith('s') else 'm')} timer"
-                    self.quick_bar.add_timer(lbl, secs)
+                self.quick_bar.record_use(cmd)
                 if hasattr(self, '_start_prompt') and not getattr(self, 'busy', False):
                     self._start_prompt(cmd, False)
 
@@ -396,6 +413,28 @@ class OrbiWindow(MenusMixin, TalkMixin, QWidget):
             root.addWidget(self.quick_bar)
         except Exception as _qe:
             print(f'  (quick bar skipped: {_qe})')
+
+        # Learned Word Fix Toast Banner (appears briefly when Orbi learns a new speech correction)
+        self.learned_toast = QFrame()
+        self.learned_toast.setObjectName("learnedToast")
+        lt_lay = QHBoxLayout(self.learned_toast)
+        lt_lay.setContentsMargins(11, 6, 8, 6)
+        lt_lay.setSpacing(8)
+        lt_badge = QLabel(t("✦ Learned fix:", "✦ Opittu korjaus:"))
+        lt_badge.setObjectName("learnedToastBadge")
+        self.learned_toast_lbl = QLabel("")
+        self.learned_toast_lbl.setObjectName("learnedToastText")
+        self.learned_toast_lbl.setWordWrap(True)
+        lt_close = QPushButton("✕")
+        lt_close.setObjectName("learnedToastClose")
+        lt_close.setCursor(Qt.PointingHandCursor)
+        lt_close.clicked.connect(self.learned_toast.hide)
+        lt_lay.addWidget(lt_badge)
+        lt_lay.addWidget(self.learned_toast_lbl, 1)
+        lt_lay.addWidget(lt_close)
+        self.learned_toast.hide()
+        self._learned_toast_timer = QTimer(self, singleShot=True, timeout=self.learned_toast.hide)
+        root.addWidget(self.learned_toast)
 
         card = QFrame()
         card.setObjectName("card")
@@ -406,44 +445,223 @@ class OrbiWindow(MenusMixin, TalkMixin, QWidget):
         cl.addWidget(self.chat)
         root.addWidget(card, 1)
 
+        # Visible Queued Prompts Bar (shows follow-up prompts waiting while Orbi is busy)
+        self.queue_bar = QFrame()
+        self.queue_bar.setObjectName("queuedBar")
+        qb_lay = QVBoxLayout(self.queue_bar)
+        qb_lay.setContentsMargins(10, 6, 10, 6)
+        qb_lay.setSpacing(4)
+        self._queue_hdr = QLabel("")
+        self._queue_hdr.setObjectName("queuedHeader")
+        qb_lay.addWidget(self._queue_hdr)
+        self._queue_chips_lay = QVBoxLayout()
+        self._queue_chips_lay.setContentsMargins(0, 0, 0, 0)
+        self._queue_chips_lay.setSpacing(4)
+        qb_lay.addLayout(self._queue_chips_lay)
+        self.queue_bar.hide()
+        root.addWidget(self.queue_bar)
+
+        # Android Composer Dock: circular + / ↺ / 22px pill input / circular Mic / circular Electric Lime Send/Stop
         row = QHBoxLayout()
-        self.chats_btn = QPushButton()          # old chats: opens the Chats window (ui_chats.py)
-        self.chats_btn.setCursor(Qt.PointingHandCursor)
-        self.chats_btn.clicked.connect(self._open_chats)
-        self.new_btn = QPushButton()
+        self.new_btn = QPushButton("+")
+        self.new_btn.setObjectName("dockCircleBtn")
+        self.new_btn.setFixedSize(42, 42)
         self.new_btn.setCursor(Qt.PointingHandCursor)
         self.new_btn.clicked.connect(self._new_chat)
+
+        self.chats_btn = QPushButton("↺")
+        self.chats_btn.setObjectName("dockCircleBtn")
+        self.chats_btn.setFixedSize(42, 42)
+        self.chats_btn.setCursor(Qt.PointingHandCursor)
+        self.chats_btn.clicked.connect(self._open_chats)
+
         self.input = ChatInput(self._send_typed)
         self.input.textChanged.connect(self._input_changed)
         self.input.suggest = self._suggest_word
-        self.popup.edit.suggest = self._suggest_word   # word suggestions in the minimized popup too (Orbi, 24 Nov)
-        self.send_btn = send = QPushButton()
-        send.setObjectName("primary")
+        self.popup.edit.suggest = self._suggest_word
+
+        self.mic_btn = QPushButton("🎙")
+        self.mic_btn.setObjectName("dockMicBtn")
+        self.mic_btn.setFixedSize(42, 42)
+        self.mic_btn.setCursor(Qt.PointingHandCursor)
+        self.mic_btn.setToolTip(t("Hold to talk", "Pidä pohjassa ja puhu"))
+        self.mic_btn.pressed.connect(self._mouse_press)
+        self.mic_btn.released.connect(self._mouse_release)
+
+        self.send_btn = send = QPushButton("➤")
+        send.setObjectName("dockSendBtn")
+        send.setFixedSize(42, 42)
         send.setCursor(Qt.PointingHandCursor)
         send.clicked.connect(self._send_typed)
-        self.stop_btn = stop = QPushButton()
+
+        self.stop_btn = stop = QPushButton("■")
+        stop.setObjectName("dockStopBtn")
+        stop.setFixedSize(42, 42)
         stop.setCursor(Qt.PointingHandCursor)
-        stop.setStyleSheet(
-            "QPushButton { background: #2a1518; color: #ff6b6b; border: 1px solid #ff6b6b; "
-            f"border-radius: {12 if modern else 6}px; padding: 0 12px; font-weight: 700; }} "
-            "QPushButton:hover { background: #3d1d22; }"
-        )
         stop.clicked.connect(self._cancel_task)
         stop.setVisible(False)
-        one_line = int(QFontMetrics(self.input.font()).lineSpacing() + 26)   # same height as a 1-line input
-        for b in (self.chats_btn, self.new_btn, send, stop):
-            b.setFixedHeight(one_line)
-        row.addWidget(self.chats_btn, 0, Qt.AlignBottom)
+
         row.addWidget(self.new_btn, 0, Qt.AlignBottom)
+        row.addWidget(self.chats_btn, 0, Qt.AlignBottom)
         row.addWidget(self.input, 1)
+        row.addWidget(self.mic_btn, 0, Qt.AlignBottom)
         row.addWidget(send, 0, Qt.AlignBottom)
         row.addWidget(stop, 0, Qt.AlignBottom)
-        row.setContentsMargins(8, 7, 8, 7)
+        row.setContentsMargins(4, 10, 4, 2)
         row.setSpacing(7)
-        _dock = QFrame()  # ORBI_VISUAL_UPGRADE_V4: Composer Dock
-        _dock.setObjectName('composerDock')
+        _dock = QFrame()
+        _dock.setObjectName("composerDock")
         _dock.setLayout(row)
         root.addWidget(_dock)
+
+    def _apply_hero_size(self) -> None:
+        if not hasattr(self, "hero_frame") or not hasattr(self, "orb"):
+            return
+        compact = bool(getattr(self, "_orb_is_compact", False))
+        empty = bool(getattr(self, "_hero_is_empty", False))
+        want_centered = empty and not compact
+
+        # Switch between centered Android EmptyChatHero and slim horizontal status strip
+        if getattr(self, "_hero_mode_centered", None) != want_centered:
+            self._hero_mode_centered = want_centered
+            self._hero_outer.removeWidget(self.orb)
+            self._hero_outer.removeWidget(self._hero_text_wrap)
+            while self._hero_row.count():
+                self._hero_row.takeAt(0)
+            if want_centered:
+                self._hero_outer.insertWidget(0, self.orb, 0, Qt.AlignHCenter)
+                self._hero_outer.insertWidget(1, self._hero_text_wrap)
+                self._hero_row.addStretch()
+                self._hero_row.addWidget(self._compact_orb_btn)
+                self.big.setAlignment(Qt.AlignCenter)
+                self.sub.setAlignment(Qt.AlignCenter)
+                self._hero_text_wrap.layout().setAlignment(self.wake_lbl, Qt.AlignHCenter)
+            else:
+                self._hero_row.addWidget(self.orb, 0, Qt.AlignVCenter)
+                self._hero_row.addWidget(self._hero_text_wrap, 1)
+                self._hero_row.addWidget(self._compact_orb_btn, 0, Qt.AlignVCenter)
+                self.big.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+                self.sub.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+                self._hero_text_wrap.layout().setAlignment(self.wake_lbl, Qt.AlignLeft)
+
+        if compact:
+            sz, title_pt, pad = 42, 14, (12, 6, 12, 6)
+        elif want_centered:
+            sz, title_pt, pad = 132, 22, (16, 18, 16, 8)
+        else:
+            sz, title_pt, pad = 54, 15, (12, 8, 12, 8)
+        if self.orb.width() != sz:
+            self.orb.setFixedSize(sz, sz)
+        self.big.setFont(font(title_pt, 800))
+        self._hero_outer.setContentsMargins(*pad)
+        self.sub.setVisible(not compact)
+        if hasattr(self, "_compact_orb_btn"):
+            self._compact_orb_btn.setVisible(not want_centered)
+            self._compact_orb_btn.setText(t("Expand", "Laajenna") if compact else t("Compact", "Tiivis"))
+        if self.hero_frame.property("empty") != want_centered:
+            self.hero_frame.setProperty("empty", want_centered)
+            self.hero_frame.style().unpolish(self.hero_frame)
+            self.hero_frame.style().polish(self.hero_frame)
+        if getattr(self, "state", "idle") == "idle":
+            self.big.setText(
+                t("Ready when you are.", "Valmiina auttamaan.") if want_centered else t("Ready", "Valmis")
+            )
+
+    def _sync_hero_empty(self) -> None:
+        """Spacious welcoming Hero when chat has no conversation yet; compact cockpit strip once talking."""
+        if not hasattr(self, "chat"):
+            return
+        has_msgs = bool(getattr(self.chat, "bubbles", None))
+        self._hero_is_empty = not has_msgs
+        self._apply_hero_size()
+
+    def _show_learned_toast(self, pairs: list[tuple[str, str]]) -> None:
+        """Show a sleek dismissible toast pill when Orbi learns a new speech-to-text word fix."""
+        if not pairs or not hasattr(self, "learned_toast"):
+            return
+        shown = ", ".join(f"{h} → {r}" for h, r in pairs[:3])
+        if len(pairs) > 3:
+            shown += f" (+{len(pairs) - 3})"
+        self.learned_toast_lbl.setText(shown)
+        self.learned_toast.show()
+        self._learned_toast_timer.start(6500)
+
+    def _sync_queue_bar(self) -> None:
+        """Render the visible queued prompts bar above the composer dock with per-item ✕ cancel buttons."""
+        if not hasattr(self, "queue_bar"):
+            return
+        q = getattr(self, "_prompt_queue", []) or []
+        if not q:
+            self.queue_bar.hide()
+            return
+        self.queue_bar.setUpdatesEnabled(False)
+        try:
+            while self._queue_chips_lay.count():
+                it = self._queue_chips_lay.takeAt(0)
+                if it.widget():
+                    it.widget().deleteLater()
+            n = len(q)
+            self._queue_hdr.setText(
+                t(f"QUEUED FOLLOW-UPS ({n})", f"JONOSSA ({n})")
+            )
+            for idx, (ptxt, _spoken) in enumerate(q):
+                chip = QFrame()
+                chip.setObjectName("queuedChip")
+                cl = QHBoxLayout(chip)
+                cl.setContentsMargins(8, 4, 5, 4)
+                cl.setSpacing(7)
+                num_lbl = QLabel(f"#{idx + 1}")
+                num_lbl.setObjectName("queuedIndex")
+                preview = ptxt if len(ptxt) <= 72 else ptxt[:69] + "…"
+                txt_lbl = QLabel(preview)
+                txt_lbl.setObjectName("queuedText")
+                rm_btn = QPushButton("✕")
+                rm_btn.setObjectName("queuedRemoveBtn")
+                rm_btn.setCursor(Qt.PointingHandCursor)
+                rm_btn.setToolTip(t("Remove from queue", "Poista jonosta"))
+                rm_btn.clicked.connect(lambda _=False, i=idx: self._remove_queued_prompt(i))
+                cl.addWidget(num_lbl)
+                cl.addWidget(txt_lbl, 1)
+                cl.addWidget(rm_btn)
+                self._queue_chips_lay.addWidget(chip)
+            self.queue_bar.show()
+        finally:
+            self.queue_bar.setUpdatesEnabled(True)
+
+    def _remove_queued_prompt(self, idx: int) -> None:
+        q = getattr(self, "_prompt_queue", None)
+        if q and 0 <= idx < len(q):
+            q.pop(idx)
+            self._sync_queue_bar()
+            self._sync_busy_ui()
+
+    def _maybe_add_delayed_chip(self, cmd: str) -> None:
+        """Spawn a live ticking countdown chip in Quick Bar for timers or delayed local actions."""
+        if not cmd or not hasattr(self, "quick_bar"):
+            return
+        import re as _re
+        low = cmd.strip().lower()
+        m_t = _re.search(r"\b(?:timer|ajastin)\s+(\d+)\s*(s|sec|secs|second|seconds|sek|sekuntia|m|min|mins|minute|minutes|minuuttia|h|hr|hour|hours|tuntia)?\b", low)
+        if m_t:
+            val = int(m_t.group(1))
+            unit = (m_t.group(2) or "m").lower()
+            secs = val * 3600 if unit.startswith(("h", "t")) else (val if unit.startswith("s") else val * 60)
+            lbl = f"{val}{'h' if unit.startswith(('h', 't')) else ('s' if unit.startswith('s') else 'm')} timer"
+            self.quick_bar.add_timer(lbl, secs)
+            return
+        # Delayed action chip: "<action> in <N><unit>" (e.g. "mute in 5 minutes", "lights off in 30s")
+        m_d = _re.fullmatch(
+            r"(.+?)\s+(?:in\s+(\d+)\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hour|hours)|"
+            r"(\d+)\s*(sekuntia|minuuttia|tuntia)\s+päästä)",
+            low,
+        )
+        if m_d:
+            action = m_d.group(1).strip()
+            val = int(m_d.group(2) or m_d.group(4))
+            unit = (m_d.group(3) or m_d.group(5) or "m").lower()
+            secs = val * 3600 if unit.startswith(("h", "t")) else (val if unit.startswith("s") else val * 60)
+            if secs > 0 and len(action) <= 28:
+                self.quick_bar.add_timer(action.capitalize(), secs)
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key_Escape and self.busy:
@@ -533,8 +751,6 @@ class OrbiWindow(MenusMixin, TalkMixin, QWidget):
         super().closeEvent(event)
 
 
-JarvisWindow = OrbiWindow      # old name (before the 28 Nov rename), kept one release for other code
-
 
 def run():
     import sys
@@ -547,39 +763,50 @@ def run():
     splash = None
     if not minimized:
         from PySide6.QtCore import QPointF
-        from PySide6.QtGui import QPen
-        pm = QPixmap(300, 160)
-        pm.fill(QColor("#0F1115"))
+        from PySide6.QtGui import QPen, QRadialGradient
+        pm = QPixmap(300, 168)
+        pm.fill(QColor("#0A0B0E"))
         p = QPainter(pm)
         p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(QColor("#222734"))
-        p.drawRoundedRect(1, 1, 298, 158, 14, 14)
-        # Signature lime + cyan mini Orbi ring emblem
-        c_pt = QPointF(150.0, 56.0)
+        p.setPen(QColor("#1E222D"))
+        p.drawRoundedRect(1, 1, 298, 166, 18, 18)
+        # Android OrbiCoreCanvas luminous emblem
+        c_pt = QPointF(150.0, 58.0)
+        bloom = QRadialGradient(c_pt, 32.0)
+        bloom.setColorAt(0.0, QColor(184, 255, 0, 75))
+        bloom.setColorAt(1.0, QColor(184, 255, 0, 0))
+        p.setPen(Qt.NoPen)
+        p.setBrush(bloom)
+        p.drawEllipse(c_pt, 32.0, 32.0)
         p.setBrush(Qt.NoBrush)
-        p.setPen(QPen(QColor("#A3E635"), 5.5, Qt.SolidLine, Qt.RoundCap))
-        p.drawEllipse(c_pt, 20.0, 20.0)
-        p.setPen(QPen(QColor("#22AFC4"), 2.0, Qt.SolidLine, Qt.RoundCap))
-        p.drawEllipse(c_pt, 14.0, 14.0)
-        p.setPen(QColor("#F1F3F5"))
+        p.setPen(QPen(QColor(184, 255, 0, 215), 2.5))
+        p.drawEllipse(c_pt, 22.0, 22.0)
+        core = QRadialGradient(QPointF(147.0, 55.0), 15.0)
+        core.setColorAt(0.0, QColor(255, 255, 255, 240))
+        core.setColorAt(0.55, QColor(184, 255, 0, 235))
+        core.setColorAt(1.0, QColor(184, 255, 0, 120))
+        p.setPen(Qt.NoPen)
+        p.setBrush(core)
+        p.drawEllipse(c_pt, 13.0, 13.0)
+        p.setPen(QColor("#F1F3F7"))
         f = p.font()
         f.setPointSize(14)
         f.setBold(True)
-        f.setLetterSpacing(QFont.AbsoluteSpacing, 2.0)
+        f.setLetterSpacing(QFont.AbsoluteSpacing, 2.2)
         p.setFont(f)
-        p.drawText(0, 92, 300, 26, Qt.AlignCenter, "ORBI")
-        p.setPen(QColor("#959BA6"))
+        p.drawText(0, 96, 300, 26, Qt.AlignCenter, "ORBI")
+        p.setPen(QColor("#969EAE"))
         f.setPointSize(9)
         f.setBold(False)
         f.setLetterSpacing(QFont.AbsoluteSpacing, 0.0)
         p.setFont(f)
-        p.drawText(0, 120, 300, 22, Qt.AlignCenter, t("Starting...", "Käynnistetään..."))
+        p.drawText(0, 124, 300, 22, Qt.AlignCenter, t("Starting...", "Käynnistetään..."))
         p.end()
         splash = QSplashScreen(pm, Qt.WindowStaysOnTopHint | Qt.FramelessWindowHint)
         splash.show()
         app.processEvents()
 
-    w = OrbiWindow()
+    w = JarvisWindow()
     if splash:
         splash.finish(w)
 

@@ -28,7 +28,17 @@ class TalkMixin:
     def _set_state(self, state, status):
         self.state = state
         self.orb.set_state(state)
-        title = {"idle": t("Ready", "Valmis"), "listening": t("Listening", "Kuuntelen"), "thinking": t("Thinking", "Mietin"),
+        if hasattr(self, "mini_orb"):
+            self.mini_orb.set_state(state)
+        if hasattr(self, "mic_btn"):
+            is_listen = (state == "listening")
+            if self.mic_btn.property("listening") != is_listen:
+                self.mic_btn.setProperty("listening", is_listen)
+                self.mic_btn.style().unpolish(self.mic_btn)
+                self.mic_btn.style().polish(self.mic_btn)
+        empty_hero = bool(getattr(self, "_hero_mode_centered", False))
+        idle_title = t("Ready when you are.", "Valmiina auttamaan.") if empty_hero else t("Ready", "Valmis")
+        title = {"idle": idle_title, "listening": t("Listening", "Kuuntelen"), "thinking": t("Thinking", "Mietin"),
                  "speaking": t("Speaking", "Puhun"), "error": "Hmm"}[state]
         color = {"idle": TEXT, "listening": LIME, "thinking": AMBER, "speaking": BLUE, "error": RED}[state]
         self.big.setText(title)
@@ -169,11 +179,20 @@ class TalkMixin:
         if hasattr(self, "stop_btn"):
             self.stop_btn.setVisible(busy)
         if hasattr(self, "send_btn"):
-            self.send_btn.setText(t("Queue", "Jonoon") if busy else t("Send", "Lähetä"))
+            is_circle = self.send_btn.objectName() == "dockSendBtn"
+            if is_circle:
+                self.send_btn.setText("＋" if busy else "➤")
+            else:
+                self.send_btn.setText(t("Queue", "Jonoon") if busy else t("Send", "Lähetä"))
             self.send_btn.setToolTip(
                 t("Add to queue — runs automatically after the current task finishes",
                   "Lisää jonoon — käynnistyy heti kun nykyinen tehtävä valmistuu") if busy else
                 t("Send message (Enter)", "Lähetä viesti (Enter)")
+            )
+        if hasattr(self, "input"):
+            self.input.setPlaceholderText(
+                t("Queue next message…", "Lisää seuraava jonoon…") if busy else
+                t("Message Orbi…", "Viesti Orbille…")
             )
 
     def _cancel_task(self):
@@ -182,6 +201,8 @@ class TalkMixin:
             dropped = len(getattr(self, "_prompt_queue", []))
             if hasattr(self, "_prompt_queue"):
                 self._prompt_queue.clear()
+            if hasattr(self, "_sync_queue_bar"):
+                self._sync_queue_bar()
             self.assistant.stop()
             try:
                 self.voice.stop()
@@ -364,7 +385,9 @@ class TalkMixin:
             self._send_typed()
             return
         if before and self.heard_base is not None:      # learn the fixes you made so far, then keep going
-            words.learn(self.heard_base, before, lng, self.heard_auto)
+            learned = words.learn(self.heard_base, before, lng, self.heard_auto)
+            if learned and hasattr(self, "_show_learned_toast"):
+                self._show_learned_toast(learned)
         fixed, auto = words.apply(text, lng)
         alts = words.alternatives(text, getattr(self, "_heard_others", []))
         for heard, right in auto:                       # tap a fixed word to get the heard one back
@@ -508,13 +531,17 @@ class TalkMixin:
         self.speech_draft = False
         if self.heard_base is not None:     # remember the words you fixed
             try:
-                words.learn(self.heard_base, text, self.cfg.get("language", "en-US"), self.heard_auto)
+                learned = words.learn(self.heard_base, text, self.cfg.get("language", "en-US"), self.heard_auto)
+                if learned and hasattr(self, "_show_learned_toast"):
+                    self._show_learned_toast(learned)
             except Exception as e:
                 print(f"word fixes: {e}")
         self.input.clear()
         if self.busy:
             # Queue prompt while current task is still running (runs right after it finishes)
             self._prompt_queue.append((text, spoken))
+            if hasattr(self, "_sync_queue_bar"):
+                self._sync_queue_bar()
             n = len(self._prompt_queue)
             preview = text if len(text) <= 80 else text[:77] + "..."
             self.chat.add("note", t(f"Queued (#{n}): {preview}", f"Jonossa (#{n}): {preview}"))
@@ -525,6 +552,8 @@ class TalkMixin:
 
     def _start_prompt(self, text, spoken):
         import os
+        if hasattr(self, "_maybe_add_delayed_chip"):
+            self._maybe_add_delayed_chip(text)
         if self.cfg.get("smart_model_suggest", True) and os.environ.get("QT_QPA_PLATFORM") != "offscreen":
             sug = core.suggest_model_switch(text, self.cfg, self.assistant.mode, self.assistant.current_model())
             if sug:
@@ -547,8 +576,12 @@ class TalkMixin:
 
     def _run_next_queued(self):
         self._sync_busy_ui()
+        if hasattr(self, "_sync_queue_bar"):
+            self._sync_queue_bar()
         if not self.busy and getattr(self, "_prompt_queue", None):
             next_text, next_spoken = self._prompt_queue.pop(0)
+            if hasattr(self, "_sync_queue_bar"):
+                self._sync_queue_bar()
             self._start_prompt(next_text, next_spoken)
 
     def _on_phone_prompt(self, text):
@@ -557,6 +590,8 @@ class TalkMixin:
             return
         if self.busy:
             self._prompt_queue.append((text, False))
+            if hasattr(self, "_sync_queue_bar"):
+                self._sync_queue_bar()
             n = len(self._prompt_queue)
             preview = text if len(text) <= 80 else text[:77] + "..."
             self.chat.add("note", t(f"Queued from phone (#{n}): {preview}", f"Jonossa puhelimesta (#{n}): {preview}"))
@@ -661,6 +696,65 @@ class TalkMixin:
 
     def _say_from_skill(self, text):   # timers etc. (background thread)
         self._speak(text)
+
+    def _replay_message(self, text: str, btn=None):
+        """Per-message 🔊 Replay button: speak (or stop speaking) any past answer on demand."""
+        from PySide6.QtCore import QTimer
+        import thinking
+
+        def _reset_btn(b):
+            if b is None:
+                return
+            try:
+                b.setText("🔊")
+                b.setProperty("speaking", False)
+                b.style().unpolish(b)
+                b.style().polish(b)
+            except RuntimeError:
+                pass
+
+        prev_btn = getattr(self, "_replaying_btn", None)
+        if prev_btn is not None:
+            _reset_btn(prev_btn)
+            self._replaying_btn = None
+            self.voice.stop()
+            if prev_btn is btn:
+                if not self.busy and not self.recorder.recording:
+                    self._set_state("idle", "")
+                return
+
+        clean = thinking.strip(str(text or "")).strip()
+        if not clean:
+            return
+        self.voice.stop()
+        gen = getattr(self, "_replay_gen", 0) + 1
+        self._replay_gen = gen
+        self._replaying_btn = btn
+        if btn is not None:
+            try:
+                btn.setText("■")
+                btn.setProperty("speaking", True)
+                btn.style().unpolish(btn)
+                btn.style().polish(btn)
+            except RuntimeError:
+                pass
+
+        def _worker():
+            self.bridge.state.emit("speaking", t("Replaying answer...", "Toistetaan vastausta..."))
+            try:
+                self.voice.say(clean, force=True)
+            finally:
+                def _done():
+                    if getattr(self, "_replay_gen", 0) == gen:
+                        _reset_btn(btn)
+                        if getattr(self, "_replaying_btn", None) is btn:
+                            self._replaying_btn = None
+                        if not self.busy and not self.recorder.recording:
+                            self._set_state("idle", "")
+
+                QTimer.singleShot(0, self, _done)
+
+        threading.Thread(target=_worker, daemon=True, name="orbi-replay").start()
 
     def _announce_model(self):
         """Spoken "Using <model>" once when Orbi starts (answers never say it)."""

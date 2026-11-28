@@ -78,7 +78,9 @@ def _short_path(m):
 def clean_for_speech(text: str) -> str:
     """What the voice reads: no markdown marks (** # | ` ...), no code blocks, links or long file paths
     (Orbi via Claude, 24 Nov: the user heard 'asterisk asterisk' and whole paths read aloud)."""
-    s = re.sub(r"```.*?```", " ", text, flags=re.S)                     # code blocks
+    s = re.sub(r"<think>.*?</think>", " ", text, flags=re.S | re.I)       # hidden reasoning blocks
+    s = re.sub(r"```.*?```", " ", s, flags=re.S)                          # fenced code blocks
+    s = re.sub(r"\[([^\]]+)\]\([^)\s]+\)", r"\1", s)                      # [label](url) -> label
     s = re.sub(r"https?://\S+?(?=[.,;:!?)]*(?:\s|$))", "a link", s)   # keep the sentence's own full stop
     s = re.sub(r"^\s*\|?[\s:|-]*-[\s:|-]*\|?\s*$", "", s, flags=re.M)   # table separator rows |---|---|
     s = re.sub(r"(?:[A-Za-z]:)?[\w.\-]*(?:[\\/][\w.\-]+)+", _short_path, s)

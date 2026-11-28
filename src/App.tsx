@@ -1,5 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Mic, Settings as SettingsIcon, Square } from 'lucide-react';
+import {
+  ArrowUp,
+  History,
+  Home,
+  Mic,
+  Plus,
+  Settings as SettingsIcon,
+  Square,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import {
   ORBI_MODELS,
   type ActiveTimer,
@@ -973,286 +983,353 @@ export function App() {
 
   const heroTitleColor =
     orbState === 'thinking'
-      ? 'text-[#F59E0B]'
+      ? 'text-[#FFB020]'
       : orbState === 'speaking'
-        ? 'text-[#22AFC4]'
+        ? 'text-[#38BDF8]'
         : orbState === 'error'
-          ? 'text-[#EF4444]'
-          : 'text-white';
+          ? 'text-[#FF5A6E]'
+          : 'text-[#F1F3F7]';
 
   const activeTimer = timers[0];
+  const hasConversation = useMemo(
+    () => messages.some((m) => m.role === 'user' || m.role === 'jarvis'),
+    [messages]
+  );
+
+  const modelDotColor =
+    config.mode === 'local'
+      ? 'text-[#B8FF00]'
+      : config.mode === 'gemini-lite'
+        ? 'text-[#38BDF8]'
+        : 'text-[#FFB020]';
 
   return (
     <div
-      className={`h-screen w-screen overflow-hidden flex gap-2.5 p-2.5 sm:p-3 ${
-        config.look === 'classic' ? 'bg-[#121316]' : 'bg-[#0F1115]'
-      } ${config.reducedMotion ? 'reduced-motion' : ''}`}
+      className={`h-screen w-screen overflow-hidden flex bg-[#0A0B0E] text-[#F1F3F7] ${
+        config.reducedMotion ? 'reduced-motion' : ''
+      }`}
     >
-      {/* Main Studio Cockpit Column */}
-      <div className="flex-1 min-w-0 h-full flex flex-col gap-2.5">
-        {/* 1. Studio Cockpit Top Bar */}
-        <header className="bg-[#12151C] border border-[#222734] rounded-[12px] px-2.5 py-1.5 flex items-center gap-1.5 flex-wrap shrink-0">
-          {/* Glowing Orbi Icon + Brand */}
-          <div className="flex items-center gap-1.5 pr-1">
-            <svg viewBox="0 0 28 28" className="w-[22px] h-[22px] shrink-0" aria-hidden="true">
-              <circle cx="14" cy="14" r="10" fill="#0F1115" stroke="#A3E635" strokeWidth="2.8" />
-              <circle cx="14" cy="14" r="5.5" fill="none" stroke="#22AFC4" strokeWidth="1.4" />
-            </svg>
-            <span className="text-[12px] font-bold tracking-[1.4px] text-[#D6DBE3]">ORBI</span>
+      {/* Main Android Tactile Nocturne Column */}
+      <div className="flex-1 min-w-0 h-full flex flex-col">
+        {/* 1. Clean 2-Row Obsidian Top Header (Android TopAppBar) */}
+        <header className="bg-[#0A0B0E] border-b border-[#1E222D] px-4 pt-3 pb-2.5 flex flex-col gap-2 shrink-0">
+          {/* Row 1: Live 28px Mini Orb + ORBI + Language Pill + Compact Actions */}
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2">
+              <OrbiOrb
+                state={orbState}
+                size={28}
+                audioLevel={audioLevel}
+                reducedMotion={config.reducedMotion}
+                glowIntensity={config.orbGlowIntensity}
+                interactive={false}
+              />
+              <span className="text-[15px] font-extrabold tracking-[1.6px] text-[#F1F3F7]">ORBI</span>
+              <button
+                type="button"
+                onClick={() => openPanel('settings')}
+                title={tr(lang, 'Open Settings', 'Avaa asetukset')}
+                className="text-[10px] font-extrabold tracking-wider text-[#B8FF00] bg-[#1D2808] border border-[#B8FF00]/40 hover:border-[#B8FF00] rounded-[7px] px-1.5 py-0.5 cursor-pointer transition-colors"
+              >
+                DEV
+              </button>
+            </div>
+
+            <div className="flex-1 min-w-[8px]" />
+
+            {/* Android Lime Language Pill */}
             <button
               type="button"
-              onClick={() => openPanel('settings')}
-              title={tr(lang, 'Open Settings', 'Avaa asetukset')}
-              className="text-[10px] font-extrabold tracking-wider text-[#B6FF00] bg-[#B6FF00]/12 border border-[#B6FF00]/35 hover:bg-[#B6FF00]/24 hover:border-[#B6FF00] rounded-[6px] px-1.5 py-0.5 cursor-pointer transition-colors"
+              onClick={() => updateConfig({ lang: lang === 'en' ? 'fi' : 'en' })}
+              title={tr(lang, 'Switch language (EN / FI)', 'Vaihda kieli (EN / FI)')}
+              className="bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00] rounded-[12px] px-2.5 h-[28px] text-[11px] font-extrabold text-[#B8FF00] cursor-pointer transition-colors"
             >
-              DEV
-            </button>
-          </div>
-
-          <div className="flex-1 min-w-[8px]" />
-
-          {/* Model Menu Dropdown */}
-          <div className="relative" ref={menuRef}>
-            <button
-              type="button"
-              onClick={() => setModelMenuOpen((v) => !v)}
-              className={`bg-[#161A22] border border-[#262C38] hover:border-[#A3E635]/45 rounded-[8px] px-2.5 h-[27px] text-[12px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                config.mode === 'local'
-                  ? 'text-[#A3E635]'
-                  : config.mode === 'gemini-lite'
-                    ? 'text-[#22AFC4]'
-                    : 'text-[#F59E0B]'
-              }`}
-            >
-              <span className="truncate max-w-[175px]">{currentModelMeta.shortLabel}</span>
-              <span className="text-[9px] opacity-80">▾</span>
+              {lang.toUpperCase()}
             </button>
 
-            {modelMenuOpen && (
-              <div className="absolute right-0 mt-1.5 w-[275px] bg-[#17191D] border border-[#262A31] rounded-[12px] p-1.5 shadow-2xl z-40 orbi-fade-in">
-                <div className="px-2.5 py-1 text-[10px] font-bold tracking-wider text-[#8B919D]">
-                  {tr(lang, 'GOOGLE GEMINI (LIVE API)', 'GOOGLE GEMINI (LIVE API)')}
-                </div>
-                {ORBI_MODELS.filter((m) => m.group === 'gemini').map((m) => {
-                  const sel = config.mode === m.id;
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => {
-                        updateConfig({ mode: m.id });
-                        setModelMenuOpen(false);
-                      }}
-                      className="w-full text-left px-2.5 py-1.5 rounded-[8px] hover:bg-[#23272E] flex items-center gap-2 text-[12px] cursor-pointer"
-                    >
-                      <span className={`w-3 text-[10px] ${sel ? 'text-[#A3E635]' : 'text-transparent'}`}>●</span>
-                      <span className={sel ? 'text-[#A3E635] font-bold' : 'text-[#F1F3F5]'}>{m.label}</span>
-                    </button>
-                  );
-                })}
-                <div className="my-1 border-t border-[#262A31]" />
-                <div className="px-2.5 py-1 text-[10px] font-bold tracking-wider text-[#8B919D]">
-                  {tr(lang, 'ORBI TOOLS (BUILT-IN, NO AI)', 'ORBI TOOLS (PAIKALLINEN)')}
-                </div>
-                {ORBI_MODELS.filter((m) => m.group === 'local').map((m) => {
-                  const sel = config.mode === m.id;
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => {
-                        updateConfig({ mode: m.id });
-                        setModelMenuOpen(false);
-                      }}
-                      className="w-full text-left px-2.5 py-1.5 rounded-[8px] hover:bg-[#23272E] flex items-center gap-2 text-[12px] cursor-pointer"
-                    >
-                      <span className={`w-3 text-[10px] ${sel ? 'text-[#A3E635]' : 'text-transparent'}`}>●</span>
-                      <span className={sel ? 'text-[#A3E635] font-bold' : 'text-[#F1F3F5]'}>{m.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* Usage Chip */}
-          <button
-            type="button"
-            onClick={() => openPanel('usage')}
-            className="hidden sm:inline-flex items-center bg-[#161A22] border border-[#242936] hover:border-[#3D4049] hover:text-[#F1F3F5] rounded-[8px] px-2.5 h-[27px] text-[11px] font-semibold text-[#959BA6] cursor-pointer transition-colors"
-          >
-            {formatTokens(totalTokensToday)} tok · {usage.localCommands} {tr(lang, 'local', 'paik.')}
-          </button>
-
-          {/* Header Active Timer Pill */}
-          {activeTimer && (
-            <button
-              type="button"
-              onClick={() => openPanel('steps')}
-              className="inline-flex items-center gap-1 bg-[#B6FF00]/10 border border-[#B6FF00]/35 hover:bg-[#B6FF00]/20 text-[#B6FF00] rounded-[10px] px-2.5 h-[27px] text-[11px] font-mono font-bold cursor-pointer"
-            >
-              ⏱ {formatMmSs(activeTimer.remainingSec)}
-            </button>
-          )}
-
-          {/* Unified Top Toolbar Group */}
-          <div className="bg-[#161A22] border border-[#242936] rounded-[9px] p-0.5 flex items-center gap-0.5">
             <button
               type="button"
               onClick={() => openPanel('home')}
-              className="px-2 h-[23px] rounded-[6px] text-[11px] font-semibold text-[#959BA6] hover:bg-[#1E2126] hover:text-[#F1F3F5] cursor-pointer"
+              title={tr(lang, 'Smart Home', 'Älykoti')}
+              className="bg-[#191C24] border border-[#2B3140] hover:border-[#3D4559] hover:text-[#F1F3F7] rounded-[12px] px-2.5 h-[28px] text-[11px] font-semibold text-[#969EAE] inline-flex items-center gap-1 cursor-pointer transition-colors"
             >
-              {tr(lang, 'Home', 'Koti')}
+              <Home className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{tr(lang, 'Home', 'Koti')}</span>
             </button>
+
             <button
               type="button"
               onClick={() => setCapturingKey((v) => !v)}
               title={tr(lang, 'Hold this key to talk (click to rebind)', 'Pidä pohjassa puhuaksesi (klikkaa vaihtaaksesi)')}
-              className="bg-[#22262C] border border-[#343944] hover:border-[#4A4E59] rounded-[6px] px-2 h-[23px] text-[11px] font-bold text-[#F1F3F5] cursor-pointer hidden md:inline-flex items-center"
+              className="bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00]/60 rounded-[12px] px-2.5 h-[28px] text-[11px] font-bold text-[#F1F3F7] cursor-pointer hidden md:inline-flex items-center transition-colors"
             >
               {capturingKey ? tr(lang, 'Press key…', 'Paina näppäin…') : config.talkKeyLabel}
             </button>
+
             <button
               type="button"
               onClick={() => updateConfig({ voiceMuted: !config.voiceMuted })}
-              className={`px-2 h-[23px] rounded-[6px] text-[11px] font-semibold hover:bg-[#1E2126] cursor-pointer ${
-                config.voiceMuted ? 'text-[#8B919D]' : 'text-[#A3E635]'
+              title={config.voiceMuted ? tr(lang, 'Unmute voice', 'Poista mykistys') : tr(lang, 'Mute voice', 'Mykistä ääni')}
+              className={`w-[30px] h-[28px] rounded-[12px] border flex items-center justify-center cursor-pointer transition-colors ${
+                config.voiceMuted
+                  ? 'bg-[#191C24] border-[#2B3140] text-[#646C7C]'
+                  : 'bg-[#1D2808] border-[#B8FF00]/45 text-[#B8FF00]'
               }`}
             >
-              {config.voiceMuted ? tr(lang, 'Muted', 'Mykistetty') : tr(lang, 'Voice on', 'Ääni päällä')}
+              {config.voiceMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
             </button>
-            <button
-              type="button"
-              onClick={() => updateConfig({ lang: lang === 'en' ? 'fi' : 'en' })}
-              className="px-2 h-[23px] rounded-[6px] text-[11px] font-bold text-[#F1F3F5] hover:bg-[#1E2126] cursor-pointer"
-            >
-              {lang.toUpperCase()}
-            </button>
+
             <button
               type="button"
               onClick={() => openPanel('settings')}
               title={tr(lang, 'Settings', 'Asetukset')}
-              className="w-[24px] h-[23px] rounded-[6px] flex items-center justify-center text-[#959BA6] hover:bg-[#1E2126] hover:text-[#F1F3F5] cursor-pointer"
+              className="w-[30px] h-[28px] rounded-[12px] bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00] text-[#B8FF00] flex items-center justify-center cursor-pointer transition-colors"
             >
               <SettingsIcon className="w-3.5 h-3.5" />
             </button>
+
+            <span className="font-mono text-[11px] font-semibold text-[#646C7C] pl-0.5 tabular-nums hidden sm:inline">
+              {clockText}
+            </span>
           </div>
 
-          <span className="font-mono text-[11px] font-semibold text-[#959BA6] pl-0.5 tabular-nums">
-            {clockText}
-          </span>
-        </header>
-
-        {/* 2. Compact Horizontal Hero Orb Strip */}
-        <section className="bg-[#13161E] border border-[#222734] rounded-[14px] px-3.5 py-2.5 flex items-center gap-3.5 shrink-0">
-          <OrbiOrb
-            state={orbState}
-            size={compactOrb ? 54 : 94}
-            audioLevel={audioLevel}
-            reducedMotion={config.reducedMotion}
-            glowIntensity={config.orbGlowIntensity}
-            tooltip={tr(lang, 'Hold to talk', 'Pidä pohjassa ja puhu')}
-            onPress={startListening}
-            onRelease={stopListening}
-          />
-          <div className="flex-1 min-w-0 flex flex-col gap-0.5">
-            <div className={`text-[19px] font-extrabold leading-tight ${heroTitleColor}`}>
-              {heroTitleText}
-            </div>
-            {!compactOrb && (
-              <div className="text-[11px] font-medium text-[#959BA6] truncate">
-                {statusSub ||
-                  tr(
-                    lang,
-                    `Hold orb or ${config.talkKeyLabel} to talk · or type a command below`,
-                    `Pidä Orbia tai ${config.talkKeyLabel} pohjassa puhuaksesi · tai kirjoita alle`
-                  )}
-              </div>
-            )}
-            <div className="pt-1 flex items-center gap-2 flex-wrap">
+          {/* Row 2: Uncrowded Model Selector Pill + Usage Pill + Timer Pill */}
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="relative" ref={menuRef}>
               <button
                 type="button"
-                onClick={() => (orbState === 'listening' ? stopListening() : startListening())}
-                className="inline-flex items-center gap-1.5 text-[10px] font-bold text-[#A3E635] bg-[#A3E635]/8 border border-[#A3E635]/25 hover:bg-[#A3E635]/16 hover:border-[#A3E635]/50 rounded-[7px] px-2 py-0.5 cursor-pointer transition-colors"
+                onClick={() => setModelMenuOpen((v) => !v)}
+                className="bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00]/60 rounded-[14px] px-3 h-[30px] text-[12px] font-bold text-[#F1F3F7] flex items-center gap-2 cursor-pointer transition-colors"
               >
-                <span>{orbState === 'listening' ? '●' : '◉'}</span>
-                <span>
-                  {orbState === 'listening'
-                    ? tr(lang, 'Listening (release or click to stop)', 'Kuuntelen (klikkaa lopettaaksesi)')
-                    : tr(lang, 'Voice ready · Click or hold Orb', 'Puhe valmiina · Klikkaa tai pidä Orbia')}
-                </span>
+                <span className={`text-[10px] ${modelDotColor}`}>●</span>
+                <span className="truncate max-w-[200px]">{currentModelMeta.shortLabel}</span>
+                <span className="text-[10px] text-[#969EAE]">▾</span>
               </button>
+
+              {modelMenuOpen && (
+                <div className="absolute left-0 mt-1.5 w-[280px] bg-[#12141A] border border-[#2B3140] rounded-[16px] p-1.5 shadow-2xl z-40 orbi-fade-in">
+                  <div className="px-2.5 py-1 text-[10px] font-bold tracking-wider text-[#646C7C]">
+                    {tr(lang, 'GOOGLE GEMINI (LIVE API)', 'GOOGLE GEMINI (LIVE API)')}
+                  </div>
+                  {ORBI_MODELS.filter((m) => m.group === 'gemini').map((m) => {
+                    const sel = config.mode === m.id;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => {
+                          updateConfig({ mode: m.id });
+                          setModelMenuOpen(false);
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded-[10px] hover:bg-[#191C24] flex items-center gap-2 text-[12px] cursor-pointer"
+                      >
+                        <span className={`w-3 text-[10px] ${sel ? 'text-[#B8FF00]' : 'text-transparent'}`}>●</span>
+                        <span className={sel ? 'text-[#B8FF00] font-bold' : 'text-[#F1F3F7]'}>{m.label}</span>
+                      </button>
+                    );
+                  })}
+                  <div className="my-1 border-t border-[#1E222D]" />
+                  <div className="px-2.5 py-1 text-[10px] font-bold tracking-wider text-[#646C7C]">
+                    {tr(lang, 'ORBI TOOLS (BUILT-IN, NO AI)', 'ORBI TOOLS (PAIKALLINEN)')}
+                  </div>
+                  {ORBI_MODELS.filter((m) => m.group === 'local').map((m) => {
+                    const sel = config.mode === m.id;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => {
+                          updateConfig({ mode: m.id });
+                          setModelMenuOpen(false);
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded-[10px] hover:bg-[#191C24] flex items-center gap-2 text-[12px] cursor-pointer"
+                      >
+                        <span className={`w-3 text-[10px] ${sel ? 'text-[#B8FF00]' : 'text-transparent'}`}>●</span>
+                        <span className={sel ? 'text-[#B8FF00] font-bold' : 'text-[#F1F3F7]'}>{m.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
+
+            <button
+              type="button"
+              onClick={() => openPanel('usage')}
+              className="inline-flex items-center bg-[#12141A] border border-[#1E222D] hover:border-[#2B3140] hover:text-[#F1F3F7] rounded-[14px] px-3 h-[30px] text-[11px] font-semibold text-[#969EAE] cursor-pointer transition-colors"
+            >
+              {formatTokens(totalTokensToday)} tok · {usage.localCommands} {tr(lang, 'local', 'paik.')}
+            </button>
+
+            {activeTimer && (
+              <button
+                type="button"
+                onClick={() => openPanel('steps')}
+                className="inline-flex items-center gap-1.5 bg-[#1D2808] border border-[#B8FF00]/45 hover:border-[#B8FF00] text-[#B8FF00] rounded-[14px] px-3 h-[30px] text-[11px] font-mono font-bold cursor-pointer"
+              >
+                ⏱ {formatMmSs(activeTimer.remainingSec)}
+              </button>
+            )}
           </div>
-          <button
-            type="button"
-            onClick={() => setCompactOrb((v) => !v)}
-            className="self-start bg-[#181C25] border border-[#262C38] hover:border-[#3A404E] hover:bg-[#1E232F] hover:text-[#F1F3F5] rounded-[8px] px-2.5 py-1 text-[11px] font-semibold text-[#959BA6] cursor-pointer transition-colors"
-          >
-            {compactOrb ? tr(lang, 'Expand', 'Laajenna') : tr(lang, 'Compact', 'Kompakti')}
-          </button>
-        </section>
+        </header>
 
-        {/* 3. Inline Live Activity Steps Drawer */}
-        <ActivityDrawer
-          lang={lang}
-          steps={liveSteps}
-          busy={busy}
-          expanded={stepsExpanded}
-          onToggle={() => setStepsExpanded((v) => !v)}
-          onPopOut={() => {
-            setViewingTrace(null);
-            openPanel('steps');
-          }}
-        />
-
-        {/* 4. Customizable Quick Commands & Live Timers Bar */}
-        <QuickBar
-          lang={lang}
-          items={quickItems}
-          timers={timers}
-          onRunCommand={(cmd) => submitPrompt(cmd, false)}
-          onSaveItems={setQuickItems}
-          onToggleTimerPause={(id) =>
-            setTimers((prev) => prev.map((tm) => (tm.id === id ? { ...tm, paused: !tm.paused } : tm)))
-          }
-          onAddTimerSeconds={(id, sec) =>
-            setTimers((prev) =>
-              prev.map((tm) => (tm.id === id ? { ...tm, remainingSec: tm.remainingSec + sec } : tm))
-            )
-          }
-          onRemoveTimer={(id) => setTimers((prev) => prev.filter((tm) => tm.id !== id))}
-        />
-
-        {/* 5. Chat Surface */}
-        <ChatView
-          lang={lang}
-          messages={messages}
-          onOpenSavedTrace={(traceKey) => {
-            const found = savedTraces.find((t) => t.key === traceKey) || null;
-            if (found) {
-              setViewingTrace(found);
+        {/* 2. Main Body — Adaptive Android Empty-Chat Hero vs Active Chat Stream */}
+        <div className="flex-1 min-h-0 flex flex-col px-3 sm:px-4 pt-2.5 pb-2 gap-2">
+          {/* Inline Live Activity Steps Drawer (visible when busy or steps exist) */}
+          <ActivityDrawer
+            lang={lang}
+            steps={liveSteps}
+            busy={busy}
+            expanded={stepsExpanded}
+            onToggle={() => setStepsExpanded((v) => !v)}
+            onPopOut={() => {
+              setViewingTrace(null);
               openPanel('steps');
-            }
-          }}
-        />
+            }}
+          />
 
-        {/* 6. Bottom Composer Dock */}
-        <footer className="bg-[#12151C] border border-[#222734] rounded-[14px] p-2 flex items-end gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => openPanel('chats')}
-            className="h-[40px] px-3 rounded-[11px] bg-[#1E2126] border border-[#262A31] hover:bg-[#262A31] text-[12px] font-semibold text-[#F1F3F5] cursor-pointer shrink-0 transition-colors"
-          >
-            {tr(lang, 'Chats', 'Chatit')}
-          </button>
+          {!hasConversation ? (
+            /* Android EmptyChatHero: Centered Luminous 132px Orb + Greeting + Instant Chips */
+            <div className="flex-1 min-h-0 overflow-y-auto flex flex-col items-center justify-center text-center px-4 py-6 gap-4">
+              <OrbiOrb
+                state={orbState}
+                size={132}
+                audioLevel={audioLevel}
+                reducedMotion={config.reducedMotion}
+                glowIntensity={config.orbGlowIntensity}
+                tooltip={tr(lang, 'Hold to talk', 'Pidä pohjassa ja puhu')}
+                onPress={startListening}
+                onRelease={stopListening}
+              />
+
+              <div className="flex flex-col items-center gap-1.5 max-w-md">
+                <h1 className={`text-[24px] font-extrabold tracking-tight ${heroTitleColor}`}>
+                  {orbState === 'idle'
+                    ? tr(lang, 'Ready when you are.', 'Valmis kun sinä olet.')
+                    : heroTitleText}
+                </h1>
+                <p className="text-[13px] text-[#969EAE] leading-relaxed">
+                  {statusSub ||
+                    tr(
+                      lang,
+                      `Hold the orb or ${config.talkKeyLabel} to speak, or type a message below.`,
+                      `Pidä Orbia tai ${config.talkKeyLabel} pohjassa puhuaksesi, tai kirjoita alle.`
+                    )}
+                </p>
+              </div>
+
+              <div className="pt-2 flex flex-col items-center gap-2 w-full">
+                <div className="text-[10px] font-bold uppercase tracking-[1.4px] text-[#646C7C]">
+                  {tr(lang, 'INSTANT COMMANDS', 'PIKAKOMENNOT')}
+                </div>
+                <QuickBar
+                  lang={lang}
+                  items={quickItems}
+                  timers={timers}
+                  centered
+                  onRunCommand={(cmd) => submitPrompt(cmd, false)}
+                  onSaveItems={setQuickItems}
+                  onToggleTimerPause={(id) =>
+                    setTimers((prev) => prev.map((tm) => (tm.id === id ? { ...tm, paused: !tm.paused } : tm)))
+                  }
+                  onAddTimerSeconds={(id, sec) =>
+                    setTimers((prev) =>
+                      prev.map((tm) => (tm.id === id ? { ...tm, remainingSec: tm.remainingSec + sec } : tm))
+                    )
+                  }
+                  onRemoveTimer={(id) => setTimers((prev) => prev.filter((tm) => tm.id !== id))}
+                />
+              </div>
+            </div>
+          ) : (
+            /* Active Chat Layout: Slim Status Strip + Quick Bar + Seamless Chat Stream */
+            <>
+              <section className="bg-[#12141A] border border-[#1E222D] rounded-[18px] px-3 py-2 flex items-center gap-3 shrink-0">
+                <OrbiOrb
+                  state={orbState}
+                  size={compactOrb ? 42 : 52}
+                  audioLevel={audioLevel}
+                  reducedMotion={config.reducedMotion}
+                  glowIntensity={config.orbGlowIntensity}
+                  tooltip={tr(lang, 'Hold to talk', 'Pidä pohjassa ja puhu')}
+                  onPress={startListening}
+                  onRelease={stopListening}
+                />
+                <div className="flex-1 min-w-0">
+                  <div className={`text-[15px] font-extrabold leading-tight ${heroTitleColor}`}>
+                    {heroTitleText}
+                  </div>
+                  <div className="text-[11px] font-medium text-[#969EAE] truncate">
+                    {statusSub ||
+                      tr(
+                        lang,
+                        `Hold orb or ${config.talkKeyLabel} to speak`,
+                        `Pidä Orbia tai ${config.talkKeyLabel} pohjassa puhuaksesi`
+                      )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCompactOrb((v) => !v)}
+                  className="bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00]/50 hover:text-[#F1F3F7] rounded-[10px] px-2.5 py-1 text-[11px] font-semibold text-[#969EAE] cursor-pointer transition-colors"
+                >
+                  {compactOrb ? tr(lang, 'Expand', 'Laajenna') : tr(lang, 'Compact', 'Kompakti')}
+                </button>
+              </section>
+
+              <QuickBar
+                lang={lang}
+                items={quickItems}
+                timers={timers}
+                onRunCommand={(cmd) => submitPrompt(cmd, false)}
+                onSaveItems={setQuickItems}
+                onToggleTimerPause={(id) =>
+                  setTimers((prev) => prev.map((tm) => (tm.id === id ? { ...tm, paused: !tm.paused } : tm)))
+                }
+                onAddTimerSeconds={(id, sec) =>
+                  setTimers((prev) =>
+                    prev.map((tm) => (tm.id === id ? { ...tm, remainingSec: tm.remainingSec + sec } : tm))
+                  )
+                }
+                onRemoveTimer={(id) => setTimers((prev) => prev.filter((tm) => tm.id !== id))}
+              />
+
+              <ChatView
+                lang={lang}
+                messages={messages}
+                onOpenSavedTrace={(traceKey) => {
+                  const found = savedTraces.find((t) => t.key === traceKey) || null;
+                  if (found) {
+                    setViewingTrace(found);
+                    openPanel('steps');
+                  }
+                }}
+                onSpeakMessage={(text) => speakText(text, lang)}
+              />
+            </>
+          )}
+        </div>
+
+        {/* 3. Android Circular Composer Dock */}
+        <footer className="bg-[#0A0B0E] border-t border-[#1E222D] px-3 sm:px-4 py-2.5 flex items-end gap-2 shrink-0">
           <button
             type="button"
             onClick={handleNewChat}
-            className="h-[40px] px-3 rounded-[11px] bg-[#1E2126] border border-[#262A31] hover:bg-[#262A31] text-[12px] font-semibold text-[#F1F3F5] cursor-pointer shrink-0 transition-colors"
+            title={tr(lang, 'New chat', 'Uusi chat')}
+            className="h-[42px] w-[42px] rounded-full bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00] hover:text-[#B8FF00] text-[#F1F3F7] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
           >
-            {tr(lang, 'New chat', 'Uusi chat')}
+            <Plus className="w-4 h-4" />
           </button>
+
+          <button
+            type="button"
+            onClick={() => openPanel('chats')}
+            title={tr(lang, 'Chat history', 'Keskusteluhistoria')}
+            className="h-[42px] w-[42px] rounded-full bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00] hover:text-[#B8FF00] text-[#969EAE] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+          >
+            <History className="w-4 h-4" />
+          </button>
+
           <textarea
             ref={inputRef}
             rows={1}
@@ -1264,42 +1341,45 @@ export function App() {
                 submitPrompt(inputText, false);
               }
             }}
-            placeholder={tr(
-              lang,
-              'Type here — Enter sends, Shift+Enter = new line',
-              'Kirjoita tähän — Enter lähettää, Shift+Enter = rivinvaihto'
-            )}
-            className="flex-1 min-w-0 min-h-[40px] max-h-28 resize-none bg-[#13161C] border border-[#252A34] focus:border-[#B6FF00]/60 focus:bg-[#151921] rounded-[12px] px-3 py-2 text-[13px] text-[#F1F3F5] placeholder-[#737985] outline-none leading-snug"
+            placeholder={
+              busy
+                ? tr(lang, 'Queue next message…', 'Jonota seuraava viesti…')
+                : tr(lang, 'Message Orbi…', 'Viesti Orbille…')
+            }
+            className="flex-1 min-w-0 min-h-[42px] max-h-28 resize-none bg-[#12141A] border border-[#2B3140] focus:border-[#B8FF00] rounded-[22px] px-4 py-2.5 text-[13.5px] text-[#F1F3F7] placeholder-[#646C7C] outline-none leading-snug transition-colors"
           />
+
           <button
             type="button"
             onClick={() => (orbState === 'listening' ? stopListening() : startListening())}
-            title={tr(lang, 'Dictate with microphone', 'Sanele mikrofonilla')}
-            className={`h-[40px] w-[40px] rounded-[11px] border flex items-center justify-center cursor-pointer shrink-0 transition-colors ${
+            title={tr(lang, 'Tap or hold to speak', 'Klikkaa puhuaksesi')}
+            className={`h-[42px] w-[42px] rounded-full border flex items-center justify-center cursor-pointer shrink-0 transition-colors ${
               orbState === 'listening'
-                ? 'bg-[#172013] border-[#A3E635] text-[#A3E635]'
-                : 'bg-[#1E2126] border-[#262A31] text-[#959BA6] hover:text-[#F1F3F5] hover:border-[#3A404E]'
+                ? 'bg-[#B8FF00] border-[#B8FF00] text-[#0A0B0E]'
+                : 'bg-[#191C24] border-[#2B3140] text-[#F1F3F7] hover:border-[#B8FF00] hover:text-[#B8FF00]'
             }`}
           >
             <Mic className="w-4 h-4" />
           </button>
+
           {busy ? (
             <button
               type="button"
               onClick={handleCancel}
-              className="h-[40px] px-3.5 rounded-[12px] bg-[#2A1518] border border-[#FF6B6B] text-[#FF6B6B] hover:bg-[#3D1D22] text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+              title={tr(lang, 'Stop', 'Pysäytä')}
+              className="h-[42px] w-[42px] rounded-full bg-[#2C1218] border border-[#FF5A6E] text-[#FF5A6E] hover:bg-[#3F1922] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
             >
               <Square className="w-3.5 h-3.5 fill-current" />
-              {tr(lang, 'Stop', 'Pysäytä')}
             </button>
           ) : (
             <button
               type="button"
               onClick={() => submitPrompt(inputText, false)}
               disabled={!inputText.trim()}
-              className="h-[40px] px-4 rounded-[12px] bg-[#B6FF00] hover:bg-[#C8FF3D] active:bg-[#A3E600] disabled:opacity-45 text-[#0B0C0E] text-[13px] font-bold cursor-pointer shrink-0 transition-colors"
+              title={tr(lang, 'Send', 'Lähetä')}
+              className="h-[42px] w-[42px] rounded-full bg-[#B8FF00] hover:bg-[#C9FF3A] active:bg-[#9FE000] disabled:bg-[#191C24] disabled:text-[#646C7C] disabled:border disabled:border-[#2B3140] text-[#0A0B0E] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
             >
-              {tr(lang, 'Send', 'Lähetä')}
+              <ArrowUp className="w-4 h-4 stroke-[2.5]" />
             </button>
           )}
         </footer>

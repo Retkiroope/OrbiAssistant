@@ -66,6 +66,58 @@ POLITE_RE = re.compile(
 )
 TRAIL_POLITE_RE = re.compile(r"[\s,]+(?:please|plz|thanks|thank you|kiitos)[.!?]*$", re.I)
 
+# Common EN/FI speech-to-text phonetic mishearings repaired before local routing
+_PHONETIC_FIXES: dict[str, str] = {
+    "spotifai": "spotify",
+    "spotifi": "spotify",
+    "spoti fai": "spotify",
+    "spottify": "spotify",
+    "yutuubi": "youtube",
+    "juutuubi": "youtube",
+    "juutuub": "youtube",
+    "you tube": "youtube",
+    "vatsappi": "whatsapp",
+    "watsappi": "whatsapp",
+    "wat sapp": "whatsapp",
+    "what's app": "whatsapp",
+    "diskord": "discord",
+    "diskordi": "discord",
+    "kroom": "chrome",
+    "kroome": "chrome",
+    "kroomi": "chrome",
+    "tiims": "teams",
+    "tiimsi": "teams",
+    "slek": "slack",
+    "slekki": "slack",
+    "stiimi": "steam",
+    "stiim": "steam",
+    "blutuut": "bluetooth",
+    "blutuutti": "bluetooth",
+    "vaifai": "wifi",
+    "wi fi": "wifi",
+    "notepäd": "notepad",
+    "note pad": "notepad",
+    "vs koodi": "vs code",
+    "vee äs koodi": "vs code",
+    "guugle": "google",
+    "guuglaa": "googlaa",
+    "volymi": "volyymi",
+    "voluumi": "volyymi",
+    "skriinshotti": "screenshot",
+}
+_PHONETIC_RE = re.compile(
+    r"(?<!\w)(" + "|".join(re.escape(k) for k in sorted(_PHONETIC_FIXES, key=len, reverse=True)) + r")(?!\w)",
+    re.I,
+)
+
+
+def repair_phonetics(text: str) -> str:
+    """Repair common EN/FI speech recognition mishearings (e.g. 'spotifai' -> 'spotify')."""
+    if not text:
+        return text
+    return _PHONETIC_RE.sub(lambda m: _PHONETIC_FIXES[m.group(1).lower()], text)
+
+
 # Safe AST math evaluator
 _BIN_OPS = {
     ast.Add: operator.add,
@@ -695,6 +747,7 @@ def fast_command(text: str, cfg: dict, ui_action=None) -> str | None:
     raw = " ".join(text.strip().split())
     if not raw or "\n" in text or len(raw) > 180:
         return None
+    raw = repair_phonetics(raw)
 
     # 1. IKEA lights shortcut (dev Orbi)
     home = home_fast.fast_home_command(raw, cfg)

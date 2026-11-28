@@ -181,6 +181,7 @@ class QuickBarBuilderDialog(QDialog):
             ("+ Open <app>", "open"),
             ("+ Volume <%>", "volume"),
             ("+ Lights", "lights"),
+            ("+ Wait <sec>", "wait"),
             ("+ Timer", "timer"),
             ("+ YouTube", "youtube"),
             ("+ Settings", "settings"),
@@ -333,6 +334,18 @@ class QuickBarBuilderDialog(QDialog):
                 b.setCursor(Qt.PointingHandCursor)
                 b.clicked.connect(lambda _=False, c=cmd: self._append_phrase(c))
                 self.picker_lay.addWidget(b)
+        elif kind == "wait":
+            for txt, cmd in [("1s", "wait 1s"), ("2s", "wait 2s"), ("3s", "wait 3s"), ("5s", "wait 5s"), ("10s", "wait 10s")]:
+                b = QPushButton(txt)
+                b.setObjectName("stepsCopyAllBtn")
+                b.setCursor(Qt.PointingHandCursor)
+                b.clicked.connect(lambda _=False, c=cmd: self._append_phrase(c))
+                self.picker_lay.addWidget(b)
+            sec_in = QLineEdit()
+            sec_in.setPlaceholderText("sec…")
+            sec_in.setFixedWidth(64)
+            sec_in.returnPressed.connect(lambda: self._append_phrase(f"wait {sec_in.text().strip()}s") if sec_in.text().strip() else None)
+            self.picker_lay.addWidget(sec_in)
         elif kind == "timer":
             for txt, cmd in [("1m", "timer 1 minute"), ("5m", "timer 5 minutes"), ("10m", "timer 10 minutes"), ("15m", "timer 15 minutes"), ("30m", "timer 30 minutes")]:
                 b = QPushButton(txt)
@@ -496,36 +509,52 @@ class QuickCommandsBar(QFrame):
         self._rebuild_buttons()
 
     def _rebuild_buttons(self) -> None:
-        while self.btn_row.count():
-            it = self.btn_row.takeAt(0)
-            if it.widget():
-                it.widget().deleteLater()
+        self.setUpdatesEnabled(False)
+        try:
+            while self.btn_row.count():
+                it = self.btn_row.takeAt(0)
+                if it.widget():
+                    it.widget().deleteLater()
 
-        for item in self.items:
-            btn = QPushButton(item.get("label", ""))
-            acc = item.get("accent", "neutral")
-            btn.setObjectName(
-                "quickCmdAmber" if acc == "amber"
-                else "quickCmdLime" if acc == "lime"
-                else "quickCmdCyan" if acc == "cyan"
-                else "quickCmdBtn"
-            )
-            btn.setCursor(Qt.PointingHandCursor)
-            tip = item.get("cmd", "")
-            if item.get("trigger"):
-                tip += f"  (voice: \"{item['trigger']}\")"
-            btn.setToolTip(tip)
-            btn.clicked.connect(lambda _=False, c=item["cmd"]: self.command_triggered.emit(c))
-            self.btn_row.addWidget(btn)
+            ordered = combos.ranked_quick_items(self.cfg, self.items)
+            for item in ordered:
+                btn = QPushButton(item.get("label", ""))
+                acc = item.get("accent", "neutral")
+                btn.setObjectName(
+                    "quickCmdAmber" if acc == "amber"
+                    else "quickCmdLime" if acc == "lime"
+                    else "quickCmdCyan" if acc == "cyan"
+                    else "quickCmdBtn"
+                )
+                btn.setCursor(Qt.PointingHandCursor)
+                tip = item.get("cmd", "")
+                if item.get("trigger"):
+                    tip += f"  (voice: \"{item['trigger']}\")"
+                uses = combos.quick_usage_count(self.cfg, item.get("cmd", ""))
+                if uses > 0:
+                    tip += f"  ·  {uses}×"
+                btn.setToolTip(tip)
+                btn.clicked.connect(lambda _=False, c=item["cmd"]: self.command_triggered.emit(c))
+                self.btn_row.addWidget(btn)
 
-        self.btn_row.addStretch()
+            self.btn_row.addStretch()
 
-        edit_btn = QPushButton(t("✎ Edit", "✎ Muokkaa"))
-        edit_btn.setObjectName("quickEditBtn")
-        edit_btn.setCursor(Qt.PointingHandCursor)
-        edit_btn.setToolTip(t("Customize Quick Bar & add command combos", "Muokkaa pikapalkkia & lisää komboja"))
-        edit_btn.clicked.connect(self._open_builder)
-        self.btn_row.addWidget(edit_btn)
+            edit_btn = QPushButton(t("✎ Edit", "✎ Muokkaa"))
+            edit_btn.setObjectName("quickEditBtn")
+            edit_btn.setCursor(Qt.PointingHandCursor)
+            edit_btn.setToolTip(t("Customize Quick Bar & add command combos", "Muokkaa pikapalkkia & lisää komboja"))
+            edit_btn.clicked.connect(self._open_builder)
+            self.btn_row.addWidget(edit_btn)
+        finally:
+            self.setUpdatesEnabled(True)
+
+    def record_use(self, cmd: str) -> None:
+        """Track command frequency so frequently used shortcuts automatically float forward."""
+        prev = [it.get("id") for it in combos.ranked_quick_items(self.cfg, self.items)]
+        combos.record_quick_usage(self.cfg, cmd)
+        nxt = [it.get("id") for it in combos.ranked_quick_items(self.cfg, self.items)]
+        if nxt != prev:
+            self._rebuild_buttons()
 
     def _open_builder(self) -> None:
         def _save(new_items):

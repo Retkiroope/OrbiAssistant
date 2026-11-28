@@ -276,6 +276,9 @@ def install_chat_visual_upgrade(chat_cls) -> None:
             row.addStretch()
             row.addWidget(lbl)
             self.lay.addLayout(row)
+            win = self.window()
+            if win is not None and hasattr(win, "_sync_hero_empty"):
+                win._sync_hero_empty()
             if save and self.isVisible():
                 motion.fade_in_widget(lbl, ms=190)
             return
@@ -379,6 +382,18 @@ def install_chat_visual_upgrade(chat_cls) -> None:
             s_btn.clicked.connect(_open_saved_steps)
             head.addWidget(s_btn)
 
+        speak_btn = QPushButton("🔊")
+        speak_btn.setObjectName("answerSpeakBtn")
+        speak_btn.setCursor(Qt.PointingHandCursor)
+        speak_btn.setToolTip(t("Read this answer aloud (click again to stop)", "Lue tämä vastaus ääneen (klikkaa uudelleen pysäyttääksesi)"))
+
+        def _on_speak_click(_=False, txt=body_text, b=speak_btn):
+            w = self.window()
+            if w is not None and hasattr(w, "_replay_message"):
+                w._replay_message(txt, b)
+
+        speak_btn.clicked.connect(_on_speak_click)
+        head.addWidget(speak_btn)
         head.addWidget(self._copy_button(body_text))
         cv.addLayout(head)
 
@@ -415,6 +430,9 @@ def install_chat_visual_upgrade(chat_cls) -> None:
         self.bubbles.append((card, None))
         row.addWidget(card, 1)
         self.lay.addLayout(row)
+        win = self.window()
+        if win is not None and hasattr(win, "_sync_hero_empty"):
+            win._sync_hero_empty()
         if save and self.isVisible():
             motion.fade_in_widget(card, ms=220)
 
