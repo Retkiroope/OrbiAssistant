@@ -1,0 +1,8 @@
+{
+  "name": "jarvis-tradfri",
+  "private": true,
+  "version": "1.0.0",
+  "dependencies": {
+    "node-tradfri-client": "^3.1.0"
+  }
+}
