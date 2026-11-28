@@ -249,13 +249,108 @@ def run() -> None:
 
     engine.pick_folder = pick_folder
 
+    icon_path = os.path.join(HERE, "icon.ico")
+    _icon_handles = []
+
+    def _apply_windows_icon() -> None:
+        """Apply icon.ico to the Win32 titlebar, taskbar, Alt+Tab, and enable dark titlebar on Windows."""
+        if os.name != "nt" or not os.path.exists(icon_path):
+            return
+        # 1) Try WinForms native Form.Icon if exposed by pywebview
+        try:
+            import System.Drawing as _Drawing  # type: ignore
+            win_obj = window_box.get("w")
+            native = getattr(win_obj, "native", None) if win_obj is not None else None
+            if native is not None and hasattr(native, "Icon"):
+                native.Icon = _Drawing.Icon(icon_path)
+        except Exception:
+            pass
+        # 2) Reliable Win32 fallback: WM_SETICON (small + big) + DWM dark titlebar on our process's top-level windows
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            user32 = ctypes.WinDLL("user32", use_last_error=True)
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+            IMAGE_ICON = 1
+            LR_LOADFROMFILE = 0x0010
+            LR_DEFAULTSIZE = 0x0040
+            WM_SETICON = 0x0080
+            ICON_SMALL = 0
+            ICON_BIG = 1
+
+            user32.LoadImageW.argtypes = [
+                wintypes.HINSTANCE, wintypes.LPCWSTR, wintypes.UINT,
+                ctypes.c_int, ctypes.c_int, wintypes.UINT,
+            ]
+            user32.LoadImageW.restype = wintypes.HANDLE
+
+            user32.SendMessageW.argtypes = [
+                wintypes.HWND, wintypes.UINT, ctypes.c_size_t, ctypes.c_void_p,
+            ]
+            user32.SendMessageW.restype = ctypes.c_ssize_t
+
+            user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+            user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+
+            if not _icon_handles:
+                h_small = user32.LoadImageW(None, icon_path, IMAGE_ICON, 16, 16, LR_LOADFROMFILE)
+                h_big = user32.LoadImageW(None, icon_path, IMAGE_ICON, 48, 48, LR_LOADFROMFILE) or \
+                    user32.LoadImageW(None, icon_path, IMAGE_ICON, 0, 0, LR_LOADFROMFILE | LR_DEFAULTSIZE)
+                _icon_handles.extend([h_small, h_big])
+            h_small, h_big = _icon_handles[0], _icon_handles[1]
+
+            pid = kernel32.GetCurrentProcessId()
+            hwnds = []
+            WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+            def _enum_cb(hwnd, _lparam):
+                win_pid = wintypes.DWORD(0)
+                user32.GetWindowThreadProcessId(hwnd, ctypes.byref(win_pid))
+                if win_pid.value == pid:
+                    hwnds.append(hwnd)
+                return True
+
+            user32.EnumWindows(WNDENUMPROC(_enum_cb), 0)
+
+            dwmapi = None
+            try:
+                dwmapi = ctypes.WinDLL("dwmapi")
+                dwmapi.DwmSetWindowAttribute.argtypes = [
+                    wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
+                ]
+                dwmapi.DwmSetWindowAttribute.restype = ctypes.c_long
+            except Exception:
+                dwmapi = None
+
+            dark = ctypes.c_int(1)
+            for hwnd in hwnds:
+                if h_small:
+                    user32.SendMessageW(hwnd, WM_SETICON, ICON_SMALL, h_small)
+                if h_big:
+                    user32.SendMessageW(hwnd, WM_SETICON, ICON_BIG, h_big)
+                if dwmapi is not None:
+                    for attr in (20, 19):  # DWMWA_USE_IMMERSIVE_DARK_MODE (Win11 / Win10)
+                        try:
+                            dwmapi.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(dark), ctypes.sizeof(dark))
+                        except Exception:
+                            pass
+        except Exception as e:
+            log(f"apply icon failed: {e}")
+
     # opened from disk as one self-contained file; "#orbi" tells the page it runs inside the Orbi window
     url = pathlib.Path(DIST).as_uri() + "#orbi"
     w = webview.create_window("Orbi", url, js_api=Api(engine, window_box), width=1120, height=780, min_size=(380, 540),
                               background_color="#0A0B0E", text_select=True)
     window_box["w"] = w
 
+    def on_shown():
+        _apply_windows_icon()
+        threading.Timer(0.25, _apply_windows_icon).start()
+
     def on_loaded():
+        _apply_windows_icon()
         with emit_lock:
             ready.set()
             queued = list(pending)
@@ -276,10 +371,25 @@ def run() -> None:
         t.join(3)
         log("closing")
 
+    if hasattr(w.events, "shown"):
+        w.events.shown += on_shown
     w.events.loaded += on_loaded
     w.events.closing += on_closing
-    webview.start(gui="edgechromium" if os.name == "nt" else None, debug="--debug" in sys.argv,
-                  private_mode=False, storage_path=os.path.join(HERE, "web", ".storage"))
+
+    start_kwargs = dict(
+        gui="edgechromium" if os.name == "nt" else None,
+        debug="--debug" in sys.argv,
+        private_mode=False,
+        storage_path=os.path.join(HERE, "web", ".storage"),
+    )
+    try:
+        import inspect
+        if os.path.exists(icon_path) and "icon" in inspect.signature(webview.start).parameters:
+            start_kwargs["icon"] = icon_path
+    except Exception:
+        pass
+
+    webview.start(**start_kwargs)
     log('window closed')
     os._exit(0)
 

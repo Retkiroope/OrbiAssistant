@@ -1,13 +1,15 @@
-﻿# Creates "Jarvis.lnk" (in this folder and in the Start menu)
+# Creates "Jarvis.lnk" (in this folder and in the Start menu)
 # pointing at Jarvis.exe, with the same taskbar ID the app uses
 # (APP_ID in Jarvis.pyw). Pin THAT shortcut: the running window then groups
 # under the pinned icon instead of showing a second "Python" icon.
 # Run again if you move this folder:  right-click > Run with PowerShell
 # -StartMenuDir: where the Start-menu copy goes (the public Jarvis installer uses it; default = your Start menu)
-param([string]$StartMenuDir = "", [string]$Name = "Orbi", [string]$AppIdOverride = "")
+param([string]$StartMenuDir = "", [string]$Name = "Orbi", [string]$AppIdOverride = "", [switch]$Web)
 $ErrorActionPreference = "Stop"
 $dir    = Split-Path -Parent $MyInvocation.MyCommand.Path
-$exe    = Join-Path $dir "Orbi.exe"
+$exeName = if ($Web) { "OrbiWeb.exe" } else { "Orbi.exe" }
+if ($Web -and $Name -eq "Orbi") { $Name = "OrbiWeb" }
+$exe    = Join-Path $dir $exeName
 $icon   = Join-Path $dir "icon.ico"
 $appId  = "Orbi.Assistant"
 if ($AppIdOverride) { $appId = $AppIdOverride }      # the public Orbi: "Orbi.Public"
@@ -83,7 +85,7 @@ public static class AppIdShortcut
 }
 "@
 
-if (-not (Test-Path $exe)) { throw "Orbi.exe not found in $dir" }
+if (-not (Test-Path $exe)) { throw "$exeName not found in $dir" }
 
 if (-not $StartMenuDir) { $StartMenuDir = [Environment]::GetFolderPath("Programs") }
 $startMenu = Join-Path $StartMenuDir "$Name.lnk"
