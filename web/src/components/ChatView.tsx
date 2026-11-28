@@ -6,6 +6,7 @@ interface ChatViewProps {
   lang: LangCode;
   messages: ChatMessage[];
   empty?: React.ReactNode;
+  footer?: React.ReactNode;
   onOpenSavedTrace: (traceKey: string) => void;
 }
 
@@ -199,7 +200,7 @@ const MarkdownText: React.FC<{ text: string }> = ({ text }) => {
   );
 };
 
-export const ChatView: React.FC<ChatViewProps> = ({ lang, messages, empty, onOpenSavedTrace }) => {
+export const ChatView: React.FC<ChatViewProps> = ({ lang, messages, empty, footer, onOpenSavedTrace }) => {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
 
@@ -210,7 +211,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ lang, messages, empty, onOpe
     if (nearBottom || messages.length <= 2) {
       el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
     }
-  }, [messages]);
+  }, [messages, footer]);
 
   const copyMessage = (e: React.MouseEvent, msg: ChatMessage) => {
     e.stopPropagation();
@@ -330,6 +331,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ lang, messages, empty, onOpe
               </div>
             );
           })}
+          {footer}
         </div>
       )}
     </div>

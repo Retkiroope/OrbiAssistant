@@ -83,7 +83,7 @@ export interface Engine {
   home_lights(): Promise<Home>;
   home_control(action: string, target?: string, brightness?: number | null): Promise<string>;
   timers(): Promise<TimerInfo[]>;
-  window(what: 'on_top' | 'size' | 'minimize', value?: unknown): Promise<boolean>;
+  window(what: 'on_top' | 'size' | 'minimize' | 'compact', value?: unknown): Promise<boolean>;
   log?(text: string): Promise<boolean>;
 }
 

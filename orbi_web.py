@@ -134,7 +134,7 @@ class Api:
     def timers(self):
         return self._engine.timers()
 
-    # the window itself (always on top, compact size)
+    # the window itself (always on top, compact popup mode, size, minimize)
     def window(self, what, value=None):
         w = self._window.get("w")
         if w is None:
@@ -145,6 +145,46 @@ class Api:
             w.resize(int(value[0]), int(value[1]))
         elif what == "minimize":
             w.minimize()
+        elif what == "compact":
+            want = bool(value)
+            if want:
+                if "saved_geo" not in self._window:
+                    self._window["saved_geo"] = (
+                        getattr(w, "width", 1120) or 1120,
+                        getattr(w, "height", 780) or 780,
+                        getattr(w, "x", None),
+                        getattr(w, "y", None),
+                        bool(getattr(w, "on_top", False)),
+                    )
+                pw, ph = 440, 310
+                w.resize(pw, ph)
+                w.on_top = True
+                # Position cleanly near bottom-right above the Windows taskbar
+                if os.name == "nt":
+                    try:
+                        import ctypes
+                        from ctypes import wintypes
+                        rect = wintypes.RECT()
+                        if ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(rect), 0):
+                            tx = max(rect.left + 16, rect.right - pw - 20)
+                            ty = max(rect.top + 16, rect.bottom - ph - 20)
+                            w.move(int(tx), int(ty))
+                    except Exception:
+                        pass
+            else:
+                saved = self._window.pop("saved_geo", None)
+                if saved:
+                    sw, sh, sx, sy, prev_top = saved
+                    w.on_top = bool(prev_top)
+                    w.resize(max(640, int(sw)), max(500, int(sh)))
+                    if sx is not None and sy is not None:
+                        try:
+                            w.move(int(sx), int(sy))
+                        except Exception:
+                            pass
+                else:
+                    w.on_top = False
+                    w.resize(1120, 780)
         return True
 
     def answer_confirm(self, cid, ok, add_trusted=False):
@@ -256,16 +296,8 @@ def run() -> None:
         """Apply icon.ico to the Win32 titlebar, taskbar, Alt+Tab, and enable dark titlebar on Windows."""
         if os.name != "nt" or not os.path.exists(icon_path):
             return
-        # 1) Try WinForms native Form.Icon if exposed by pywebview
-        try:
-            import System.Drawing as _Drawing  # type: ignore
-            win_obj = window_box.get("w")
-            native = getattr(win_obj, "native", None) if win_obj is not None else None
-            if native is not None and hasattr(native, "Icon"):
-                native.Icon = _Drawing.Icon(icon_path)
-        except Exception:
-            pass
-        # 2) Reliable Win32 fallback: WM_SETICON (small + big) + DWM dark titlebar on our process's top-level windows
+        # Pure thread-safe Win32 SendMessageW (WM_SETICON small + big) + DWM dark titlebar.
+        # Never touch WinForms/CLR native.Icon from background threads (STA-only).
         try:
             import ctypes
             from ctypes import wintypes
@@ -341,7 +373,7 @@ def run() -> None:
 
     # opened from disk as one self-contained file; "#orbi" tells the page it runs inside the Orbi window
     url = pathlib.Path(DIST).as_uri() + "#orbi"
-    w = webview.create_window("Orbi", url, js_api=Api(engine, window_box), width=1120, height=780, min_size=(380, 540),
+    w = webview.create_window("Orbi", url, js_api=Api(engine, window_box), width=1120, height=780, min_size=(360, 180),
                               background_color="#0A0B0E", text_select=True)
     window_box["w"] = w
 

@@ -1,9 +1,11 @@
 // Orbi Windows Desktop UI (WebView2):
-// Preserves the well-organized two-column desktop Python cockpit layout (wide main column + sliding
-// right Side Panel for Models / Steps / Chats / Home / Settings) with smooth GPU graphics & animations.
+// Clean Android-inspired Orb & Inline Steps + Android AssistOverlay Compact Popup,
+// while preserving 100% of Windows desktop features (wide split-panel layout, side Settings/Models/Steps/Chats/Home,
+// Quick Bar, Talk Key capture, Pin on top, live timers, and permissions).
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { OrbiOrb } from './components/OrbiOrb';
 import { ChatView } from './components/ChatView';
+import { InlineSteps } from './components/InlineSteps';
 import { DesktopSidePanel, type PanelTab } from './Screens';
 import { Icon } from './icons';
 import { tr } from './lib/lang';
@@ -62,7 +64,7 @@ export const App: React.FC = () => {
   const [steps, setSteps] = useState<StepItem[]>([]);
   const [menuOpen, setMenuOpen] = useState(false);
 
-  // Desktop right-side split panel state (just like the old Python app!)
+  // Desktop right-side split panel state
   const [sideOpen, setSideOpen] = useState(false);
   const [sideTab, setSideTab] = useState<PanelTab>('settings');
   const [settingsSub, setSettingsSub] = useState<'general' | 'voice' | 'ai' | 'quick'>('general');
@@ -71,7 +73,8 @@ export const App: React.FC = () => {
   const [quick, setQuick] = useState<QuickItem[]>([]);
   const [timers, setTimers] = useState<Timer[]>([]);
   const [pinned, setPinned] = useState(false);
-  const [compactHero, setCompactHero] = useState(false);
+  const [compactPopup, setCompactPopup] = useState(false);
+  const [copiedPopup, setCopiedPopup] = useState(false);
   const [capturingKey, setCapturingKey] = useState(false);
   const [clock, setClock] = useState(Date.now());
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -229,6 +232,16 @@ export const App: React.FC = () => {
     setPinned(v);
     void engine.current?.window('on_top', v);
   };
+  const toggleCompactPopup = useCallback(
+    (want?: boolean) => {
+      const next = typeof want === 'boolean' ? want : !compactPopup;
+      setCompactPopup(next);
+      setMenuOpen(false);
+      if (next) setSideOpen(false);
+      void engine.current?.window('compact', next);
+    },
+    [compactPopup]
+  );
   const captureTalkKey = async () => {
     if (!engine.current || capturingKey) return;
     setCapturingKey(true);
@@ -258,17 +271,16 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onWinKey);
   }, [menuOpen, sideOpen]);
 
-  const stepsRunning = steps.some((s) => s.status === 'running');
   const listening = state === 'listening';
   const talkHint = info?.voiceAvailable
     ? tr(
         lang,
-        `Hold the orb or ${info.talkKey} to talk`,
-        `Pidä Orbia tai ${info.talkKey} pohjassa puhuaksesi`
+        `Hold the orb, ${info.talkKey}, or the mic to talk`,
+        `Pidä Orbia, ${info.talkKey}-näppäintä tai mikrofonia pohjassa`
       )
     : tr(lang, 'Type a command or message below', 'Kirjoita komento tai viesti alle');
 
-  const heroTitleText =
+  const stateTitle =
     state === 'listening'
       ? tr(lang, 'Listening…', 'Kuuntelen…')
       : state === 'thinking'
@@ -277,16 +289,27 @@ export const App: React.FC = () => {
           ? tr(lang, 'Speaking', 'Puhun')
           : state === 'error'
             ? tr(lang, 'Error', 'Virhe')
-            : tr(lang, 'Ready', 'Valmis');
+            : tr(lang, 'Ready when you are.', 'Valmis kun sinä olet.');
 
-  const heroTitleColor =
+  const stateColor =
     state === 'thinking'
       ? 'text-[#FFB020]'
       : state === 'speaking'
         ? 'text-[#38BDF8]'
         : state === 'error'
           ? 'text-[#FF5A6E]'
-          : 'text-[#F1F3F7]';
+          : state === 'listening'
+            ? 'text-[#B8FF00]'
+            : 'text-[#F1F3F7]';
+
+  const popupBorderClass =
+    state === 'thinking'
+      ? 'border-[#FFB020]/60'
+      : state === 'speaking'
+        ? 'border-[#38BDF8]/55'
+        : state === 'error'
+          ? 'border-[#FF5A6E]/60'
+          : 'border-[#B8FF00]/45';
 
   const modelDotColor =
     info?.mode === 'local'
@@ -297,40 +320,296 @@ export const App: React.FC = () => {
           ? 'text-[#FFB020]'
           : 'text-[#B8FF00]';
 
-  const emptyChatPlaceholder = (
-    <div className="flex-1 flex flex-col items-center justify-center text-center px-6 py-8 gap-2 text-[#646C7C]">
-      <div className="text-[14px] font-bold text-[#969EAE]">
-        {ready ? tr(lang, 'Ready when you are.', 'Valmis kun sinä olet.') : tr(lang, 'Starting…', 'Käynnistetään…')}
+  const latestAnswer = [...messages].reverse().find((m) => m.role === 'jarvis');
+  const latestUser = [...messages].reverse().find((m) => m.role === 'user');
+  const liveStatusText =
+    state !== 'idle'
+      ? status || stateTitle
+      : status && status !== 'Ready' && status !== 'Valmis'
+        ? status
+        : '';
+
+  const modelDropdown = menuOpen && info && (
+    <>
+      <div className="fixed inset-0 z-30" onClick={() => setMenuOpen(false)} />
+      <div className="absolute left-0 mt-1.5 w-[280px] max-h-[65vh] overflow-y-auto bg-[#12141A] border border-[#2B3140] rounded-[16px] p-1.5 shadow-2xl z-40 orbi-fade-in">
+        {info.modes.map((m, idx) => (
+          <div key={m.id}>
+            {idx > 0 && <div className="my-1 border-t border-[#1E222D]" />}
+            <button
+              type="button"
+              disabled={!m.ready}
+              onClick={() => pickModel(m.id)}
+              className="w-full text-left px-2.5 py-1.5 rounded-[10px] text-[10px] font-bold tracking-wider text-[#646C7C] hover:bg-[#191C24] disabled:opacity-40 cursor-pointer flex items-center"
+            >
+              <span className="flex-1">{m.name.toUpperCase()}</span>
+              {info.mode === m.id && <span className="text-[#B8FF00] text-[10px]">●</span>}
+              {!m.ready && <span className="font-normal">{tr(lang, 'not set up', 'ei käytössä')}</span>}
+            </button>
+            {m.ready &&
+              m.models.map((mm) => {
+                const sel = info.mode === m.id && info.model === mm.id;
+                return (
+                  <button
+                    key={mm.id}
+                    type="button"
+                    onClick={() => pickModel(m.id, mm.id)}
+                    className="w-full text-left px-2.5 py-1.5 rounded-[10px] hover:bg-[#191C24] flex items-center gap-2 text-[12.5px] cursor-pointer"
+                  >
+                    <span className={`w-3 text-[10px] ${sel ? 'text-[#B8FF00]' : 'text-transparent'}`}>●</span>
+                    <span className={sel ? 'text-[#B8FF00] font-bold' : 'text-[#F1F3F7]'}>{mm.name}</span>
+                  </button>
+                );
+              })}
+          </div>
+        ))}
       </div>
-      <div className="text-[12.5px] max-w-md leading-relaxed">
-        {tr(
-          lang,
-          'Click a Quick Bar shortcut above, hold the orb or talk key to speak, or type a message below.',
-          'Klikkaa pikakomentoa ylhäältä, pidä Orbia tai puhenäppäintä pohjassa tai kirjoita viesti alle.'
-        )}
+    </>
+  );
+
+  // ==================== ANDROID-STYLE COMPACT FLOATING POPUP MODE ====================
+  if (compactPopup) {
+    return (
+      <div
+        className="h-screen w-screen overflow-hidden bg-[#0A0B0E] text-[#F1F3F7] p-2 select-none flex flex-col"
+        data-clock={clock}
+      >
+        <div
+          className={`flex-1 min-h-0 flex flex-col bg-[#0E1015] border ${popupBorderClass} rounded-[22px] p-3 gap-2 shadow-2xl transition-colors`}
+        >
+          {/* Compact Android AssistOverlay header */}
+          <div className="flex items-center gap-2 shrink-0">
+            <OrbiOrb
+              state={state}
+              size={28}
+              audioLevel={listening ? 0.65 : 0}
+              reducedMotion={false}
+              glowIntensity={1.0}
+              tooltip={talkHint}
+              onPress={() => void engine.current?.talk_start()}
+              onRelease={() => void engine.current?.talk_stop()}
+            />
+            <span className="text-[14px] font-extrabold tracking-[1.4px] text-[#F1F3F7] shrink-0">ORBI</span>
+
+            <div className="relative min-w-0 flex-1">
+              <button
+                type="button"
+                onClick={() => setMenuOpen((o) => !o)}
+                className="max-w-full inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[#B8FF00] hover:text-[#D8FF78] truncate cursor-pointer"
+                title={tr(lang, 'Switch model', 'Vaihda malli')}
+              >
+                <span className="truncate">{info ? info.modelLabel || info.modeName : '…'}</span>
+                <span className="text-[9px] text-[#969EAE]">▾</span>
+              </button>
+              {modelDropdown}
+            </div>
+
+            <button
+              type="button"
+              onClick={toggleMute}
+              title={info?.muted ? tr(lang, 'Unmute voice', 'Ääni päälle') : tr(lang, 'Mute voice', 'Mykistä ääni')}
+              className={`w-[28px] h-[28px] rounded-full border flex items-center justify-center cursor-pointer shrink-0 transition-colors ${
+                info?.muted
+                  ? 'bg-[#2C1218] border-[#FF5A6E]/50 text-[#FF5A6E]'
+                  : 'bg-[#191C24] border-[#2B3140] text-[#969EAE] hover:text-[#F1F3F7]'
+              }`}
+            >
+              <Icon name={info?.muted ? 'mute' : 'volume'} size={13} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => toggleCompactPopup(false)}
+              title={tr(lang, 'Expand to full desktop window', 'Laajenna täyteen ikkunaan')}
+              className="h-[28px] px-2.5 rounded-full bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00] hover:text-[#B8FF00] text-[11px] font-bold text-[#F1F3F7] cursor-pointer shrink-0 transition-colors"
+            >
+              {tr(lang, 'Expand', 'Laajenna')}
+            </button>
+          </div>
+
+          {/* Compact content: Live status + Android inline steps + latest exchange */}
+          <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-2 pr-0.5 select-text">
+            {liveStatusText && (
+              <div className={`text-[12px] font-semibold ${stateColor}`}>{liveStatusText}</div>
+            )}
+
+            {steps.length > 0 && <InlineSteps lang={lang} steps={steps} busy={busy} compact />}
+
+            {latestAnswer ? (
+              <div className="flex flex-col gap-1.5">
+                {latestUser && (
+                  <div className="self-end max-w-[85%] bg-[#1D2808] border border-[#B8FF00]/35 rounded-[14px] rounded-br-[4px] px-3 py-1.5 text-[12.5px] text-[#F1F3F7] leading-snug">
+                    {latestUser.text}
+                  </div>
+                )}
+                <div className="bg-[#12141A] border border-[#1E222D] rounded-[14px] rounded-bl-[4px] px-3 py-2 flex flex-col gap-1">
+                  <div className="text-[13px] text-[#F1F3F7] whitespace-pre-wrap leading-relaxed">
+                    {latestAnswer.text}
+                  </div>
+                  <div className="flex items-center justify-between pt-0.5">
+                    <span className="text-[10.5px] text-[#646C7C]">{latestAnswer.model || 'Orbi'}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(latestAnswer.text).catch(() => {});
+                        setCopiedPopup(true);
+                        window.setTimeout(() => setCopiedPopup(false), 1200);
+                      }}
+                      className="text-[10.5px] font-semibold text-[#969EAE] hover:text-[#B8FF00] cursor-pointer"
+                    >
+                      {copiedPopup ? tr(lang, 'Copied ✓', 'Kopioitu ✓') : tr(lang, 'Copy', 'Kopioi')}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="flex-1 flex items-center justify-center text-center text-[12.5px] text-[#969EAE] px-2">
+                {talkHint}
+              </div>
+            )}
+          </div>
+
+          {/* Compact Android AssistOverlay input row */}
+          <div className="flex items-end gap-1.5 shrink-0 pt-1">
+            <textarea
+              ref={inputRef}
+              value={draft}
+              rows={1}
+              onKeyDown={onKeyDown}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                if (!e.target.value) void engine.current?.drop_draft();
+              }}
+              placeholder={tr(lang, 'Message Orbi…', 'Viesti Orbille…')}
+              className="flex-1 min-w-0 min-h-[38px] max-h-20 resize-none bg-[#12141A] border border-[#2B3140] focus:border-[#B8FF00] rounded-[19px] px-3.5 py-2 text-[13px] text-[#F1F3F7] placeholder-[#646C7C] outline-none select-text leading-snug transition-colors"
+            />
+            <button
+              type="button"
+              title={tr(lang, 'Hold to talk', 'Pidä pohjassa ja puhu')}
+              aria-label="mic"
+              onMouseDown={() => void engine.current?.talk_start()}
+              onMouseUp={() => void engine.current?.talk_stop()}
+              onMouseLeave={() => {
+                if (listening) void engine.current?.talk_stop();
+              }}
+              className={`h-[38px] w-[38px] rounded-full border flex items-center justify-center cursor-pointer shrink-0 transition-colors ${
+                listening
+                  ? 'bg-[#B8FF00] border-[#B8FF00] text-[#0A0B0E]'
+                  : 'bg-[#191C24] border-[#2B3140] text-[#B8FF00] hover:border-[#B8FF00]'
+              }`}
+            >
+              <Icon name="mic" size={16} />
+            </button>
+            {busy ? (
+              <button
+                type="button"
+                onClick={() => void engine.current?.stop()}
+                aria-label="stop"
+                className="h-[38px] w-[38px] rounded-full bg-[#2C1218] border border-[#FF5A6E] text-[#FF5A6E] flex items-center justify-center cursor-pointer shrink-0"
+              >
+                <Icon name="stop" size={15} />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void send()}
+                disabled={!draft.trim()}
+                aria-label="send"
+                className="h-[38px] w-[38px] rounded-full bg-[#B8FF00] hover:bg-[#C9FF3A] disabled:bg-[#191C24] disabled:text-[#646C7C] disabled:border disabled:border-[#2B3140] text-[#0A0B0E] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+              >
+                <Icon name="send" size={15} />
+              </button>
+            )}
+          </div>
+        </div>
       </div>
+    );
+  }
+
+  // ==================== CLEAN ANDROID EMPTY-CHAT HERO ====================
+  const emptyChatHero = (
+    <div className="flex-1 min-h-0 overflow-y-auto flex flex-col items-center justify-center text-center px-6 py-8 gap-4">
+      <OrbiOrb
+        state={state}
+        size={112}
+        audioLevel={listening ? 0.65 : 0}
+        reducedMotion={false}
+        glowIntensity={1.0}
+        tooltip={talkHint}
+        onPress={() => void engine.current?.talk_start()}
+        onRelease={() => void engine.current?.talk_stop()}
+      />
+
+      <div className="flex flex-col items-center gap-1 max-w-md">
+        <h1 className={`text-[21px] font-extrabold tracking-tight ${stateColor}`}>
+          {ready ? stateTitle : tr(lang, 'Starting…', 'Käynnistetään…')}
+        </h1>
+        <p className="text-[13px] text-[#969EAE] leading-relaxed">{status || talkHint}</p>
+        <p className="text-[12px] text-[#646C7C] pt-0.5">
+          {tr(
+            lang,
+            'Try: "open Spotify", "timer 10 minutes", "volume 40"',
+            'Kokeile: "avaa Spotify", "ajastin 10 minuuttia", "äänenvoimakkuus 40"'
+          )}
+        </p>
+      </div>
+
+      {quick.length > 0 && (
+        <div className="flex items-center justify-center gap-1.5 flex-wrap max-w-xl pt-2">
+          {quick.map((q) => (
+            <button
+              key={q.id}
+              type="button"
+              onClick={() => void send(q.cmd)}
+              title={q.cmd}
+              className={`border rounded-[14px] px-3 py-1 text-[12px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                QUICK_ACCENT[q.accent] ?? QUICK_ACCENT.neutral
+              }`}
+            >
+              {q.label}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => openPanel('settings', 'quick')}
+            title={tr(lang, 'Edit Quick Bar shortcuts', 'Muokkaa pikapalkkia')}
+            className="bg-[#12141A] border border-[#1E222D] hover:border-[#B8FF00] hover:text-[#B8FF00] hover:bg-[#1D2808] rounded-[14px] px-2.5 py-1 text-[11.5px] font-semibold text-[#969EAE] cursor-pointer transition-colors"
+          >
+            {tr(lang, '✎ Edit', '✎ Muokkaa')}
+          </button>
+        </div>
+      )}
+
+      {steps.length > 0 && (
+        <div className="w-full max-w-lg pt-2 text-left">
+          <InlineSteps lang={lang} steps={steps} busy={busy} onOpenSidePanel={() => openPanel('steps')} />
+        </div>
+      )}
     </div>
   );
 
+  // ==================== FULL WINDOWS DESKTOP SPLIT LAYOUT ====================
   return (
     <div
       className="h-screen w-screen overflow-hidden flex gap-3 p-3 bg-[#0A0B0E] text-[#F1F3F7] select-none relative"
       data-clock={clock}
     >
       {/* ==================== LEFT MAIN COCKPIT COLUMN ==================== */}
-      <div className="flex-1 min-w-0 h-full flex flex-col gap-2.5">
-        {/* 1. Organized 2-Row Desktop Header (exact structure of old Python window, crisp graphics) */}
+      <div className="flex-1 min-w-0 h-full flex flex-col gap-2">
+        {/* 1. Organized 2-Row Desktop Header (all desktop controls, zero bulky Ready banner!) */}
         <header className="flex flex-col gap-2 pb-2 border-b border-[#1E222D] shrink-0">
-          {/* Row 1: Mini Orb + ORBI + EN + Home + Talk Key + Mute + Pin + Settings + Clock */}
+          {/* Row 1: Interactive Mini Orb + ORBI + EN + Home + Talk Key + Mute + Pin + Compact Popup + Settings + Clock */}
           <div className="flex items-center gap-1.5 flex-wrap">
             <div className="flex items-center gap-2 pr-1">
               <OrbiOrb
                 state={state}
-                size={26}
-                audioLevel={listening ? 0.6 : 0}
+                size={28}
+                audioLevel={listening ? 0.65 : 0}
                 reducedMotion={false}
-                glowIntensity={0.95}
-                interactive={false}
+                glowIntensity={1.0}
+                tooltip={talkHint}
+                onPress={() => void engine.current?.talk_start()}
+                onRelease={() => void engine.current?.talk_stop()}
               />
               <span className="text-[15px] font-extrabold tracking-[1.6px] text-[#F1F3F7]">ORBI</span>
               {isPreview() && (
@@ -346,7 +625,7 @@ export const App: React.FC = () => {
               type="button"
               onClick={() => setLang(lang === 'fi' ? 'en' : 'fi')}
               title={tr(lang, 'Switch language (EN / FI)', 'Vaihda kieli (EN / FI)')}
-              className="bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00] rounded-[11px] px-2.5 h-[28px] text-[11px] font-extrabold text-[#B8FF00] cursor-pointer"
+              className="bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00] rounded-[11px] px-2.5 h-[28px] text-[11px] font-extrabold text-[#B8FF00] cursor-pointer whitespace-nowrap"
             >
               {lang.toUpperCase()}
             </button>
@@ -354,7 +633,7 @@ export const App: React.FC = () => {
             <button
               type="button"
               onClick={() => openPanel('home')}
-              className={`border rounded-[11px] px-2.5 h-[28px] text-[11.5px] font-semibold cursor-pointer transition-colors ${
+              className={`border rounded-[11px] px-2.5 h-[28px] text-[11.5px] font-semibold cursor-pointer whitespace-nowrap transition-colors ${
                 sideOpen && sideTab === 'home'
                   ? 'bg-[#1D2808] border-[#B8FF00]/50 text-[#B8FF00]'
                   : 'bg-[#191C24] border-[#2B3140] text-[#969EAE] hover:text-[#F1F3F7] hover:border-[#3D4559]'
@@ -367,7 +646,7 @@ export const App: React.FC = () => {
               type="button"
               onClick={() => void captureTalkKey()}
               title={tr(lang, 'Hold this key to talk (click to change)', 'Pidä pohjassa puhuaksesi (klikkaa vaihtaaksesi)')}
-              className={`border rounded-[11px] px-2.5 h-[28px] text-[11.5px] font-bold cursor-pointer hidden sm:inline-flex items-center transition-colors ${
+              className={`border rounded-[11px] px-2.5 h-[28px] text-[11.5px] font-bold cursor-pointer hidden sm:inline-flex items-center whitespace-nowrap transition-colors ${
                 capturingKey
                   ? 'bg-[#2B2009] border-[#FFB020] text-[#FFB020]'
                   : 'bg-[#191C24] border-[#2B3140] text-[#F1F3F7] hover:border-[#B8FF00]/60'
@@ -393,13 +672,23 @@ export const App: React.FC = () => {
               type="button"
               onClick={togglePin}
               title={tr(lang, 'Keep window on top', 'Pidä ikkuna päällimmäisenä')}
-              className={`border rounded-[11px] px-2.5 h-[28px] text-[11.5px] font-bold cursor-pointer transition-colors ${
+              className={`border rounded-[11px] px-2.5 h-[28px] text-[11.5px] font-bold cursor-pointer whitespace-nowrap transition-colors ${
                 pinned
                   ? 'bg-[#1D2808] border-[#B8FF00]/55 text-[#B8FF00]'
                   : 'bg-[#191C24] border-[#2B3140] text-[#969EAE] hover:text-[#F1F3F7]'
               }`}
             >
               {tr(lang, 'Pin', 'Kiinnitä')}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => toggleCompactPopup(true)}
+              title={tr(lang, 'Switch to compact floating popup', 'Vaihda kompaktiin kelluvaan popup-ikkunaan')}
+              className="bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00]/60 hover:text-[#B8FF00] rounded-[11px] px-2.5 h-[28px] text-[11.5px] font-semibold text-[#969EAE] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
+            >
+              <Icon name="compact" size={13} />
+              <span>{tr(lang, 'Popup', 'Popup')}</span>
             </button>
 
             <button
@@ -420,7 +709,7 @@ export const App: React.FC = () => {
             </span>
           </div>
 
-          {/* Row 2: Model Selector Pill + Usage Pill + Steps Pill + Live Timers */}
+          {/* Row 2: Model Selector + Models & Usage + Live Timers */}
           <div className="flex items-center gap-2 flex-wrap">
             <div className="relative">
               <button
@@ -432,50 +721,13 @@ export const App: React.FC = () => {
                 <span className="truncate max-w-[240px]">{info ? info.modelLabel || info.modeName : '…'}</span>
                 <span className="text-[10px] text-[#969EAE]">▾</span>
               </button>
-
-              {menuOpen && info && (
-                <>
-                  <div className="fixed inset-0 z-30" onClick={() => setMenuOpen(false)} />
-                  <div className="absolute left-0 mt-1.5 w-[290px] max-h-[70vh] overflow-y-auto bg-[#12141A] border border-[#2B3140] rounded-[16px] p-1.5 shadow-2xl z-40 orbi-fade-in">
-                    {info.modes.map((m, idx) => (
-                      <div key={m.id}>
-                        {idx > 0 && <div className="my-1 border-t border-[#1E222D]" />}
-                        <button
-                          type="button"
-                          disabled={!m.ready}
-                          onClick={() => pickModel(m.id)}
-                          className="w-full text-left px-2.5 py-1.5 rounded-[10px] text-[10px] font-bold tracking-wider text-[#646C7C] hover:bg-[#191C24] disabled:opacity-40 cursor-pointer flex items-center"
-                        >
-                          <span className="flex-1">{m.name.toUpperCase()}</span>
-                          {info.mode === m.id && <span className="text-[#B8FF00] text-[10px]">●</span>}
-                          {!m.ready && <span className="font-normal">{tr(lang, 'not set up', 'ei käytössä')}</span>}
-                        </button>
-                        {m.ready &&
-                          m.models.map((mm) => {
-                            const sel = info.mode === m.id && info.model === mm.id;
-                            return (
-                              <button
-                                key={mm.id}
-                                type="button"
-                                onClick={() => pickModel(m.id, mm.id)}
-                                className="w-full text-left px-2.5 py-1.5 rounded-[10px] hover:bg-[#191C24] flex items-center gap-2 text-[12.5px] cursor-pointer"
-                              >
-                                <span className={`w-3 text-[10px] ${sel ? 'text-[#B8FF00]' : 'text-transparent'}`}>●</span>
-                                <span className={sel ? 'text-[#B8FF00] font-bold' : 'text-[#F1F3F7]'}>{mm.name}</span>
-                              </button>
-                            );
-                          })}
-                      </div>
-                    ))}
-                  </div>
-                </>
-              )}
+              {modelDropdown}
             </div>
 
             <button
               type="button"
               onClick={() => openPanel('usage')}
-              className={`border rounded-[14px] px-3 h-[30px] text-[11.5px] font-semibold cursor-pointer transition-colors ${
+              className={`border rounded-[14px] px-3 h-[30px] text-[11.5px] font-semibold cursor-pointer whitespace-nowrap transition-colors ${
                 sideOpen && sideTab === 'usage'
                   ? 'bg-[#1D2808] border-[#B8FF00]/50 text-[#B8FF00]'
                   : 'bg-[#12141A] border-[#1E222D] text-[#969EAE] hover:border-[#2B3140] hover:text-[#F1F3F7]'
@@ -484,26 +736,12 @@ export const App: React.FC = () => {
               {tr(lang, 'Models & Usage', 'Mallit & Käyttö')}
             </button>
 
-            {steps.length > 0 && (
-              <button
-                type="button"
-                onClick={() => openPanel('steps')}
-                className={`border rounded-[14px] px-3 h-[30px] text-[11.5px] font-bold cursor-pointer transition-colors ${
-                  stepsRunning
-                    ? 'bg-[#2B2009] border-[#FFB020]/50 text-[#FFB020]'
-                    : 'bg-[#1D2808] border-[#B8FF00]/45 text-[#B8FF00]'
-                }`}
-              >
-                {stepsRunning ? '●' : '✓'} {steps.length} {tr(lang, 'steps', 'vaihetta')} ↗
-              </button>
-            )}
-
             {timers.map((t, i) => {
               const left = Math.max(0, t.remaining - Math.floor((clock - t.at) / 1000));
               return (
                 <span
                   key={`t${i}`}
-                  className="inline-flex items-center gap-1.5 bg-[#1D2808] border border-[#B8FF00]/45 text-[#B8FF00] rounded-[14px] px-3 h-[30px] text-[11.5px] font-mono font-bold whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 bg-[#1D2808] border border-[#B8FF00]/45 text-[#B8FF00] rounded-[14px] px-3 h-[30px] text-[11.5px] font-mono font-bold whitespace-nowrap tabular-nums"
                 >
                   ⏱ {t.label ? `${t.label} ` : ''}
                   {mmss(left)}
@@ -513,40 +751,8 @@ export const App: React.FC = () => {
           </div>
         </header>
 
-        {/* 2. Organized Desktop Horizontal Hero Card (just like the Python screenshot!) */}
-        <section className="bg-[#12141A] border border-[#1E222D] rounded-[18px] px-4 py-2.5 flex items-center gap-3.5 shrink-0 transition-all duration-200">
-          <OrbiOrb
-            state={state}
-            size={compactHero ? 44 : 66}
-            audioLevel={listening ? 0.65 : 0}
-            reducedMotion={false}
-            glowIntensity={1.0}
-            tooltip={talkHint}
-            onPress={() => void engine.current?.talk_start()}
-            onRelease={() => void engine.current?.talk_stop()}
-          />
-          <div className="flex-1 min-w-0 flex flex-col gap-0.5">
-            <div className={`font-extrabold leading-tight ${compactHero ? 'text-[15px]' : 'text-[18px]'} ${heroTitleColor}`}>
-              {heroTitleText}
-            </div>
-            {!compactHero && (
-              <div className="text-[12px] font-medium text-[#969EAE] truncate">{status || talkHint}</div>
-            )}
-            {status && compactHero && (
-              <div className="text-[11px] font-medium text-[#969EAE] truncate">{status}</div>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={() => setCompactHero((v) => !v)}
-            className="bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00]/55 hover:text-[#F1F3F7] rounded-[10px] px-3 py-1.5 text-[11.5px] font-semibold text-[#969EAE] cursor-pointer shrink-0 transition-colors"
-          >
-            {compactHero ? tr(lang, 'Expand', 'Laajenna') : tr(lang, 'Compact', 'Tiivis')}
-          </button>
-        </section>
-
-        {/* 3. Always-Ready Quick Commands Bar (right under Hero card, matching screenshot!) */}
-        {quick.length > 0 && (
+        {/* 2. Slim Quick Commands Bar (only shown here when chat has messages; empty chat shows it centered under the Orb!) */}
+        {messages.length > 0 && quick.length > 0 && (
           <div className="flex items-center gap-1.5 flex-wrap shrink-0">
             {quick.map((q) => (
               <button
@@ -554,7 +760,7 @@ export const App: React.FC = () => {
                 type="button"
                 onClick={() => void send(q.cmd)}
                 title={q.cmd}
-                className={`border rounded-[14px] px-3 py-1 text-[12px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                className={`border rounded-[14px] px-2.5 py-1 text-[11.5px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
                   QUICK_ACCENT[q.accent] ?? QUICK_ACCENT.neutral
                 }`}
               >
@@ -565,22 +771,36 @@ export const App: React.FC = () => {
               type="button"
               onClick={() => openPanel('settings', 'quick')}
               title={tr(lang, 'Edit Quick Bar shortcuts', 'Muokkaa pikapalkkia')}
-              className="bg-[#12141A] border border-[#1E222D] hover:border-[#B8FF00] hover:text-[#B8FF00] hover:bg-[#1D2808] rounded-[14px] px-2.5 py-1 text-[11.5px] font-semibold text-[#969EAE] cursor-pointer transition-colors"
+              className="bg-[#12141A] border border-[#1E222D] hover:border-[#B8FF00] hover:text-[#B8FF00] hover:bg-[#1D2808] rounded-[14px] px-2.5 py-1 text-[11px] font-semibold text-[#969EAE] cursor-pointer transition-colors"
             >
               {tr(lang, '✎ Edit', '✎ Muokkaa')}
             </button>
           </div>
         )}
 
-        {/* 4. Wide Desktop Chat Stream */}
+        {/* 3. Wide Desktop Chat Stream (with Android-style inline collapsible Steps inside the flow!) */}
         <main className="flex-1 min-h-0 flex flex-col select-text">
           <ChatView
             lang={lang}
             messages={messages}
-            empty={emptyChatPlaceholder}
+            empty={emptyChatHero}
+            footer={
+              steps.length > 0 ? (
+                <div className="pt-1">
+                  <InlineSteps lang={lang} steps={steps} busy={busy} onOpenSidePanel={() => openPanel('steps')} />
+                </div>
+              ) : undefined
+            }
             onOpenSavedTrace={() => openPanel('steps')}
           />
         </main>
+
+        {/* 4. Subtle 1-line Android live status ribbon (only visible while actively listening/thinking/speaking/error!) */}
+        {messages.length > 0 && liveStatusText && (
+          <div className={`px-2 text-[12px] font-semibold truncate shrink-0 ${stateColor}`}>
+            {liveStatusText}
+          </div>
+        )}
 
         {/* 5. Circular Composer Dock */}
         <footer className="pt-2 border-t border-[#1E222D] flex items-end gap-2 shrink-0">

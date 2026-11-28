@@ -6,6 +6,7 @@ import { tr } from '../lib/lang';
 interface ChatViewProps {
   lang: LangCode;
   messages: ChatMessage[];
+  footer?: React.ReactNode;
   onOpenSavedTrace: (traceKey: string) => void;
   onSpeakMessage?: (text: string) => void;
 }
@@ -204,6 +205,7 @@ const MarkdownText: React.FC<{ text: string }> = ({ text }) => {
 export const ChatView: React.FC<ChatViewProps> = ({
   lang,
   messages,
+  footer,
   onOpenSavedTrace,
   onSpeakMessage,
 }) => {
@@ -217,7 +219,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     if (nearBottom || messages.length <= 2) {
       el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
     }
-  }, [messages]);
+  }, [messages, footer]);
 
   const copyMessage = (e: React.MouseEvent, msg: ChatMessage) => {
     e.stopPropagation();
@@ -349,6 +351,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           </div>
         );
       })}
+      {footer}
     </div>
   );
 };

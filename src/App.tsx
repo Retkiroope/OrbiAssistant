@@ -4,6 +4,7 @@ import {
   History,
   Home,
   Mic,
+  Minimize2,
   Plus,
   Settings as SettingsIcon,
   Square,
@@ -31,7 +32,7 @@ import { runFastCommand } from './lib/fastCommands';
 import { formatMmSs, formatTokens, nowTimeStamp, tr } from './lib/lang';
 import { OrbiOrb } from './components/OrbiOrb';
 import { QuickBar } from './components/QuickBar';
-import { ActivityDrawer } from './components/ActivityDrawer';
+import { InlineSteps } from './components/InlineSteps';
 import { ChatView } from './components/ChatView';
 import { SidePanel } from './components/SidePanel';
 import { SplashOverlay } from './components/SplashOverlay';
@@ -188,12 +189,12 @@ export function App() {
   const [orbState, setOrbState] = useState<OrbState>('idle');
   const [statusSub, setStatusSub] = useState('');
   const [busy, setBusy] = useState(false);
-  const [compactOrb, setCompactOrb] = useState(false);
+  const [compactPopup, setCompactPopup] = useState(false);
+  const [copiedPopup, setCopiedPopup] = useState(false);
   const [audioLevel, setAudioLevel] = useState(0);
   const [clockText, setClockText] = useState(nowTimeStamp());
 
   const [liveSteps, setLiveSteps] = useState<StepItem[]>([]);
-  const [stepsExpanded, setStepsExpanded] = useState(false);
   const [viewingTrace, setViewingTrace] = useState<SavedTrace | null>(null);
 
   const [sideOpen, setSideOpen] = useState(false);
@@ -1031,7 +1032,9 @@ export function App() {
                 audioLevel={audioLevel}
                 reducedMotion={config.reducedMotion}
                 glowIntensity={config.orbGlowIntensity}
-                interactive={false}
+                tooltip={tr(lang, 'Hold to talk', 'Pidä pohjassa ja puhu')}
+                onPress={startListening}
+                onRelease={stopListening}
               />
               <span className="text-[15px] font-extrabold tracking-[1.6px] text-[#F1F3F7]">ORBI</span>
               <button
@@ -1086,6 +1089,19 @@ export function App() {
               }`}
             >
               {config.voiceMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSideOpen(false);
+                setCompactPopup(true);
+              }}
+              title={tr(lang, 'Switch to compact floating popup', 'Vaihda kompaktiin kelluvaan popupiin')}
+              className="bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00]/60 hover:text-[#B8FF00] rounded-[12px] px-2.5 h-[28px] text-[11px] font-semibold text-[#969EAE] inline-flex items-center gap-1 cursor-pointer transition-colors"
+            >
+              <Minimize2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{tr(lang, 'Popup', 'Popup')}</span>
             </button>
 
             <button
@@ -1182,27 +1198,14 @@ export function App() {
           </div>
         </header>
 
-        {/* 2. Main Body — Adaptive Android Empty-Chat Hero vs Active Chat Stream */}
+        {/* 2. Main Body — Clean Android Empty-Chat Orb vs Full-Height Active Chat Stream */}
         <div className="flex-1 min-h-0 flex flex-col px-3 sm:px-4 pt-2.5 pb-2 gap-2">
-          {/* Inline Live Activity Steps Drawer (visible when busy or steps exist) */}
-          <ActivityDrawer
-            lang={lang}
-            steps={liveSteps}
-            busy={busy}
-            expanded={stepsExpanded}
-            onToggle={() => setStepsExpanded((v) => !v)}
-            onPopOut={() => {
-              setViewingTrace(null);
-              openPanel('steps');
-            }}
-          />
-
           {!hasConversation ? (
-            /* Android EmptyChatHero: Centered Luminous 132px Orb + Greeting + Instant Chips */
+            /* Android EmptyChatHero: Centered Luminous 112px Orb + Greeting + Instant Chips */
             <div className="flex-1 min-h-0 overflow-y-auto flex flex-col items-center justify-center text-center px-4 py-6 gap-4">
               <OrbiOrb
                 state={orbState}
-                size={132}
+                size={112}
                 audioLevel={audioLevel}
                 reducedMotion={config.reducedMotion}
                 glowIntensity={config.orbGlowIntensity}
@@ -1212,7 +1215,7 @@ export function App() {
               />
 
               <div className="flex flex-col items-center gap-1.5 max-w-md">
-                <h1 className={`text-[24px] font-extrabold tracking-tight ${heroTitleColor}`}>
+                <h1 className={`text-[22px] font-extrabold tracking-tight ${heroTitleColor}`}>
                   {orbState === 'idle'
                     ? tr(lang, 'Ready when you are.', 'Valmis kun sinä olet.')
                     : heroTitleText}
@@ -1221,16 +1224,13 @@ export function App() {
                   {statusSub ||
                     tr(
                       lang,
-                      `Hold the orb or ${config.talkKeyLabel} to speak, or type a message below.`,
-                      `Pidä Orbia tai ${config.talkKeyLabel} pohjassa puhuaksesi, tai kirjoita alle.`
+                      `Hold the orb, ${config.talkKeyLabel}, or the mic to talk.`,
+                      `Pidä Orbia, ${config.talkKeyLabel}-näppäintä tai mikrofonia pohjassa.`
                     )}
                 </p>
               </div>
 
               <div className="pt-2 flex flex-col items-center gap-2 w-full">
-                <div className="text-[10px] font-bold uppercase tracking-[1.4px] text-[#646C7C]">
-                  {tr(lang, 'INSTANT COMMANDS', 'PIKAKOMENNOT')}
-                </div>
                 <QuickBar
                   lang={lang}
                   items={quickItems}
@@ -1249,43 +1249,24 @@ export function App() {
                   onRemoveTimer={(id) => setTimers((prev) => prev.filter((tm) => tm.id !== id))}
                 />
               </div>
+
+              {liveSteps.length > 0 && (
+                <div className="w-full max-w-lg text-left">
+                  <InlineSteps
+                    lang={lang}
+                    steps={liveSteps}
+                    busy={busy}
+                    onOpenSidePanel={() => {
+                      setViewingTrace(null);
+                      openPanel('steps');
+                    }}
+                  />
+                </div>
+              )}
             </div>
           ) : (
-            /* Active Chat Layout: Slim Status Strip + Quick Bar + Seamless Chat Stream */
+            /* Active Chat Layout: Slim Quick Bar + Seamless Chat Stream (no bulky Ready box!) */
             <>
-              <section className="bg-[#12141A] border border-[#1E222D] rounded-[18px] px-3 py-2 flex items-center gap-3 shrink-0">
-                <OrbiOrb
-                  state={orbState}
-                  size={compactOrb ? 42 : 52}
-                  audioLevel={audioLevel}
-                  reducedMotion={config.reducedMotion}
-                  glowIntensity={config.orbGlowIntensity}
-                  tooltip={tr(lang, 'Hold to talk', 'Pidä pohjassa ja puhu')}
-                  onPress={startListening}
-                  onRelease={stopListening}
-                />
-                <div className="flex-1 min-w-0">
-                  <div className={`text-[15px] font-extrabold leading-tight ${heroTitleColor}`}>
-                    {heroTitleText}
-                  </div>
-                  <div className="text-[11px] font-medium text-[#969EAE] truncate">
-                    {statusSub ||
-                      tr(
-                        lang,
-                        `Hold orb or ${config.talkKeyLabel} to speak`,
-                        `Pidä Orbia tai ${config.talkKeyLabel} pohjassa puhuaksesi`
-                      )}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setCompactOrb((v) => !v)}
-                  className="bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00]/50 hover:text-[#F1F3F7] rounded-[10px] px-2.5 py-1 text-[11px] font-semibold text-[#969EAE] cursor-pointer transition-colors"
-                >
-                  {compactOrb ? tr(lang, 'Expand', 'Laajenna') : tr(lang, 'Compact', 'Kompakti')}
-                </button>
-              </section>
-
               <QuickBar
                 lang={lang}
                 items={quickItems}
@@ -1306,6 +1287,19 @@ export function App() {
               <ChatView
                 lang={lang}
                 messages={messages}
+                footer={
+                  liveSteps.length > 0 ? (
+                    <InlineSteps
+                      lang={lang}
+                      steps={liveSteps}
+                      busy={busy}
+                      onOpenSidePanel={() => {
+                        setViewingTrace(null);
+                        openPanel('steps');
+                      }}
+                    />
+                  ) : undefined
+                }
                 onOpenSavedTrace={(traceKey) => {
                   const found = savedTraces.find((t) => t.key === traceKey) || null;
                   if (found) {
@@ -1315,6 +1309,12 @@ export function App() {
                 }}
                 onSpeakMessage={(text) => speakText(text, lang)}
               />
+
+              {orbState !== 'idle' && (
+                <div className={`px-2 text-[12px] font-semibold truncate shrink-0 ${heroTitleColor}`}>
+                  {statusSub || heroTitleText}
+                </div>
+              )}
             </>
           )}
         </div>
@@ -1478,6 +1478,151 @@ export function App() {
           updateConfig({ remotePin: pin });
         }}
       />
+
+      {/* Android-style Floating Compact Popup Mode */}
+      {compactPopup && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex items-end justify-end p-5"
+          onClick={() => setCompactPopup(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`w-full max-w-[440px] max-h-[360px] flex flex-col bg-[#0E1015] border rounded-[22px] p-3.5 gap-2.5 shadow-2xl orbi-fade-in ${
+              orbState === 'thinking'
+                ? 'border-[#FFB020]/60'
+                : orbState === 'speaking'
+                  ? 'border-[#38BDF8]/55'
+                  : 'border-[#B8FF00]/50'
+            }`}
+          >
+            <div className="flex items-center gap-2 shrink-0">
+              <OrbiOrb
+                state={orbState}
+                size={28}
+                audioLevel={audioLevel}
+                reducedMotion={config.reducedMotion}
+                glowIntensity={config.orbGlowIntensity}
+                tooltip={tr(lang, 'Hold to talk', 'Pidä pohjassa ja puhu')}
+                onPress={startListening}
+                onRelease={stopListening}
+              />
+              <span className="text-[14px] font-extrabold tracking-[1.4px] text-[#F1F3F7]">ORBI</span>
+              <span className="text-[11.5px] font-semibold text-[#B8FF00] truncate flex-1">
+                {currentModelMeta.shortLabel}
+              </span>
+              <button
+                type="button"
+                onClick={() => updateConfig({ voiceMuted: !config.voiceMuted })}
+                className={`w-[28px] h-[28px] rounded-full border flex items-center justify-center cursor-pointer ${
+                  config.voiceMuted
+                    ? 'bg-[#2C1218] border-[#FF5A6E]/50 text-[#FF5A6E]'
+                    : 'bg-[#191C24] border-[#2B3140] text-[#969EAE] hover:text-[#F1F3F7]'
+                }`}
+              >
+                {config.voiceMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => setCompactPopup(false)}
+                className="h-[28px] px-2.5 rounded-full bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00] hover:text-[#B8FF00] text-[11px] font-bold text-[#F1F3F7] cursor-pointer"
+              >
+                {tr(lang, 'Expand', 'Laajenna')}
+              </button>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-2">
+              {orbState !== 'idle' && (
+                <div className={`text-[12px] font-semibold ${heroTitleColor}`}>{statusSub || heroTitleText}</div>
+              )}
+              {liveSteps.length > 0 && <InlineSteps lang={lang} steps={liveSteps} busy={busy} compact />}
+              {(() => {
+                const lastAns = [...messages].reverse().find((m) => m.role === 'jarvis');
+                const lastUsr = [...messages].reverse().find((m) => m.role === 'user');
+                if (!lastAns) {
+                  return (
+                    <div className="py-5 text-center text-[12.5px] text-[#969EAE]">
+                      {tr(lang, `Hold ${config.talkKeyLabel} or the mic to talk`, `Pidä ${config.talkKeyLabel} tai mikrofonia pohjassa`)}
+                    </div>
+                  );
+                }
+                return (
+                  <div className="flex flex-col gap-1.5">
+                    {lastUsr && (
+                      <div className="self-end max-w-[85%] bg-[#1D2808] border border-[#B8FF00]/35 rounded-[14px] rounded-br-[4px] px-3 py-1.5 text-[12.5px] text-[#F1F3F7]">
+                        {lastUsr.text}
+                      </div>
+                    )}
+                    <div className="bg-[#12141A] border border-[#1E222D] rounded-[14px] rounded-bl-[4px] px-3 py-2 flex flex-col gap-1">
+                      <div className="text-[13px] text-[#F1F3F7] whitespace-pre-wrap leading-relaxed">
+                        {lastAns.text}
+                      </div>
+                      <div className="flex items-center justify-between pt-0.5">
+                        <span className="text-[10.5px] text-[#646C7C]">{lastAns.model || 'Orbi'}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(lastAns.text).catch(() => {});
+                            setCopiedPopup(true);
+                            window.setTimeout(() => setCopiedPopup(false), 1200);
+                          }}
+                          className="text-[10.5px] font-semibold text-[#969EAE] hover:text-[#B8FF00] cursor-pointer"
+                        >
+                          {copiedPopup ? tr(lang, 'Copied ✓', 'Kopioitu ✓') : tr(lang, 'Copy', 'Kopioi')}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+
+            <div className="flex items-end gap-1.5 shrink-0 pt-1">
+              <textarea
+                rows={1}
+                value={inputText}
+                onChange={(e) => setInputText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    submitPrompt(inputText, false);
+                  }
+                }}
+                placeholder={tr(lang, 'Message Orbi…', 'Viesti Orbille…')}
+                className="flex-1 min-w-0 min-h-[38px] max-h-20 resize-none bg-[#12141A] border border-[#2B3140] focus:border-[#B8FF00] rounded-[19px] px-3.5 py-2 text-[13px] text-[#F1F3F7] placeholder-[#646C7C] outline-none leading-snug"
+              />
+              <button
+                type="button"
+                onClick={() => (orbState === 'listening' ? stopListening() : startListening())}
+                className={`h-[38px] w-[38px] rounded-full border flex items-center justify-center cursor-pointer shrink-0 ${
+                  orbState === 'listening'
+                    ? 'bg-[#B8FF00] border-[#B8FF00] text-[#0A0B0E]'
+                    : 'bg-[#191C24] border-[#2B3140] text-[#B8FF00] hover:border-[#B8FF00]'
+                }`}
+              >
+                <Mic className="w-4 h-4" />
+              </button>
+              {busy ? (
+                <button
+                  type="button"
+                  onClick={handleCancel}
+                  className="h-[38px] w-[38px] rounded-full bg-[#2C1218] border border-[#FF5A6E] text-[#FF5A6E] flex items-center justify-center cursor-pointer shrink-0"
+                >
+                  <Square className="w-3.5 h-3.5 fill-current" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => submitPrompt(inputText, false)}
+                  disabled={!inputText.trim()}
+                  className="h-[38px] w-[38px] rounded-full bg-[#B8FF00] hover:bg-[#C9FF3A] disabled:bg-[#191C24] disabled:text-[#646C7C] disabled:border disabled:border-[#2B3140] text-[#0A0B0E] flex items-center justify-center cursor-pointer shrink-0"
+                >
+                  <ArrowUp className="w-4 h-4 stroke-[2.5]" />
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
