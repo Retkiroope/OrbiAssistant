@@ -3,6 +3,7 @@
 // while keeping silky WebView2 Tactile Nocturne graphics and animations.
 import React, { useCallback, useEffect, useState } from 'react';
 import { Icon } from './icons';
+import { QuickBarBuilder } from './components/QuickBarBuilder';
 import { tr } from './lib/lang';
 import type { Engine, ChatSummary, Home, QuickItem, Settings, Usage } from './bridge';
 import type { LangCode, StepItem } from './types';
@@ -148,8 +149,9 @@ const SettingsBody: React.FC<{
   onMute: () => void;
   quick: QuickItem[];
   onQuick: (items: QuickItem[]) => void;
+  onRunCommand?: (cmd: string) => void;
   initialSub?: SettingsSubTab;
-}> = ({ engine, lang, muted, onLang, onMute, quick, onQuick, initialSub = 'general' }) => {
+}> = ({ engine, lang, muted, onLang, onMute, quick, onQuick, onRunCommand, initialSub = 'general' }) => {
   const [sub, setSub] = useState<SettingsSubTab>(initialSub);
   const [s, setS] = useState<Settings | null>(null);
   const [capturing, setCapturing] = useState(false);
@@ -435,74 +437,12 @@ const SettingsBody: React.FC<{
       )}
 
       {sub === 'quick' && (
-        <div className="flex flex-col gap-3 orbi-fade-in">
-          <div>
-            <SectionLabel>{tr(lang, 'QUICK BAR SHORTCUTS', 'PIKAPALKIN PAINIKKEET')}</SectionLabel>
-            <Card>
-              <div className="text-[12px] text-[#969EAE]">
-                {tr(
-                  lang,
-                  'One-click shortcuts shown right above your chat. Chain commands with commas or "and".',
-                  'Yhden klikkauksen pikakomennot chatin yläpuolella.'
-                )}
-              </div>
-              <div className="flex flex-col gap-2">
-                {items.map((it, i) => (
-                  <div key={it.id} className="flex gap-1.5 items-center">
-                    <input
-                      value={it.label}
-                      onChange={(e) =>
-                        setItems(items.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))
-                      }
-                      onBlur={() => void saveItems(items)}
-                      className={`${inputCls} w-[96px]`}
-                      placeholder={tr(lang, 'Label', 'Nimi')}
-                    />
-                    <input
-                      value={it.cmd}
-                      onChange={(e) =>
-                        setItems(items.map((x, j) => (j === i ? { ...x, cmd: e.target.value } : x)))
-                      }
-                      onBlur={() => void saveItems(items)}
-                      className={`${inputCls} flex-1 min-w-0`}
-                      placeholder={tr(lang, 'Command', 'Komento')}
-                    />
-                    <select
-                      value={it.accent}
-                      onChange={(e) =>
-                        void saveItems(
-                          items.map((x, j) => (j === i ? { ...x, accent: e.target.value as QuickItem['accent'] } : x))
-                        )
-                      }
-                      className={`${inputCls} w-[76px] px-1.5`}
-                    >
-                      {['neutral', 'lime', 'amber', 'cyan'].map((a) => (
-                        <option key={a} value={a} className="bg-[#12141A]">
-                          {a}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() => void saveItems(items.filter((_, j) => j !== i))}
-                      className="w-8 h-8 rounded-[10px] hover:bg-[#191C24] text-[#969EAE] hover:text-[#FF5A6E] flex items-center justify-center cursor-pointer shrink-0"
-                    >
-                      <Icon name="trash" size={15} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-              <Btn
-                primary
-                onClick={() =>
-                  setItems([...items, { id: `q_${Date.now()}`, label: '', cmd: '', accent: 'lime' }])
-                }
-              >
-                + {tr(lang, 'Add shortcut', 'Lisää pikakomento')}
-              </Btn>
-            </Card>
-          </div>
-        </div>
+        <QuickBarBuilder
+          lang={lang}
+          items={items}
+          onSave={(next) => void saveItems(next)}
+          onTest={onRunCommand}
+        />
       )}
     </div>
   );
@@ -889,6 +829,7 @@ export const DesktopSidePanel: React.FC<{
   onLang: (l: LangCode) => void;
   onMute: () => void;
   onQuick: (items: QuickItem[]) => void;
+  onRunCommand?: (cmd: string) => void;
   onOpenChat: (id: string) => void;
 }> = ({
   open,
@@ -904,6 +845,7 @@ export const DesktopSidePanel: React.FC<{
   onLang,
   onMute,
   onQuick,
+  onRunCommand,
   onOpenChat,
 }) => {
   const tabs: Array<{ id: PanelTab; label: string }> = [
@@ -963,6 +905,7 @@ export const DesktopSidePanel: React.FC<{
             onMute={onMute}
             quick={quick}
             onQuick={onQuick}
+            onRunCommand={onRunCommand}
             initialSub={settingsSub}
           />
         )}

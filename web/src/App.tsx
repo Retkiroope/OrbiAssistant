@@ -900,6 +900,7 @@ export const App: React.FC = () => {
           onLang={setLang}
           onMute={toggleMute}
           onQuick={setQuick}
+          onRunCommand={(cmd) => void send(cmd)}
           onOpenChat={openChat}
         />
       )}
