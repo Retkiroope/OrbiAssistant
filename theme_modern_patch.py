@@ -208,9 +208,8 @@ QPushButton#langPillBtn {{
     background: #191C24;
     border: 1px solid #2B3140;
     border-radius: 10px;
-    padding: 0 10px;
-    min-height: 28px;
-    max-height: 28px;
+    padding: 4px 10px;
+    min-height: 24px;
     font-size: 11px;
     font-weight: 800;
     color: #B8FF00;
@@ -221,11 +220,10 @@ QPushButton#langPillBtn:hover {{
 }}
 QPushButton#modelBtn {{
     background: #191C24;
-    border: 1px solid rgba(184, 255, 0, 0.40);
-    border-radius: 14px;
-    padding: 0 13px;
-    min-height: 32px;
-    max-height: 32px;
+    border: 1px solid rgba(184, 255, 0, 0.42);
+    border-radius: 15px;
+    padding: 5px 13px;
+    min-height: 26px;
     font-size: 12px;
     font-weight: 700;
     color: #F1F3F7;
@@ -237,10 +235,9 @@ QPushButton#modelBtn:hover {{
 QPushButton#costChip {{
     background: #12141A;
     border: 1px solid #1E222D;
-    border-radius: 14px;
-    padding: 0 12px;
-    min-height: 32px;
-    max-height: 32px;
+    border-radius: 15px;
+    padding: 5px 12px;
+    min-height: 26px;
     font-family: {MONO_FONT};
     font-size: 11px;
     font-weight: 600;
@@ -259,9 +256,8 @@ QFrame#topBarGroup QPushButton {{
     background: transparent;
     border: none;
     border-radius: 10px;
-    padding: 0 7px;
-    min-height: 28px;
-    max-height: 28px;
+    padding: 4px 8px;
+    min-height: 24px;
     font-size: 11px;
     font-weight: 600;
     color: #969EAE;
@@ -744,28 +740,32 @@ QPushButton#dockStopBtn:hover {{
     color: #FFFFFF;
 }}
 
-/* Collapsible Thinking & Fenced Markdown CodeBlock Cards */
+/* Collapsible Thought Process Accordion (Android Tactile Nocturne Card) */
 QFrame#thinkingCard {{
     background: transparent;
     border: none;
 }}
 QPushButton#thinkingToggle {{
-    background: transparent;
-    border: none;
-    color: #969EAE;
+    background: #191C24;
+    border: 1px solid #2B3140;
+    border-radius: 12px;
+    color: #FFB020;
     font-size: 11px;
-    font-weight: 600;
-    padding: 2px 0;
+    font-weight: 700;
+    padding: 5px 11px;
+    text-align: left;
 }}
 QPushButton#thinkingToggle:hover {{
-    color: #F1F3F7;
+    background: #222631;
+    border-color: rgba(255, 176, 32, 0.55);
+    color: #FFD073;
 }}
 QLabel#thinkingBody {{
-    background: #0D0F14;
+    background: #12141A;
     color: #969EAE;
     border: 1px solid #1E222D;
-    border-radius: 10px;
-    padding: 8px 10px;
+    border-radius: 12px;
+    padding: 9px 12px;
     font-size: 11px;
 }}
 QFrame#codeBlockCard {{
@@ -955,13 +955,13 @@ QPushButton#stepTraceCopyBtn:hover, QPushButton#stepsCopyAllBtn:hover {{
     background: #222631;
 }}
 QFrame#stepsPill {{
-    background: #12141A;
-    border: 1px solid #1E222D;
-    border-radius: 14px;
+    background: #191C24;
+    border: 1px solid #2B3140;
+    border-radius: 16px;
 }}
 QFrame#stepsPill[running="true"] {{
     background: #2B2009;
-    border-color: rgba(255, 176, 32, 0.45);
+    border: 1px solid rgba(255, 176, 32, 0.55);
 }}
 QFrame#activityCard {{
     background: #12141A;
@@ -969,11 +969,11 @@ QFrame#activityCard {{
     border-radius: 14px;
 }}
 
-/* Floating VoicePopup & TimerPopup (Android Overlay Aesthetic) */
+/* Floating VoicePopup & TimerPopup (Android AssistOverlay Aesthetic) */
 QFrame#popupCard {{
-    background: #0A0B0E;
-    border: 1px solid #2B3140;
-    border-radius: 22px;
+    background: #12141A;
+    border: 1.5px solid rgba(184, 255, 0, 0.45);
+    border-radius: 20px;
 }}
 QFrame#popupCard QLabel {{
     background: transparent;
@@ -981,9 +981,9 @@ QFrame#popupCard QLabel {{
 }}
 QLabel#popupBrand {{
     color: #F1F3F7;
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 800;
-    letter-spacing: 1.2px;
+    letter-spacing: 1.1px;
 }}
 QLabel#popupModelChip {{
     color: #969EAE;
@@ -999,10 +999,9 @@ QFrame#popupDivider {{
     border: none;
 }}
 QLabel#popupAnswerBox {{
-    background: #12141A;
-    border: 1px solid #1E222D;
-    border-radius: 16px;
-    padding: 10px 12px;
+    background: transparent;
+    border: none;
+    padding: 0;
 }}
 QPushButton#popupGhostBtn {{
     background: #191C24;
@@ -1030,5 +1029,193 @@ QPushButton#popupCloseBtn {{
 QPushButton#popupCloseBtn:hover {{
     background: #191C24;
     color: #FFFFFF;
+}}
+QPushButton#popupQuickChip {{
+    background: #191C24;
+    border: 1px solid #2B3140;
+    border-radius: 13px;
+    color: #F1F3F7;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 4px 10px;
+}}
+QPushButton#popupQuickChip:hover {{
+    background: #222631;
+    border-color: #3A4256;
+}}
+QPushButton#popupQuickChipAccent {{
+    background: #1D2808;
+    border: 1px solid rgba(184, 255, 0, 0.55);
+    border-radius: 13px;
+    color: #B8FF00;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 4px 10px;
+}}
+QPushButton#popupQuickChipAccent:hover {{
+    background: #27360B;
+    border-color: #B8FF00;
+}}
+
+/* Block-Based Quick Bar Builder & More OrbiTools Catalog (Android Parity) */
+QFrame#blockChainCanvas {{
+    background: #0D0F14;
+    border: 1px solid #2B3140;
+    border-radius: 14px;
+}}
+QFrame#chainStepChip {{
+    background: #1D2808;
+    border: 1px solid rgba(184, 255, 0, 0.55);
+    border-radius: 12px;
+}}
+QFrame#chainStepChip[custom="true"] {{
+    background: #2B2009;
+    border: 1px solid rgba(255, 176, 32, 0.55);
+}}
+QPushButton#chainStepLabel {{
+    background: transparent;
+    border: none;
+    color: #F1F3F7;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 1px 2px;
+}}
+QPushButton#chainStepLabel:hover {{
+    color: #B8FF00;
+}}
+QPushButton#chainMiniBtn, QPushButton#chainMiniClose {{
+    background: transparent;
+    border: none;
+    color: #969EAE;
+    font-size: 10px;
+    font-weight: 800;
+    padding: 1px 4px;
+    border-radius: 6px;
+}}
+QPushButton#chainMiniBtn:hover {{
+    background: rgba(255, 255, 255, 0.08);
+    color: #F1F3F7;
+}}
+QPushButton#chainMiniClose:hover {{
+    background: rgba(255, 90, 110, 0.22);
+    color: #FF5A6E;
+}}
+QPushButton#blockParamBtn {{
+    background: #12170A;
+    border: 1px solid rgba(184, 255, 0, 0.50);
+    border-radius: 14px;
+    color: #B8FF00;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 5px 11px;
+}}
+QPushButton#blockParamBtn:hover {{
+    background: #1D2808;
+    border-color: #B8FF00;
+    color: #D9FF66;
+}}
+QPushButton#blockActionBtn {{
+    background: #191C24;
+    border: 1px solid #2B3140;
+    border-radius: 14px;
+    color: #F1F3F7;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 5px 11px;
+}}
+QPushButton#blockActionBtn:hover {{
+    background: #222631;
+    border-color: rgba(184, 255, 0, 0.50);
+    color: #FFFFFF;
+}}
+QPushButton#blockPresetChip {{
+    background: #191C24;
+    border: 1px solid #2B3140;
+    border-radius: 12px;
+    color: #F1F3F7;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 12px;
+}}
+QPushButton#blockPresetChip:hover {{
+    background: #1D2808;
+    border-color: #B8FF00;
+    color: #B8FF00;
+}}
+QPushButton#moreToolsBtn {{
+    background: #191C24;
+    border: 1px dashed rgba(184, 255, 0, 0.50);
+    border-radius: 12px;
+    color: #B8FF00;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 6px 13px;
+}}
+QPushButton#moreToolsBtn:hover {{
+    background: #1D2808;
+    border-style: solid;
+    border-color: #B8FF00;
+}}
+QPushButton#subtleLinkBtn {{
+    background: transparent;
+    border: none;
+    color: #969EAE;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 6px;
+}}
+QPushButton#subtleLinkBtn:hover {{
+    color: #F1F3F7;
+}}
+QPushButton#moreCatChip {{
+    background: #191C24;
+    border: 1px solid #2B3140;
+    border-radius: 12px;
+    color: #969EAE;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 4px 10px;
+}}
+QPushButton#moreCatChip[active="true"] {{
+    background: #1D2808;
+    border-color: #B8FF00;
+    color: #B8FF00;
+    font-weight: 700;
+}}
+QFrame#moreToolCard {{
+    background: #12141A;
+    border: 1px solid #1E222D;
+    border-radius: 12px;
+}}
+QFrame#moreToolCard:hover {{
+    border-color: #2B3140;
+}}
+QPushButton#blockPinBtn {{
+    background: #191C24;
+    border: 1px solid #2B3140;
+    border-radius: 10px;
+    color: #969EAE;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 5px 10px;
+}}
+QPushButton#blockPinBtn[pinned="true"] {{
+    background: #2B2009;
+    border-color: rgba(255, 176, 32, 0.65);
+    color: #FFB020;
+    font-weight: 700;
+}}
+QPushButton#blockAddBtn {{
+    background: #1D2808;
+    border: 1px solid rgba(184, 255, 0, 0.55);
+    border-radius: 10px;
+    color: #B8FF00;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 5px 11px;
+}}
+QPushButton#blockAddBtn:hover {{
+    background: #B8FF00;
+    color: #0A0B0E;
 }}
 """

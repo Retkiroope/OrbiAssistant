@@ -181,7 +181,8 @@ class Orb(QWidget):
         p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
 
         w, h = float(self.width()), float(self.height())
-        radius = (min(w, h) / 2.0) * self._scale
+        margin = max(1.0, min(w, h) * 0.03)
+        radius = max(4.0, (min(w, h) / 2.0 - margin) * self._scale)
         center = QPointF(w / 2.0, h / 2.0)
 
         r = int(self._rgb[0])

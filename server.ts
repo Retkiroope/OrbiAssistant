@@ -104,6 +104,21 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
+// Download standalone native Python parallel-test package
+app.get('/api/download/orbi-python', async (_req, res) => {
+  const fs = await import('node:fs');
+  const candidates = [
+    path.join(__dirname, 'public', 'downloads', 'Orbi-Python-Parallel-Test.zip'),
+    path.join(__dirname, 'dist', 'downloads', 'Orbi-Python-Parallel-Test.zip'),
+  ];
+  const found = candidates.find((p) => fs.existsSync(p));
+  if (!found) {
+    res.status(404).json({ error: 'Package not found.' });
+    return;
+  }
+  res.download(found, 'Orbi-Python-Parallel-Test.zip');
+});
+
 // Sync state from UI -> server for Remote companion endpoints
 app.post('/api/remote/sync', (req, res) => {
   const { busy, model_label, messages, steps, pin } = req.body || {};

@@ -95,7 +95,14 @@ class JarvisWindow(MenusMixin, TalkMixin, QWidget):
             except Exception:
                 pass
 
-        self.popup = VoicePopup(self._popup_send, self._popup_cancel, self._popup_open, on_timeout=self._popup_timeout)
+        self.popup = VoicePopup(
+            self._popup_send,
+            self._popup_cancel,
+            self._popup_open,
+            on_timeout=self._popup_timeout,
+            on_quick_cmd=self._run_quick_cmd,
+            cfg=self.cfg,
+        )
         self.timer_popup = TimerPopup()
         self.bridge.timer_event.connect(self.timer_popup.on_event)
         skills.on_timer_event = self.bridge.timer_event.emit
@@ -141,7 +148,8 @@ class JarvisWindow(MenusMixin, TalkMixin, QWidget):
         self.setStyleSheet(STYLE)
         self.setWindowFlag(Qt.WindowStaysOnTopHint, bool(self.cfg.get("always_on_top", False)))
         self._build()
-        self.resize(470, 760)
+        self.setMinimumSize(460, 560)
+        self.resize(540, 780)
         dark_title_bar(self)
 
         self.key_timer = QTimer(self, timeout=self._poll_keys)
@@ -396,20 +404,10 @@ class JarvisWindow(MenusMixin, TalkMixin, QWidget):
         self._hero_mode_centered = True
         root.addWidget(hero)
 
-        # Live Activity Steps Drawer (collapsible real-time events)
-        self.activity_drawer = ActivityDrawer()
-        self.activity_drawer.on_open_steps = self._open_steps      # pop-out button: steps in the side panel
-        root.addWidget(self.activity_drawer)
         try:  # Quick Instant Commands & Timers Bar
             from ui_quick_bar import QuickCommandsBar
             self.quick_bar = QuickCommandsBar(self.cfg)
-
-            def _orbi_quick_cmd(cmd: str):
-                self.quick_bar.record_use(cmd)
-                if hasattr(self, '_start_prompt') and not getattr(self, 'busy', False):
-                    self._start_prompt(cmd, False)
-
-            self.quick_bar.command_triggered.connect(_orbi_quick_cmd)
+            self.quick_bar.command_triggered.connect(self._run_quick_cmd)
             root.addWidget(self.quick_bar)
         except Exception as _qe:
             print(f'  (quick bar skipped: {_qe})')
@@ -444,6 +442,11 @@ class JarvisWindow(MenusMixin, TalkMixin, QWidget):
         self.chat.log = chats.ChatLog()
         cl.addWidget(self.chat)
         root.addWidget(card, 1)
+
+        # Floating Live Activity Steps Pill right above the composer dock (Android placement)
+        self.activity_drawer = ActivityDrawer()
+        self.activity_drawer.on_open_steps = self._open_steps      # pop-out button: steps in the side panel
+        root.addWidget(self.activity_drawer)
 
         # Visible Queued Prompts Bar (shows follow-up prompts waiting while Orbi is busy)
         self.queue_bar = QFrame()
@@ -545,11 +548,11 @@ class JarvisWindow(MenusMixin, TalkMixin, QWidget):
                 self._hero_text_wrap.layout().setAlignment(self.wake_lbl, Qt.AlignLeft)
 
         if compact:
-            sz, title_pt, pad = 42, 14, (12, 6, 12, 6)
+            sz, title_pt, pad = 38, 13, (12, 5, 12, 5)
         elif want_centered:
-            sz, title_pt, pad = 132, 22, (16, 18, 16, 8)
+            sz, title_pt, pad = 116, 20, (16, 16, 16, 8)
         else:
-            sz, title_pt, pad = 54, 15, (12, 8, 12, 8)
+            sz, title_pt, pad = 46, 14, (12, 6, 12, 6)
         if self.orb.width() != sz:
             self.orb.setFixedSize(sz, sz)
         self.big.setFont(font(title_pt, 800))
@@ -566,6 +569,19 @@ class JarvisWindow(MenusMixin, TalkMixin, QWidget):
             self.big.setText(
                 t("Ready when you are.", "Valmiina auttamaan.") if want_centered else t("Ready", "Valmis")
             )
+
+    def _run_quick_cmd(self, cmd: str) -> None:
+        """Execute a Quick Bar or VoicePopup instant command and record its usage rank."""
+        cmd = (cmd or "").strip()
+        if not cmd:
+            return
+        if hasattr(self, "quick_bar"):
+            try:
+                self.quick_bar.record_use(cmd)
+            except Exception:
+                pass
+        if hasattr(self, "_start_prompt") and not getattr(self, "busy", False):
+            self._start_prompt(cmd, False)
 
     def _sync_hero_empty(self) -> None:
         """Spacious welcoming Hero when chat has no conversation yet; compact cockpit strip once talking."""
@@ -757,60 +773,73 @@ def run():
     from PySide6.QtGui import QColor, QFont, QPainter, QPixmap
     from PySide6.QtWidgets import QSplashScreen
 
+    # Crisp native Windows 125% / 150% / 200% DPI scaling without Qt integer-rounding blur
+    try:
+        QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
+    except Exception:
+        pass
+
     app = QApplication(sys.argv)
-    minimized = "--minimized" in sys.argv or bool(load_config().get("start_minimized", False))
+    boot_cfg = load_config()
+    minimized = "--minimized" in sys.argv or bool(boot_cfg.get("start_minimized", False))
 
     splash = None
     if not minimized:
         from PySide6.QtCore import QPointF, QRectF
         from PySide6.QtGui import QPen, QRadialGradient
-        pm = QPixmap(316, 184)
+        scr = app.primaryScreen()
+        dpr = max(2.0, float(scr.devicePixelRatio()) if scr is not None else 2.0)
+        W, H = 340.0, 200.0
+        pm = QPixmap(int(round(W * dpr)), int(round(H * dpr)))
         pm.fill(Qt.transparent)
         p = QPainter(pm)
-        p.setRenderHint(QPainter.Antialiasing)
-        # True rounded Tactile Nocturne splash card
-        card_rect = QRectF(4.0, 4.0, 308.0, 176.0)
-        p.setPen(QPen(QColor("#1E222D"), 1.2))
+        p.setRenderHints(QPainter.Antialiasing | QPainter.TextAntialiasing | QPainter.SmoothPixmapTransform)
+        p.scale(dpr, dpr)
+        # True rounded Tactile Nocturne splash card (crisp at 2x+ DPR)
+        card_rect = QRectF(4.0, 4.0, W - 8.0, H - 8.0)
+        p.setPen(QPen(QColor("#2B3140"), 1.25))
         p.setBrush(QColor("#12141A"))
         p.drawRoundedRect(card_rect, 22.0, 22.0)
         # Android OrbiCoreCanvas luminous emblem
-        c_pt = QPointF(158.0, 62.0)
-        bloom = QRadialGradient(c_pt, 34.0)
-        bloom.setColorAt(0.0, QColor(184, 255, 0, 82))
+        c_pt = QPointF(W / 2.0, 68.0)
+        bloom = QRadialGradient(c_pt, 38.0)
+        bloom.setColorAt(0.0, QColor(184, 255, 0, 86))
+        bloom.setColorAt(0.58, QColor(184, 255, 0, 26))
         bloom.setColorAt(1.0, QColor(184, 255, 0, 0))
         p.setPen(Qt.NoPen)
         p.setBrush(bloom)
-        p.drawEllipse(c_pt, 34.0, 34.0)
+        p.drawEllipse(c_pt, 38.0, 38.0)
         p.setBrush(Qt.NoBrush)
-        p.setPen(QPen(QColor(184, 255, 0, 220), 2.5))
-        p.drawEllipse(c_pt, 23.0, 23.0)
-        core = QRadialGradient(QPointF(154.0, 58.0), 16.0)
-        core.setColorAt(0.0, QColor(255, 255, 255, 242))
-        core.setColorAt(0.55, QColor(184, 255, 0, 235))
-        core.setColorAt(1.0, QColor(184, 255, 0, 125))
+        p.setPen(QPen(QColor(184, 255, 0, 224), 2.6))
+        p.drawEllipse(c_pt, 25.0, 25.0)
+        core = QRadialGradient(QPointF(c_pt.x() - 3.5, c_pt.y() - 3.5), 17.5)
+        core.setColorAt(0.0, QColor(255, 255, 255, 246))
+        core.setColorAt(0.52, QColor(184, 255, 0, 238))
+        core.setColorAt(1.0, QColor(184, 255, 0, 128))
         p.setPen(Qt.NoPen)
         p.setBrush(core)
-        p.drawEllipse(c_pt, 13.5, 13.5)
+        p.drawEllipse(c_pt, 14.5, 14.5)
         p.setPen(QColor("#F1F3F7"))
-        f = p.font()
-        f.setPointSize(14)
-        f.setBold(True)
-        f.setLetterSpacing(QFont.AbsoluteSpacing, 2.4)
+        f = QFont("Segoe UI Variable Text", 14)
+        f.setStyleStrategy(QFont.PreferAntialias | QFont.PreferQuality)
+        f.setWeight(QFont.ExtraBold)
+        f.setLetterSpacing(QFont.AbsoluteSpacing, 3.0)
         p.setFont(f)
-        p.drawText(0, 100, 316, 26, Qt.AlignCenter, "ORBI")
+        p.drawText(QRectF(0.0, 108.0, W, 28.0), Qt.AlignCenter, "ORBI")
         p.setPen(QColor("#969EAE"))
-        f.setPointSize(9)
-        f.setBold(False)
-        f.setLetterSpacing(QFont.AbsoluteSpacing, 0.0)
-        p.setFont(f)
-        p.drawText(0, 128, 316, 20, Qt.AlignCenter, t("Starting…", "Käynnistetään…"))
-        # Subtle electric-lime progress bar track + fill
+        f2 = QFont("Segoe UI Variable Text", 9)
+        f2.setStyleStrategy(QFont.PreferAntialias | QFont.PreferQuality)
+        f2.setWeight(QFont.Medium)
+        p.setFont(f2)
+        p.drawText(QRectF(0.0, 138.0, W, 20.0), Qt.AlignCenter, t("Starting…", "Käynnistetään…"))
+        # Electric-lime progress track + bar
         p.setPen(Qt.NoPen)
         p.setBrush(QColor("#191C24"))
-        p.drawRoundedRect(QRectF(56.0, 156.0, 204.0, 3.5), 2.0, 2.0)
+        p.drawRoundedRect(QRectF(62.0, 168.0, W - 124.0, 4.0), 2.0, 2.0)
         p.setBrush(QColor("#B8FF00"))
-        p.drawRoundedRect(QRectF(56.0, 156.0, 132.0, 3.5), 2.0, 2.0)
+        p.drawRoundedRect(QRectF(62.0, 168.0, (W - 124.0) * 0.64, 4.0), 2.0, 2.0)
         p.end()
+        pm.setDevicePixelRatio(dpr)
         splash = QSplashScreen(pm, Qt.WindowStaysOnTopHint | Qt.FramelessWindowHint)
         splash.setAttribute(Qt.WA_TranslucentBackground, True)
         splash.show()
@@ -820,9 +849,10 @@ def run():
     if splash:
         splash.finish(w)
 
-    if minimized:      # started minimized: wait on taskbar and open the compact popup showing the active model
+    if minimized:      # started minimized: wait on taskbar and optionally show the compact popup
         w.showMinimized()
-        w._show_popup_ready()
+        if w.cfg.get("popup_when_minimized", True):
+            w._show_popup_ready()
     else:
         w.show()
     sys.exit(app.exec())

@@ -34,13 +34,67 @@ def install_settings_visual_upgrade(settings_cls) -> None:
         if not theme.modern():
             return
 
-        self.setStyleSheet(theme.STYLE + "QDialog { background: #0F1115; }")
+        self.setStyleSheet(theme.STYLE + "QDialog { background: #0A0B0E; }")
         if hasattr(self, "_inner"):
             self._inner.setStyleSheet("QWidget#settingsInner { background: transparent; }")
         self.setMinimumWidth(0)
 
-        # Add compact Motion & Performance card inside the General section
+        # Add Block-Based Quick Bar & Floating Popup controls inside the General section (Android parity)
         if hasattr(self, "_card") and hasattr(self, "_switch_row"):
+            if hasattr(self, "_button_row"):
+                qb_card = self._card(t("QUICK BAR & CUSTOM INSTANT COMMANDS", "PIKAPALKKI & OMAT PIKAKOMENNOT"))
+
+                def _open_block_builder() -> None:
+                    if hasattr(self.win, "quick_bar") and hasattr(self.win.quick_bar, "open_builder"):
+                        self.win.quick_bar.open_builder()
+                    else:
+                        from ui_quick_bar import QuickBarBuilderDialog
+                        dlg = QuickBarBuilderDialog(self.cfg, self)
+                        dlg.exec()
+
+                self._button_row(
+                    qb_card,
+                    t("Block-Based Quick Bar Builder", "Lohkopohjainen pikakomentojen rakentaja"),
+                    t(
+                        "Snap verified OrbiTools blocks together and pin extra tools from More OrbiTools.",
+                        "Rakenna varmasti toimivia pikakomentoja lohkoista ja kiinnitä lisätyökaluja.",
+                    ),
+                    t("Open Block Builder", "Avaa rakentaja"),
+                    _open_block_builder,
+                    name="primary",
+                )
+
+            pop_card = self._card(t("FLOATING POPUP", "KELLUVA PONNAHDUSIKKUNA"))
+
+            def _toggle_pop_bg(on: bool) -> None:
+                self.cfg["popup_on_background"] = bool(on)
+                save_config(self.cfg)
+
+            def _toggle_pop_min(on: bool) -> None:
+                self.cfg["popup_when_minimized"] = bool(on)
+                save_config(self.cfg)
+
+            self._switch_row(
+                pop_card,
+                t("Show popup on background activity", "Näytä ponnahdusikkuna taustatoiminnoissa"),
+                t(
+                    "Automatically appears when Orbi listens, thinks, or answers in the background.",
+                    "Avautuu automaattisesti, kun Orbi kuuntelee, miettii tai vastaa taustalla.",
+                ),
+                bool(self.cfg.get("popup_on_background", True)),
+                _toggle_pop_bg,
+            )
+            self._switch_row(
+                pop_card,
+                t("Keep floating popup visible when minimized", "Pidä kelluva ikkuna näkyvissä pienennettynä"),
+                t(
+                    "Show the quick floating bar whenever you minimize Orbi (unless closed with ✕).",
+                    "Näytä nopea kelluva ikkuna kun pienennät Orbin (ellei suljettu ✕-napista).",
+                ),
+                bool(self.cfg.get("popup_when_minimized", True)),
+                _toggle_pop_min,
+            )
+
             mv = self._card(t("MOTION & PERFORMANCE", "LIIKE & SUORITUSKYKY"))
             def _toggle_reduced(on: bool) -> None:
                 self.cfg["reduced_motion"] = bool(on)
@@ -73,7 +127,7 @@ def install_settings_visual_upgrade(settings_cls) -> None:
             ms_lbl = QLabel(f"{ms_slider.value()} ms")
             ms_lbl.setFixedWidth(50)
             ms_lbl.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            ms_lbl.setStyleSheet("color: #A3E635; font-family: Consolas, monospace; font-size: 11px; font-weight: 700;")
+            ms_lbl.setStyleSheet("color: #B8FF00; font-family: 'JetBrains Mono', Consolas, monospace; font-size: 11px; font-weight: 700;")
 
             def _on_ms(val: int) -> None:
                 ms_lbl.setText(f"{val} ms")

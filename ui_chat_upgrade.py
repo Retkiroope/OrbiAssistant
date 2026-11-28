@@ -158,15 +158,17 @@ class CodeBlockWidget(QFrame):
 
 
 class CollapsibleThinking(QFrame):
-    """Animated accordion for AI reasoning text (collapsed by default)."""
+    """Animated Android-style 'Thought process · N steps' accordion (collapsed by default)."""
 
     def __init__(self, text: str, parent=None):
         super().__init__(parent)
         self.setObjectName("thinkingCard")
         self._expanded = False
-        steps = len([p for p in text.split("\n\n") if p.strip()])
-        self._label_closed = f"▸  {t(f'Thinking ({steps})', f'Ajattelu ({steps})')}"
-        self._label_open = f"▾  {t(f'Thinking ({steps})', f'Ajattelu ({steps})')}"
+        steps = max(1, len([p for p in text.split("\n\n") if p.strip()]))
+        noun_en = "step" if steps == 1 else "steps"
+        noun_fi = "vaihe" if steps == 1 else "vaihetta"
+        self._label_closed = f"✦  {t(f'Thought process · {steps} {noun_en}', f'Ajatusprosessi · {steps} {noun_fi}')}  ▾"
+        self._label_open = f"✦  {t(f'Thought process · {steps} {noun_en}', f'Ajatusprosessi · {steps} {noun_fi}')}  ▴"
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 4)

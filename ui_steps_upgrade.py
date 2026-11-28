@@ -469,8 +469,20 @@ def install_steps_visual_upgrade(steps_popup_cls, activity_drawer_cls) -> None:
         if getattr(self, "_popup", None) is not None and self._popup.isVisible():
             self._popup.sync()
 
+    def _ensure_live_timer(self):
+        tm = getattr(self, "_orbi_elapsed_timer", None)
+        if tm is None:
+            tm = QTimer(self)
+            tm.setInterval(500)
+            tm.timeout.connect(lambda: self._refresh_toggle_text(finished=False))
+            self._orbi_elapsed_timer = tm
+        return tm
+
     def upgraded_clear_steps(self):
         self._saved_view = None
+        tm = getattr(self, "_orbi_elapsed_timer", None)
+        if tm is not None and tm.isActive():
+            tm.stop()
         orig_clear(self)
 
     def upgraded_open_panel(self):
@@ -485,7 +497,7 @@ def install_steps_visual_upgrade(steps_popup_cls, activity_drawer_cls) -> None:
         row._text_lbl.setText(f"{idx}. {desc}")
         row._text_lbl.setFont(theme.font(11, 500))
         row._dur_lbl.setStyleSheet(
-            "color: #8b919d; background: transparent; font-family: Consolas, monospace; font-size: 11px;"
+            "color: #969EAE; background: transparent; font-family: 'JetBrains Mono', Consolas, monospace; font-size: 11px;"
         )
         if self.isVisible() and self.expanded:
             motion.fade_in_widget(row, ms=170)
@@ -500,32 +512,46 @@ def install_steps_visual_upgrade(steps_popup_cls, activity_drawer_cls) -> None:
             f"color: {fg}; background: {bg}; border-radius: 9px; font-size: 10px; font-weight: 800;"
         )
         if status == "running":
+            row._text_lbl.setStyleSheet("color: #FFB020; background: transparent; font-weight: 600;")
             row._dur_lbl.setText("live…")
             row._dur_lbl.setStyleSheet(
-                "color: #ffb020; background: transparent; font-family: Consolas, monospace; font-size: 11px;"
+                "color: #FFB020; background: transparent; font-family: 'JetBrains Mono', Consolas, monospace; font-size: 11px;"
             )
         elif status == "done":
+            row._text_lbl.setStyleSheet("color: #969EAE; background: transparent;")
             dur = s.get("duration", 0) or 0
             row._dur_lbl.setText(f"{dur:.1f}s" if dur > 0 else "")
             row._dur_lbl.setStyleSheet(
-                "color: #8b919d; background: transparent; font-family: Consolas, monospace; font-size: 11px;"
+                "color: #646C7C; background: transparent; font-family: 'JetBrains Mono', Consolas, monospace; font-size: 11px;"
             )
 
     def upgraded_refresh_toggle(self, finished: bool = False):
         orig_refresh(self, finished=finished)
         n = len(self.steps)
+        tm = getattr(self, "_orbi_elapsed_timer", None)
         if n == 0:
+            if tm is not None and tm.isActive():
+                tm.stop()
             return
         arrow = "▲" if self.expanded else "▼"
         skipped_count = sum(1 for s in self.steps if s["status"] == "skipped")
-        err_count = sum(1 for s in self.steps if s["status"] == "error")
         skip_note = f" · {skipped_count} skipped" if skipped_count else ""
         self.pop_btn.setText("↗")
+        elapsed = max(0.0, time.time() - (self.start_time or time.time()))
         if finished:
-            tot = round(time.time() - (self.start_time or time.time()), 1)
+            if tm is not None and tm.isActive():
+                tm.stop()
+            tot = round(elapsed, 1)
             self.toggle_btn.setText(f"✓  {n} steps · {tot}s{skip_note}  {arrow}")
         else:
-            self.toggle_btn.setText(f"●  Live Steps ({n}{skip_note})  {arrow}")
+            live_tm = _ensure_live_timer(self)
+            if not live_tm.isActive():
+                live_tm.start()
+            active = next((s for s in reversed(self.steps) if s.get("status") == "running"), self.steps[-1])
+            active_desc, _, _ = _clean_desc_and_cmd(active.get("desc", ""), active.get("cmd", ""))
+            short_desc = active_desc if len(active_desc) <= 34 else active_desc[:31].rstrip() + "…"
+            sec_s = f"{int(elapsed)}s"
+            self.toggle_btn.setText(f"●  {short_desc} · {n} steps · {sec_s}{skip_note}  {arrow}")
 
     def upgraded_toggle(self):
         if not theme.modern() or motion.REDUCED_MOTION or getattr(self, "instant", False):

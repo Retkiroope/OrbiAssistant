@@ -74,13 +74,17 @@ class TalkMixin:
                 self.popup.hide_timer.start(6000)
             elif state == "idle":
                 if self.popup.mode == "thinking":
-                    if self.isMinimized() or not self.isVisible():
+                    if (self.isMinimized() or not self.isVisible()) and self.cfg.get("popup_when_minimized", True):
                         self._show_popup_ready()
                     else:
                         self.popup.hide()
                 else:
                     self.popup.done_speaking()
-        elif state in ("listening", "thinking") and (self._in_background() or getattr(self, "_wake_cmd", False) or self.popup.mode == "ready"):
+        elif (
+            state in ("listening", "thinking")
+            and self.cfg.get("popup_on_background", True)
+            and (self._in_background() or getattr(self, "_wake_cmd", False) or self.popup.mode == "ready")
+        ):
             # busy or listening while minimized / behind a game or wake command: show popup on top
             self.popup.mode = "thinking"
             self.popup.show_status(status or title, LIME if state == "listening" else AMBER, model=cur_model)

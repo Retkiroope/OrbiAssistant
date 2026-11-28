@@ -166,7 +166,7 @@ class Api:
     def open_url(self, url):
         return self._engine.open_url(url)
 
-    # the window itself (always on top, compact popup mode, dismiss popup, size, minimize)
+    # the window itself (always on top, separate floating popup window, open main, dismiss popup, size, minimize)
     def window(self, what, value=None):
         w = self._window.get("w")
         if w is None:
@@ -179,25 +179,22 @@ class Api:
             elif what == "minimize":
                 w.minimize()
             elif what == "dismiss_popup":
-                # User closed/dismissed the popup on purpose: keep hidden until next explicit wake/open
-                self._window["dismissed"] = True
-                self._window["is_compact"] = False
-                self._window["is_minimized"] = True
-                saved = self._window.pop("saved_geo", None)
-                try:
-                    w.on_top = False
-                    if saved:
-                        w.resize(max(640, int(saved[0])), max(500, int(saved[1])))
-                except Exception:
-                    pass
-                w.minimize()
+                fn = self._window.get("hide_popup")
+                if callable(fn):
+                    fn(dismiss=True)
+            elif what == "open_main":
+                fn = self._window.get("open_main")
+                if callable(fn):
+                    fn()
+            elif what == "show_popup":
+                fn = self._window.get("show_popup")
+                if callable(fn):
+                    fn(user_initiated=True)
             elif what == "compact":
                 want = bool(value)
-                fn = self._window.get("set_compact")
+                fn = self._window.get("show_popup" if want else "open_main")
                 if callable(fn):
-                    fn(want, user_initiated=True)
-                else:
-                    w.on_top = want
+                    fn(user_initiated=True) if want else fn()
         except Exception as e:
             log(f"window({what}) failed: {e}")
             return False
@@ -255,9 +252,31 @@ def _missing(what: str) -> None:
         pass
 
 
+def _work_area_bottom_right(width: int, height: int) -> tuple[int, int] | None:
+    """Compute bottom-right coordinates above the Windows taskbar using a private WinDLL with explicit argtypes."""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        user32.SystemParametersInfoW.argtypes = [
+            wintypes.UINT, wintypes.UINT, ctypes.c_void_p, wintypes.UINT,
+        ]
+        user32.SystemParametersInfoW.restype = wintypes.BOOL
+        rect = wintypes.RECT()
+        if user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(rect), 0):
+            tx = max(rect.left + 16, rect.right - int(width) - 20)
+            ty = max(rect.top + 16, rect.bottom - int(height) - 20)
+            return int(tx), int(ty)
+    except Exception:
+        pass
+    return None
+
+
 def run() -> None:
     _hooks()
-    log('start')
+    log("start")
     try:
         import webview
     except ImportError:
@@ -271,79 +290,201 @@ def run() -> None:
 
     from orbi_engine import Engine
 
-    window_box = {"is_minimized": False, "is_compact": False, "dismissed": False}
-    ready = threading.Event()
+    POPUP_W, POPUP_H = 440, 380
+    MAIN_TITLE = "Orbi"
+    POPUP_TITLE = "Orbi Quick Popup"
+
+    window_box = {
+        "is_minimized": False,
+        "popup_visible": False,
+        "dismissed": False,
+        "popup_placed": False,
+    }
+    ready_main = threading.Event()
+    ready_popup = threading.Event()
     closing = threading.Event()
     emit_queue: queue.Queue = queue.Queue()
     popup_lock = threading.Lock()
 
-    def _set_compact(want: bool, user_initiated: bool = False) -> None:
-        w = window_box.get("w")
-        if w is None or closing.is_set():
+    icon_path = os.path.join(HERE, "icon.ico")
+    _icon_handles: list = []
+
+    def _style_windows(target_title: str | None = None) -> None:
+        """Apply icon.ico (async PostMessageW), dark titlebar, and Win11 native rounded corners
+        STRICTLY to our own visible Orbi top-level windows (never touching hidden WebView2/COM windows)."""
+        if os.name != "nt":
+            return
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            user32 = ctypes.WinDLL("user32", use_last_error=True)
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+            IMAGE_ICON = 1
+            LR_LOADFROMFILE = 0x0010
+            LR_DEFAULTSIZE = 0x0040
+            WM_SETICON = 0x0080
+            ICON_SMALL = 0
+            ICON_BIG = 1
+
+            user32.LoadImageW.argtypes = [
+                wintypes.HINSTANCE, wintypes.LPCWSTR, wintypes.UINT,
+                ctypes.c_int, ctypes.c_int, wintypes.UINT,
+            ]
+            user32.LoadImageW.restype = wintypes.HANDLE
+
+            user32.PostMessageW.argtypes = [
+                wintypes.HWND, wintypes.UINT, ctypes.c_size_t, ctypes.c_void_p,
+            ]
+            user32.PostMessageW.restype = wintypes.BOOL
+
+            user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+            user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+            user32.IsWindowVisible.argtypes = [wintypes.HWND]
+            user32.IsWindowVisible.restype = wintypes.BOOL
+            user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+            user32.GetWindowTextW.restype = ctypes.c_int
+
+            if not _icon_handles and os.path.exists(icon_path):
+                h_small = user32.LoadImageW(None, icon_path, IMAGE_ICON, 16, 16, LR_LOADFROMFILE)
+                h_big = user32.LoadImageW(None, icon_path, IMAGE_ICON, 48, 48, LR_LOADFROMFILE) or \
+                    user32.LoadImageW(None, icon_path, IMAGE_ICON, 0, 0, LR_LOADFROMFILE | LR_DEFAULTSIZE)
+                _icon_handles.extend([h_small, h_big])
+            h_small = _icon_handles[0] if len(_icon_handles) > 0 else None
+            h_big = _icon_handles[1] if len(_icon_handles) > 1 else None
+
+            pid = kernel32.GetCurrentProcessId()
+            matches: list[tuple[int, str]] = []
+            WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+            buf = ctypes.create_unicode_buffer(128)
+            wanted = {target_title} if target_title else {MAIN_TITLE, POPUP_TITLE}
+
+            def _enum_cb(hwnd, _lparam):
+                win_pid = wintypes.DWORD(0)
+                user32.GetWindowThreadProcessId(hwnd, ctypes.byref(win_pid))
+                if win_pid.value == pid and user32.IsWindowVisible(hwnd):
+                    user32.GetWindowTextW(hwnd, buf, 128)
+                    title = buf.value
+                    if title in wanted:
+                        matches.append((hwnd, title))
+                return True
+
+            user32.EnumWindows(WNDENUMPROC(_enum_cb), 0)
+
+            dwmapi = None
+            try:
+                dwmapi = ctypes.WinDLL("dwmapi")
+                dwmapi.DwmSetWindowAttribute.argtypes = [
+                    wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
+                ]
+                dwmapi.DwmSetWindowAttribute.restype = ctypes.c_long
+            except Exception:
+                dwmapi = None
+
+            dark = ctypes.c_int(1)
+            round_pref = ctypes.c_int(2)  # DWMWCP_ROUND (Windows 11 crisp native rounded corners + shadow)
+            for hwnd, title in matches:
+                if title == MAIN_TITLE:
+                    if h_small:
+                        user32.PostMessageW(hwnd, WM_SETICON, ICON_SMALL, h_small)
+                    if h_big:
+                        user32.PostMessageW(hwnd, WM_SETICON, ICON_BIG, h_big)
+                if dwmapi is not None:
+                    for attr in (20, 19):  # DWMWA_USE_IMMERSIVE_DARK_MODE
+                        try:
+                            dwmapi.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(dark), ctypes.sizeof(dark))
+                        except Exception:
+                            pass
+                    if title == POPUP_TITLE:
+                        try:
+                            dwmapi.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(round_pref), ctypes.sizeof(round_pref))
+                        except Exception:
+                            pass
+        except Exception as e:
+            log(f"style windows failed: {e}")
+
+    def _show_popup(user_initiated: bool = False) -> None:
+        pw = window_box.get("pw")
+        if pw is None or closing.is_set():
+            return
+        with popup_lock:
+            if closing.is_set():
+                return
+            try:
+                if user_initiated:
+                    window_box["dismissed"] = False
+                if not window_box.get("popup_placed"):
+                    pos = _work_area_bottom_right(POPUP_W, POPUP_H)
+                    if pos is not None:
+                        try:
+                            pw.move(pos[0], pos[1])
+                        except Exception:
+                            pass
+                    window_box["popup_placed"] = True
+                if not window_box.get("popup_visible"):
+                    window_box["popup_visible"] = True
+                    pw.show()
+                    try:
+                        pw.on_top = True
+                    except Exception:
+                        pass
+                    threading.Timer(0.12, lambda: _style_windows(POPUP_TITLE)).start()
+                    log("popup_show")
+            except Exception as e:
+                log(f"show_popup failed: {e}")
+
+    def _hide_popup(dismiss: bool = False) -> None:
+        pw = window_box.get("pw")
+        if pw is None or closing.is_set():
             return
         with popup_lock:
             try:
-                if want:
-                    if not window_box.get("is_compact"):
-                        if "saved_geo" not in window_box:
-                            window_box["saved_geo"] = (
-                                getattr(w, "width", 1120) or 1120,
-                                getattr(w, "height", 780) or 780,
-                                getattr(w, "x", None),
-                                getattr(w, "y", None),
-                                bool(getattr(w, "on_top", False)),
-                            )
-                        window_box["is_compact"] = True
-                        window_box["is_minimized"] = False
-                        if user_initiated:
-                            window_box["dismissed"] = False
-                        try:
-                            w.restore()
-                        except Exception:
-                            pass
-                        pw, ph = 440, 310
-                        w.resize(pw, ph)
-                        w.on_top = True
-                        if os.name == "nt":
-                            try:
-                                import ctypes
-                                from ctypes import wintypes
-                                rect = wintypes.RECT()
-                                if ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(rect), 0):
-                                    tx = max(rect.left + 16, rect.right - pw - 20)
-                                    ty = max(rect.top + 16, rect.bottom - ph - 20)
-                                    w.move(int(tx), int(ty))
-                            except Exception:
-                                pass
-                        emit_queue.put({"type": "popup", "active": True})
-                else:
-                    window_box["is_compact"] = False
-                    window_box["is_minimized"] = False
-                    window_box["dismissed"] = False
-                    saved = window_box.pop("saved_geo", None)
-                    if saved:
-                        sw, sh, sx, sy, prev_top = saved
-                        w.on_top = bool(prev_top)
-                        w.resize(max(640, int(sw)), max(500, int(sh)))
-                        if sx is not None and sy is not None:
-                            try:
-                                w.move(int(sx), int(sy))
-                            except Exception:
-                                pass
-                    else:
-                        w.on_top = False
-                        w.resize(1120, 780)
-                    emit_queue.put({"type": "popup", "active": False})
+                if dismiss:
+                    window_box["dismissed"] = True
+                if window_box.get("popup_visible"):
+                    window_box["popup_visible"] = False
+                    pw.hide()
+                    log("popup_hide" + (" (dismissed)" if dismiss else ""))
             except Exception as e:
-                log(f"set_compact({want}) failed: {e}")
+                log(f"hide_popup failed: {e}")
 
-    window_box["set_compact"] = _set_compact
+    def _open_main() -> None:
+        w = window_box.get("w")
+        if w is None or closing.is_set():
+            return
+        _hide_popup(dismiss=False)
+        window_box["dismissed"] = False
+        window_box["is_minimized"] = False
+        try:
+            w.restore()
+        except Exception:
+            pass
+        try:
+            w.show()
+        except Exception:
+            pass
+        log("open_main")
+
+    window_box["show_popup"] = _show_popup
+    window_box["hide_popup"] = _hide_popup
+    window_box["open_main"] = _open_main
+
+    def _push_js(target, payload: str, label: str) -> None:
+        try:
+            target.evaluate_js(
+                f"try{{window.__orbi&&(window.__orbi.receiveBatch"
+                f"?window.__orbi.receiveBatch({payload})"
+                f":{payload}.forEach(window.__orbi.receive))}}catch(e){{}}void 0;"
+            )
+        except Exception as e:
+            log(f"emit({label}) failed: {e}")
 
     def _emit_pump() -> None:
         """Single serialized emitter thread: prevents concurrent WebView2 evaluate_js crashes on Windows."""
         while not closing.is_set():
-            if not ready.is_set():
-                ready.wait(0.2)
+            if not ready_main.is_set() and not ready_popup.is_set():
+                ready_main.wait(0.2)
                 continue
             try:
                 first = emit_queue.get(timeout=0.25)
@@ -361,23 +502,24 @@ def run() -> None:
                     batch.append(nxt)
                 except queue.Empty:
                     break
-            w = window_box.get("w")
-            if w is None or closing.is_set() or not ready.is_set():
-                continue
+            if closing.is_set():
+                break
             try:
                 payload = json.dumps(_json_safe(batch), ensure_ascii=True)
-                w.evaluate_js(
-                    f"try{{window.__orbi&&(window.__orbi.receiveBatch"
-                    f"?window.__orbi.receiveBatch({payload})"
-                    f":{payload}.forEach(window.__orbi.receive))}}catch(e){{}}void 0;"
-                )
             except Exception as e:
-                log(f"emit failed: {e}")
+                log(f"emit json failed: {e}")
+                continue
+            w = window_box.get("w")
+            if w is not None and ready_main.is_set() and not closing.is_set():
+                _push_js(w, payload, "main")
+            pw = window_box.get("pw")
+            if pw is not None and ready_popup.is_set() and not closing.is_set():
+                _push_js(pw, payload, "popup")
 
     threading.Thread(target=_emit_pump, daemon=True, name="web-emit-pump").start()
 
     def _maybe_show_background_popup(event: dict) -> None:
-        """Auto-open compact popup on background activity (listening/thinking/speaking/confirm) unless dismissed."""
+        """Auto-open the separate floating popup on background activity when main app is minimized, unless dismissed."""
         if closing.is_set():
             return
         etype = event.get("type")
@@ -393,16 +535,16 @@ def run() -> None:
             return
         if not active_bg:
             return
-        if window_box.get("dismissed") or window_box.get("is_compact"):
+        if window_box.get("dismissed") or window_box.get("popup_visible"):
             return
         if not window_box.get("is_minimized"):
             return
         if not bool(engine.cfg.get("popup_on_background", True)):
             return
-        threading.Thread(target=_set_compact, args=(True, False), daemon=True).start()
+        threading.Thread(target=_show_popup, args=(False,), daemon=True, name="popup-show").start()
 
     def emit(event: dict) -> None:
-        """Engine -> page. Thread-safe non-blocking enqueue for the single serialized emitter thread."""
+        """Engine -> windows. Thread-safe non-blocking enqueue for the single serialized emitter thread."""
         if closing.is_set():
             return
         if event.get("type") == "quit":
@@ -429,146 +571,118 @@ def run() -> None:
 
     engine.pick_folder = pick_folder
 
-    icon_path = os.path.join(HERE, "icon.ico")
-    _icon_handles = []
+    # Two independent windows:
+    # 1) Main desktop window (#orbi) — never mutated/shrunk into a popup
+    # 2) Separate frameless floating popup window (#orbi-popup) — always on top, shown only when needed
+    base_uri = pathlib.Path(DIST).as_uri()
+    main_url = base_uri + "#orbi"
+    popup_url = base_uri + "#orbi-popup"
 
-    def _apply_windows_icon() -> None:
-        """Apply icon.ico to the Win32 titlebar, taskbar, Alt+Tab, and enable dark titlebar on Windows."""
-        if os.name != "nt" or not os.path.exists(icon_path):
-            return
-        # Pure thread-safe Win32 SendMessageW (WM_SETICON small + big) + DWM dark titlebar.
-        # Never touch WinForms/CLR native.Icon from background threads (STA-only).
-        try:
-            import ctypes
-            from ctypes import wintypes
+    api_main = Api(engine, window_box)
+    api_popup = Api(engine, window_box)
 
-            user32 = ctypes.WinDLL("user32", use_last_error=True)
-            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    w = webview.create_window(
+        MAIN_TITLE,
+        main_url,
+        js_api=api_main,
+        width=1120,
+        height=780,
+        min_size=(640, 480),
+        background_color="#0A0B0E",
+        text_select=True,
+    )
 
-            IMAGE_ICON = 1
-            LR_LOADFROMFILE = 0x0010
-            LR_DEFAULTSIZE = 0x0040
-            WM_SETICON = 0x0080
-            ICON_SMALL = 0
-            ICON_BIG = 1
+    popup_pos = _work_area_bottom_right(POPUP_W, POPUP_H)
+    popup_kwargs = dict(
+        js_api=api_popup,
+        width=POPUP_W,
+        height=POPUP_H,
+        resizable=False,
+        frameless=True,
+        easy_drag=False,
+        on_top=True,
+        hidden=True,
+        background_color="#0A0B0E",
+        text_select=True,
+    )
+    if popup_pos is not None:
+        popup_kwargs["x"] = popup_pos[0]
+        popup_kwargs["y"] = popup_pos[1]
+        window_box["popup_placed"] = True
 
-            user32.LoadImageW.argtypes = [
-                wintypes.HINSTANCE, wintypes.LPCWSTR, wintypes.UINT,
-                ctypes.c_int, ctypes.c_int, wintypes.UINT,
-            ]
-            user32.LoadImageW.restype = wintypes.HANDLE
-
-            user32.SendMessageW.argtypes = [
-                wintypes.HWND, wintypes.UINT, ctypes.c_size_t, ctypes.c_void_p,
-            ]
-            user32.SendMessageW.restype = ctypes.c_ssize_t
-
-            user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
-            user32.GetWindowThreadProcessId.restype = wintypes.DWORD
-
-            if not _icon_handles:
-                h_small = user32.LoadImageW(None, icon_path, IMAGE_ICON, 16, 16, LR_LOADFROMFILE)
-                h_big = user32.LoadImageW(None, icon_path, IMAGE_ICON, 48, 48, LR_LOADFROMFILE) or \
-                    user32.LoadImageW(None, icon_path, IMAGE_ICON, 0, 0, LR_LOADFROMFILE | LR_DEFAULTSIZE)
-                _icon_handles.extend([h_small, h_big])
-            h_small, h_big = _icon_handles[0], _icon_handles[1]
-
-            pid = kernel32.GetCurrentProcessId()
-            hwnds = []
-            WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-
-            def _enum_cb(hwnd, _lparam):
-                win_pid = wintypes.DWORD(0)
-                user32.GetWindowThreadProcessId(hwnd, ctypes.byref(win_pid))
-                if win_pid.value == pid:
-                    hwnds.append(hwnd)
-                return True
-
-            user32.EnumWindows(WNDENUMPROC(_enum_cb), 0)
-
-            dwmapi = None
-            try:
-                dwmapi = ctypes.WinDLL("dwmapi")
-                dwmapi.DwmSetWindowAttribute.argtypes = [
-                    wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
-                ]
-                dwmapi.DwmSetWindowAttribute.restype = ctypes.c_long
-            except Exception:
-                dwmapi = None
-
-            dark = ctypes.c_int(1)
-            for hwnd in hwnds:
-                if h_small:
-                    user32.SendMessageW(hwnd, WM_SETICON, ICON_SMALL, h_small)
-                if h_big:
-                    user32.SendMessageW(hwnd, WM_SETICON, ICON_BIG, h_big)
-                if dwmapi is not None:
-                    for attr in (20, 19):  # DWMWA_USE_IMMERSIVE_DARK_MODE (Win11 / Win10)
-                        try:
-                            dwmapi.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(dark), ctypes.sizeof(dark))
-                        except Exception:
-                            pass
-        except Exception as e:
-            log(f"apply icon failed: {e}")
-
-    # opened from disk as one self-contained file; "#orbi" tells the page it runs inside the Orbi window
-    url = pathlib.Path(DIST).as_uri() + "#orbi"
-    w = webview.create_window("Orbi", url, js_api=Api(engine, window_box), width=1120, height=780, min_size=(360, 180),
-                              background_color="#0A0B0E", text_select=True)
+    pw = webview.create_window(POPUP_TITLE, popup_url, **popup_kwargs)
     window_box["w"] = w
+    window_box["pw"] = pw
 
-    def on_shown():
-        _apply_windows_icon()
-        threading.Timer(0.25, _apply_windows_icon).start()
+    def on_main_shown():
+        _style_windows(MAIN_TITLE)
+        threading.Timer(0.25, lambda: _style_windows(MAIN_TITLE)).start()
 
-    def on_loaded():
-        _apply_windows_icon()
-        ready.set()
+    def on_main_loaded():
+        _style_windows(MAIN_TITLE)
+        ready_main.set()
+        log("main_loaded")
         if engine.cfg.get("start_minimized", False):
+            window_box["is_minimized"] = True
+            threading.Timer(0.25, lambda: w.minimize()).start()
             if engine.cfg.get("popup_when_minimized", False):
-                threading.Timer(0.25, lambda: _set_compact(True, False)).start()
-            else:
-                window_box["is_minimized"] = True
-                threading.Timer(0.25, lambda: w.minimize()).start()
+                threading.Timer(0.45, lambda: _show_popup(False)).start()
 
-    def on_minimized():
+    def on_popup_loaded():
+        ready_popup.set()
+        log("popup_loaded")
+
+    def on_main_minimized():
         if closing.is_set():
             return
-        if window_box.get("dismissed"):
-            window_box["is_minimized"] = True
-            return
-        if engine.cfg.get("popup_when_minimized", False) and not window_box.get("is_compact"):
-            threading.Thread(target=_set_compact, args=(True, False), daemon=True).start()
-            return
         window_box["is_minimized"] = True
+        if window_box.get("dismissed"):
+            return
+        if engine.cfg.get("popup_when_minimized", False) and not window_box.get("popup_visible"):
+            threading.Thread(target=_show_popup, args=(False,), daemon=True, name="popup-min").start()
 
-    def on_restored():
+    def on_main_restored():
         if closing.is_set():
             return
         window_box["is_minimized"] = False
-        if not window_box.get("is_compact"):
-            window_box["dismissed"] = False
+        window_box["dismissed"] = False
+        if window_box.get("popup_visible"):
+            threading.Thread(target=_hide_popup, args=(False,), daemon=True, name="popup-hide").start()
 
-    def on_closing():
-        """The X button. Shut the engine down in a thread (it may wait on an AI process) and never block the window."""
+    def on_popup_closing():
+        """Never destroy the separate popup while the main app is alive — just hide it and mark dismissed."""
+        if not closing.is_set():
+            _hide_popup(dismiss=True)
+            return False
+
+    def on_main_closing():
+        """The main window X button: shut engine down cleanly and tear down the popup window too."""
         if closing.is_set():
             return
         closing.set()
-        ready.clear()                      # no more evaluate_js into a closing page
+        ready_main.clear()
+        ready_popup.clear()
         emit_queue.put(None)
+        try:
+            pw.destroy()
+        except Exception:
+            pass
         t = threading.Thread(target=lambda: engine.close(), daemon=True)
         t.start()
         t.join(3)
         log("closing")
 
     if hasattr(w.events, "shown"):
-        w.events.shown += on_shown
+        w.events.shown += on_main_shown
     if hasattr(w.events, "minimized"):
-        w.events.minimized += on_minimized
+        w.events.minimized += on_main_minimized
     if hasattr(w.events, "restored"):
-        w.events.restored += on_restored
-    w.events.loaded += on_loaded
-    w.events.closing += on_closing
+        w.events.restored += on_main_restored
+    w.events.loaded += on_main_loaded
+    w.events.closing += on_main_closing
+
+    pw.events.loaded += on_popup_loaded
+    pw.events.closing += on_popup_closing
 
     start_kwargs = dict(
         gui="edgechromium" if os.name == "nt" else None,
@@ -584,7 +698,7 @@ def run() -> None:
         pass
 
     webview.start(**start_kwargs)
-    log('window closed')
+    log("window closed")
     os._exit(0)
 
 

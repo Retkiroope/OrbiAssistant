@@ -207,12 +207,128 @@ def _remove(path: str) -> None:
         pass
 
 
+class _AudioPlayer:
+    """Single dedicated persistent thread owning pygame.mixer exclusively.
+    Prevents Windows SDL2/WASAPI native access violations caused by initializing or calling
+    pygame.mixer across multiple short-lived worker threads."""
+
+    def __init__(self) -> None:
+        self._cmd_q: queue.Queue = queue.Queue()
+        self._stop_ev = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True, name="tts-audio-player")
+        self._thread.start()
+
+    def _run(self) -> None:
+        com_init = False
+        if os.name == "nt":
+            try:
+                import pythoncom
+                pythoncom.CoInitialize()
+                com_init = True
+            except Exception:
+                pass
+        pygame = None
+        mixer_ready = False
+
+        def ensure_mixer() -> bool:
+            nonlocal pygame, mixer_ready
+            if mixer_ready and pygame is not None:
+                try:
+                    if pygame.mixer.get_init():
+                        return True
+                except Exception:
+                    mixer_ready = False
+            try:
+                import pygame as _pg
+                pygame = _pg
+                if not pygame.mixer.get_init():
+                    pygame.mixer.init()
+                mixer_ready = bool(pygame.mixer.get_init())
+            except Exception:
+                mixer_ready = False
+            return mixer_ready
+
+        try:
+            while True:
+                cmd = self._cmd_q.get()
+                if cmd is None:
+                    break
+                kind = cmd[0]
+                if kind == "warmup":
+                    ensure_mixer()
+                elif kind == "stop":
+                    if mixer_ready and pygame is not None:
+                        try:
+                            if pygame.mixer.get_init():
+                                pygame.mixer.music.stop()
+                        except Exception:
+                            pass
+                elif kind == "play_bytes":
+                    _, data, done_ev, err_box = cmd
+                    try:
+                        if not self._stop_ev.is_set():
+                            if not ensure_mixer():
+                                raise RuntimeError("Audio mixer unavailable")
+                            pygame.mixer.music.load(io.BytesIO(data))
+                            pygame.mixer.music.play()
+                            while not self._stop_ev.is_set():
+                                if not pygame.mixer.get_init() or not pygame.mixer.music.get_busy():
+                                    break
+                                time.sleep(0.025)
+                            if pygame.mixer.get_init():
+                                pygame.mixer.music.stop()
+                    except Exception as e:
+                        err_box.append(e)
+                    finally:
+                        done_ev.set()
+        finally:
+            if com_init:
+                try:
+                    import pythoncom
+                    pythoncom.CoUninitialize()
+                except Exception:
+                    pass
+
+    def warm_up(self) -> None:
+        self._cmd_q.put(("warmup",))
+
+    def stop(self) -> None:
+        self._stop_ev.set()
+        self._cmd_q.put(("stop",))
+
+    def play_bytes(self, data: bytes) -> None:
+        self._stop_ev.clear()
+        done_ev = threading.Event()
+        err_box: list[Exception] = []
+        self._cmd_q.put(("play_bytes", data, done_ev, err_box))
+        done_ev.wait()
+        if err_box:
+            raise err_box[0]
+
+
+_AUDIO_PLAYER = _AudioPlayer()
+
+
+def _edge_fetch_bytes(text: str, voice_id: str, rate: str) -> bytes:
+    """Synthesize text with edge_tts directly into in-memory MP3 bytes (no temp files or disk locks)."""
+    import asyncio
+    import edge_tts
+
+    async def _fetch() -> bytes:
+        buf = bytearray()
+        async for chunk in edge_tts.Communicate(text, voice_id, rate=rate).stream():
+            if chunk.get("type") == "audio":
+                buf.extend(chunk["data"])
+        return bytes(buf)
+
+    return asyncio.run(_fetch())
+
+
 class Voice:
     def __init__(self, cfg: dict, muted: bool = False):
         self.cfg = cfg
         self.muted = muted
         self._lock = threading.Lock()
-        self._mixer_lock = threading.Lock()
         self._stop = False
         self._gen = 0
         self._sample_cache: dict[tuple[str, str, str], bytes] = {}
@@ -222,10 +338,7 @@ class Voice:
     def warm_up(self) -> None:
         """Load the sound player and the voice package at start, not on the first answer (saves ~1 s)."""
         try:
-            import pygame
-            with self._mixer_lock:
-                if not pygame.mixer.get_init():
-                    pygame.mixer.init()
+            _AUDIO_PLAYER.warm_up()
             import edge_tts  # noqa: F401
         except Exception:
             pass
@@ -235,10 +348,7 @@ class Voice:
         self._gen += 1
         self._stop = True
         try:
-            import pygame
-            with self._mixer_lock:
-                if pygame.mixer.get_init():
-                    pygame.mixer.music.stop()
+            _AUDIO_PLAYER.stop()
         except Exception:
             pass
 
@@ -272,17 +382,7 @@ class Voice:
         audio = self._sample_cache.get(key)
         if audio is None and self.cfg.get("tts_engine", "edge") == "edge":
             try:
-                import asyncio
-                import edge_tts
-
-                async def _fetch():
-                    buf = bytearray()
-                    async for chunk in edge_tts.Communicate(text, voice_name, rate=rate).stream():
-                        if chunk.get("type") == "audio":
-                            buf.extend(chunk["data"])
-                    return bytes(buf)
-
-                audio = asyncio.run(_fetch())
+                audio = _edge_fetch_bytes(text, voice_name, rate)
                 if audio:
                     self._sample_cache[key] = audio
             except Exception as e:
@@ -298,18 +398,7 @@ class Voice:
                 return
             self._stop = False
             try:
-                import pygame
-                with self._mixer_lock:
-                    if not pygame.mixer.get_init():
-                        pygame.mixer.init()
-                    pygame.mixer.music.load(io.BytesIO(audio))
-                    pygame.mixer.music.play()
-                while not self._stop and self._gen == gen:
-                    with self._mixer_lock:
-                        busy = pygame.mixer.get_init() and pygame.mixer.music.get_busy()
-                    if not busy:
-                        break
-                    time.sleep(0.03)
+                _AUDIO_PLAYER.play_bytes(audio)
             except Exception:
                 if not self._stop and self._gen == gen:
                     self._say_offline(text)
@@ -347,14 +436,10 @@ class Voice:
                 self._say_offline(chunk)
 
     def _say_edge(self, chunks, voice_name: str | None = None) -> None:
-        """Natural voice with no long wait: the first (short) piece is turned into audio and played right away,
-        and the next ones are made in the background meanwhile. chunks: an iterator of text pieces."""
-        import asyncio
-        import edge_tts
-        import pygame
-
+        """Natural voice with no long wait: the first (short) piece is turned into in-memory audio and
+        played on the single audio player thread while subsequent chunks fetch in the background."""
         import lang
-        files: queue.Queue = queue.Queue()
+        audio_q: queue.Queue = queue.Queue()
         voice_id = voice_name or lang.voice(self.cfg)
         rate = self.cfg.get("edge_rate", "+5%")
         first_len = []
@@ -365,23 +450,20 @@ class Voice:
                     break
                 if not first_len:
                     first_len.append(len(chunk))
-                fd, path = tempfile.mkstemp(suffix=".mp3")
-                os.close(fd)
                 try:
-                    comm = edge_tts.Communicate(chunk, voice_id, rate=rate)
-                    asyncio.run(comm.save(path))
+                    data = _edge_fetch_bytes(chunk, voice_id, rate)
                 except Exception as e:
-                    _remove(path)
                     self._failed_chunk = chunk
-                    files.put(e)
+                    audio_q.put(e)
                     return
-                files.put(path)
-            files.put(None)
+                if data:
+                    audio_q.put(data)
+            audio_q.put(None)
 
         threading.Thread(target=produce, daemon=True, name="tts").start()
         played = False
-        while True:   # on a stop this keeps emptying the queue, so every temp file is removed
-            item = files.get()
+        while True:
+            item = audio_q.get()
             if item is None:
                 break
             if isinstance(item, Exception):
@@ -389,33 +471,13 @@ class Voice:
                     raise item      # nothing said yet: fall back to the Windows voice
                 print(f"(natural voice stopped: {item})")
                 break
-            try:
-                if self._stop:
-                    continue        # still empty the queue so every temp file is removed
-                with self._mixer_lock:
-                    if not pygame.mixer.get_init():
-                        pygame.mixer.init()
-                    pygame.mixer.music.load(item)
-                    pygame.mixer.music.play()
-                if not played:
-                    log_timing(f"first sound after {time.monotonic() - getattr(self, '_t0', time.monotonic()):.2f} s "
-                               f"({first_len[0] if first_len else 0} chars first piece)")
-                played = True
-                while not self._stop:
-                    with self._mixer_lock:
-                        busy = pygame.mixer.get_init() and pygame.mixer.music.get_busy()
-                    if not busy:
-                        break
-                    time.sleep(0.02)
-                with self._mixer_lock:
-                    if pygame.mixer.get_init():
-                        pygame.mixer.music.stop()
-                        try:
-                            pygame.mixer.music.unload()
-                        except Exception:
-                            pass
-            finally:
-                _remove(item)
+            if self._stop:
+                continue
+            if not played:
+                log_timing(f"first sound after {time.monotonic() - getattr(self, '_t0', time.monotonic()):.2f} s "
+                           f"({first_len[0] if first_len else 0} chars first piece)")
+            played = True
+            _AUDIO_PLAYER.play_bytes(item)
 
     def _say_offline(self, text: str) -> None:
         """Thread-safe offline Windows SAPI5 fallback: never reuse a COM pyttsx3 instance across threads."""

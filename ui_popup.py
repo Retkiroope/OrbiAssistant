@@ -17,13 +17,16 @@ class VoicePopup(QWidget):
     Send / Cancel, then the answer. It doesn't take focus, so a game or app you're in stays active;
     tap the talk key to send, or click the text to edit it (then Enter sends, Esc cancels)."""
 
-    def __init__(self, on_send, on_cancel, on_open, on_timeout=None):
+    def __init__(self, on_send, on_cancel, on_open, on_timeout=None, on_quick_cmd=None, cfg=None):
         # Qt.Window (not Qt.Tool): Windows can hide Qt.Tool popups when the main window is minimized or behind a game
         super().__init__(None, Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setStyleSheet(STYLE)
         self.on_send, self.on_cancel, self.on_timeout = on_send, on_cancel, on_timeout
+        self._on_quick_cmd = on_quick_cmd
+        self._cfg = cfg if cfg is not None else {}
+        self.dismissed_by_user = False
         self.mode = "hidden"
         self.hide_timer = QTimer(self, singleShot=True, timeout=self._on_timeout)
         outer = QVBoxLayout(self)

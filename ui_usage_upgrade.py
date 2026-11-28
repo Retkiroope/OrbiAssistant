@@ -40,7 +40,7 @@ def install_usage_visual_upgrade(usage_dialog_cls, usage_bar_cls) -> None:
         p.setBrush(QColor("#1F2430"))
         p.drawRoundedRect(r, 3.5, 3.5)
         if self.used > 0:
-            color = "#EF4444" if self.used >= 0.9 else ("#F59E0B" if self.used >= 0.75 else "#A3E635")
+            color = "#FF5A6E" if self.used >= 0.9 else ("#FFB020" if self.used >= 0.75 else "#B8FF00")
             p.setBrush(QColor(color))
             p.drawRoundedRect(QRectF(r.x(), r.y(), max(7.0, r.width() * self.used), r.height()), 3.5, 3.5)
 
@@ -53,7 +53,7 @@ def install_usage_visual_upgrade(usage_dialog_cls, usage_bar_cls) -> None:
         orig_dlg_init(self, parent, cfg, on_model, on_pro_model=on_pro_model)
         if not theme.modern():
             return
-        self.setStyleSheet(theme.STYLE + "QDialog { background: #0F1115; }")
+        self.setStyleSheet(theme.STYLE + "QDialog { background: #0A0B0E; }")
         self.setMinimumWidth(0)
         outer = self.layout()
         if outer is not None and theme.EMBEDDING:

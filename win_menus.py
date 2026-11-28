@@ -358,12 +358,14 @@ class MenusMixin(ModelMenuMixin):
         self.popup.show_ready(model_label(self.assistant.current_model()), key_name(self.talk_vk), wake_on=wake_on)
 
     def _popup_timeout(self):
-        if self.isMinimized() or not self.isVisible():
+        if (self.isMinimized() or not self.isVisible()) and self.cfg.get("popup_when_minimized", True) and not getattr(self.popup, "dismissed_by_user", False):
             self._show_popup_ready()
         else:
             self.popup.hide()
 
     def _show_popup_answer(self, text, model):
+        if not self.cfg.get("popup_on_background", True) and self.popup.mode == "hidden":
+            return
         from brain_smart import model_label
         tools_lbl = t("Orbi Tools", "Orbi-työkalut")
         if model in ("orbi:tools", tools_lbl):
@@ -409,14 +411,19 @@ class MenusMixin(ModelMenuMixin):
                     if p is not None:
                         p.close()
                 self._open_steps()
-        if e.type() == e.Type.WindowStateChange and not self.isMinimized() and self.popup.mode in ("draft", "ready"):
-            self.popup.hide()               # Jarvis opened: the normal text box / window is visible
+        if e.type() == e.Type.WindowStateChange and not self.isMinimized():
+            self.popup.dismissed_by_user = False
+            if self.popup.mode in ("draft", "ready"):
+                self.popup.hide()               # Jarvis opened: the normal text box / window is visible
         elif (e.type() == e.Type.WindowStateChange and self.isMinimized() and self.busy
+              and self.cfg.get("popup_on_background", True)
               and self.popup.mode in ("hidden", "ready")):
             # minimized while Jarvis is working: the popup shows what it's doing right away (user, 24 Nov)
             self.popup.mode = "thinking"
             self.popup.show_status(self.sub.text() or self.big.text())
         elif (e.type() == e.Type.WindowStateChange and self.isMinimized() and not self.busy
+              and self.cfg.get("popup_when_minimized", True)
+              and not getattr(self.popup, "dismissed_by_user", False)
               and self.popup.mode == "hidden"):
             import os
             if os.environ.get("QT_QPA_PLATFORM") != "offscreen":

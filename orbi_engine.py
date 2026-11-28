@@ -200,16 +200,32 @@ class Engine:
         self.emit(self.info())
 
     # ------------------------------------------------------------ start / chats
+    def _serialize_msgs(self, raw_msgs: list) -> list:
+        out = []
+        for m in raw_msgs or []:
+            think, shown = thinking.split(m.get("text", "")) if m.get("role") == "jarvis" else ("", m.get("text", ""))
+            out.append({"role": m.get("role"), "text": shown, "thinking": think, "model": m.get("model", ""),
+                        "modelLabel": model_label(m.get("model", "")), "ts": m.get("ts", "")})
+        return out
+
     def start(self) -> dict:
-        """Called once when the window is ready. Returns info + the reopened last chat."""
+        """Called when a window is ready (main window or separate popup). Idempotent: only initializes once."""
+        if not hasattr(self, "_start_lock"):
+            self._start_lock = threading.Lock()
+            self._started = False
         msgs = []
-        if self.cfg.get("reopen_last_chat", True):
-            last = chats.recent(1)
-            if last:
-                msgs = self._open(last[0]["id"])
-        if self.recorder is not None:
-            threading.Thread(target=self._mic_ready, daemon=True).start()
-        self.start_keys()
+        with self._start_lock:
+            if not self._started:
+                self._started = True
+                if self.cfg.get("reopen_last_chat", True):
+                    last = chats.recent(1)
+                    if last:
+                        msgs = self._open(last[0]["id"])
+                if self.recorder is not None:
+                    threading.Thread(target=self._mic_ready, daemon=True).start()
+                self.start_keys()
+            else:
+                msgs = self._serialize_msgs(getattr(self.log, "msgs", []))
         out = self.info()
         out["messages"] = msgs
         out["timers"] = self.timers()

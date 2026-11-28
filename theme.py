@@ -43,6 +43,7 @@ def font(size: int = 12, weight: int = 400):
     from PySide6.QtGui import QFont
     fam = "SF Pro Text" if sys.platform == "darwin" else "Segoe UI Variable Text"
     f = QFont(fam, int(size))
+    f.setStyleStrategy(QFont.PreferAntialias | QFont.PreferQuality)
     if weight >= 800:
         f.setWeight(QFont.ExtraBold)
     elif weight >= 700:
@@ -81,32 +82,45 @@ def _standalone_dark_title_bar(widget) -> None:
 
 
 def _standalone_app_badge(app: str, size: int = 22):
-    from PySide6.QtCore import Qt
+    from PySide6.QtCore import QPointF, Qt
     from PySide6.QtGui import QColor, QPainter, QPen, QPixmap, QRadialGradient
     from PySide6.QtWidgets import QLabel
     lbl = QLabel()
     lbl.setFixedSize(size, size)
     lbl.setAlignment(Qt.AlignCenter)
     lbl.setStyleSheet("background: transparent; border: none;")
-    pm = QPixmap(size * 2, size * 2)
+    dpr = 2.0
+    px = int(round(size * dpr))
+    pm = QPixmap(px, px)
     pm.fill(Qt.transparent)
     p = QPainter(pm)
-    p.setRenderHint(QPainter.Antialiasing)
-    c = float(size)
-    r = size * 0.72
-    p.setPen(QPen(QColor(LIME), max(2.0, size * 0.14)))
+    p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+    p.scale(dpr, dpr)
+    center = QPointF(size / 2.0, size / 2.0)
+    r = size * 0.36
+    # Subtle outer bloom
+    bloom = QRadialGradient(center, size * 0.48)
+    bloom.setColorAt(0.0, QColor(184, 255, 0, 80))
+    bloom.setColorAt(1.0, QColor(184, 255, 0, 0))
+    p.setPen(Qt.NoPen)
+    p.setBrush(bloom)
+    p.drawEllipse(center, size * 0.48, size * 0.48)
+    # Precision containment ring
+    p.setPen(QPen(QColor(LIME), max(1.4, size * 0.075)))
     p.setBrush(Qt.NoBrush)
-    p.drawEllipse(int(c - r), int(c - r), int(r * 2), int(r * 2))
-    grad = QRadialGradient(c - r * 0.15, c - r * 0.15, r * 0.65)
-    grad.setColorAt(0.0, QColor(255, 255, 255, 240))
-    grad.setColorAt(0.55, QColor(184, 255, 0, 235))
-    grad.setColorAt(1.0, QColor(184, 255, 0, 110))
+    p.drawEllipse(center, r, r)
+    # Luminous core
+    cr = r * 0.56
+    grad = QRadialGradient(QPointF(center.x() - cr * 0.18, center.y() - cr * 0.18), cr * 1.15)
+    grad.setColorAt(0.0, QColor(255, 255, 255, 245))
+    grad.setColorAt(0.52, QColor(184, 255, 0, 238))
+    grad.setColorAt(1.0, QColor(184, 255, 0, 120))
     p.setPen(Qt.NoPen)
     p.setBrush(grad)
-    cr = r * 0.56
-    p.drawEllipse(int(c - cr), int(c - cr), int(cr * 2), int(cr * 2))
+    p.drawEllipse(center, cr, cr)
     p.end()
-    lbl.setPixmap(pm.scaled(size, size, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+    pm.setDevicePixelRatio(dpr)
+    lbl.setPixmap(pm)
     return lbl
 
 
@@ -174,7 +188,7 @@ def dark_title_bar(widget):
 
 
 def app_badge(app, size=22):
-    """Use Orbi's glowing icon.ico inside Orbi headers instead of the old purple letter badge."""
+    """Crisp HiDPI Orbi badge (2x DPR vector or native icon.ico) — never blurry on 125%/150%/200% Windows scaling."""
     if app in ("orbi", "jarvis"):
         ico = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icon.ico")
         if os.path.exists(ico):
@@ -185,9 +199,15 @@ def app_badge(app, size=22):
             lbl.setFixedSize(size, size)
             lbl.setAlignment(Qt.AlignCenter)
             lbl.setStyleSheet("background: transparent; border: none;")
-            pm = QIcon(ico).pixmap(size * 2, size * 2)
-            lbl.setPixmap(pm.scaled(size, size, Qt.KeepAspectRatio, Qt.SmoothTransformation))
-            return lbl
+            dpr = 2.0
+            pm = QIcon(ico).pixmap(int(round(size * dpr)), int(round(size * dpr)))
+            if not pm.isNull():
+                pm = pm.scaled(int(round(size * dpr)), int(round(size * dpr)),
+                               Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                pm.setDevicePixelRatio(dpr)
+                lbl.setPixmap(pm)
+                return lbl
+        return _standalone_app_badge("orbi", size)
     return _shared_app_badge(app, size)
 
 

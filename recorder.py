@@ -106,6 +106,7 @@ class Recorder:
         self._stream = None
         self._thread = None
         self._running = False
+        self._pa_lock = threading.Lock()
         self.rate = 16000
         self._wanted_mic = mic_name
         if text_only or not AUDIO_AVAILABLE:
@@ -121,16 +122,17 @@ class Recorder:
         self.ensure_ready()
 
     def ensure_ready(self) -> None:
-        if self.pa is not None or not self.available:
-            return
-        try:
-            self.pa = _MacMic() if MAC else pyaudio.PyAudio()
-            self.index, self.name = self._find(self._wanted_mic)
-            self.available = True
-        except Exception:
-            self.available = False
-            self.pa = None
-            self.index, self.name = None, "no microphone"
+        with self._pa_lock:
+            if self.pa is not None or not self.available:
+                return
+            try:
+                self.pa = _MacMic() if MAC else pyaudio.PyAudio()
+                self.index, self.name = self._find(self._wanted_mic)
+                self.available = True
+            except Exception:
+                self.available = False
+                self.pa = None
+                self.index, self.name = None, "no microphone"
 
     def _find(self, wanted: str):
         if wanted:
@@ -149,24 +151,25 @@ class Recorder:
 
     def start(self) -> None:
         self.ensure_ready()
-        if not getattr(self, "available", True) or self.pa is None:
-            raise RuntimeError("Voice/speech is disabled (text-only mode).")
-        if self._running:
-            return
-        self._frames = []
-        for rate in (16000, 44100, 48000):
-            try:
-                self._stream = self.pa.open(format=_MacMic.paInt16 if MAC else pyaudio.paInt16, channels=1, rate=rate, input=True,
-                                            input_device_index=self.index, frames_per_buffer=CHUNK)
-                self.rate = rate
-                break
-            except Exception:
-                self._stream = None
-        if self._stream is None:
-            raise RuntimeError(f"Could not open microphone '{self.name}'")
-        self._running = True
-        self._thread = threading.Thread(target=self._loop, daemon=True)
-        self._thread.start()
+        with self._pa_lock:
+            if not getattr(self, "available", True) or self.pa is None:
+                raise RuntimeError("Voice/speech is disabled (text-only mode).")
+            if self._running:
+                return
+            self._frames = []
+            for rate in (16000, 44100, 48000):
+                try:
+                    self._stream = self.pa.open(format=_MacMic.paInt16 if MAC else pyaudio.paInt16, channels=1, rate=rate, input=True,
+                                                input_device_index=self.index, frames_per_buffer=CHUNK)
+                    self.rate = rate
+                    break
+                except Exception:
+                    self._stream = None
+            if self._stream is None:
+                raise RuntimeError(f"Could not open microphone '{self.name}'")
+            self._running = True
+            self._thread = threading.Thread(target=self._loop, daemon=True)
+            self._thread.start()
 
     def _loop(self) -> None:
         while self._running:
@@ -181,16 +184,22 @@ class Recorder:
 
     def stop(self) -> "sr.AudioData | None":
         """Stop and return the recording (None if it was too short)."""
-        if not self._running:
-            return None
-        self._running = False
-        if self._thread:
-            self._thread.join(1)
-        try:
-            self._stream.stop_stream()
-            self._stream.close()
-        except Exception:
-            pass
+        with self._pa_lock:
+            if not self._running:
+                return None
+            self._running = False
+            thr = self._thread
+            self._thread = None
+            stream = self._stream
+            self._stream = None
+        if thr:
+            thr.join(1)
+        if stream is not None:
+            try:
+                stream.stop_stream()
+                stream.close()
+            except Exception:
+                pass
         self.level = 0.0
         data = b"".join(self._frames)
         srmod = _sr()

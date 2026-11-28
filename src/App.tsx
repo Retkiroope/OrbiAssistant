@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUp,
+  Download,
   History,
   Home,
   Mic,
@@ -1065,6 +1066,15 @@ export function App() {
               >
                 DEV
               </button>
+              <a
+                href="/api/download/orbi-python"
+                download="Orbi-Python-Parallel-Test.zip"
+                title={tr(lang, 'Download standalone Python Orbi.pyw ZIP for parallel testing', 'Lataa erillinen Python Orbi.pyw ZIP rinnakkaistestaukseen')}
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0A0B0E] bg-[#B8FF00] hover:bg-[#C8FF38] rounded-[10px] px-2.5 h-[24px] transition-colors no-underline"
+              >
+                <Download className="w-3 h-3" />
+                <span>{tr(lang, 'Python ZIP', 'Python ZIP')}</span>
+              </a>
             </div>
 
             <div className="flex-1 min-w-[8px]" />

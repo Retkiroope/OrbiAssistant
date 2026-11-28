@@ -311,7 +311,18 @@ class RemoteServer:
                     return
                 self._send_json(404, {"error": "not_found"})
 
-        self._httpd = ThreadingHTTPServer(("0.0.0.0", self.port), Handler)
+        httpd = None
+        last_err = None
+        candidates = [self.port] if self.port == 0 else ([self.port] + list(range(self.port + 1, self.port + 11)) + [0])
+        for cand in candidates:
+            try:
+                httpd = ThreadingHTTPServer(("0.0.0.0", cand), Handler)
+                break
+            except OSError as exc:
+                last_err = exc
+        if httpd is None:
+            raise last_err if last_err is not None else OSError("Could not bind RemoteServer port")
+        self._httpd = httpd
         self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
         self._thread.start()
         return self.url()
