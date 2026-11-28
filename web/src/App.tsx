@@ -1,6 +1,6 @@
-// Orbi's main window, styled like the Android app (charcoal + lime, one column, round mic and send buttons).
-// All the work happens in Python (orbi_engine.py): this file only shows it and calls it through ./bridge.
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+// Orbi's desktop WebView2 UI — styled to match Android Orbi (Tactile Nocturne) and the AI Studio preview.
+// All work happens in Python (orbi_engine.py) via ./bridge.
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { OrbiOrb } from './components/OrbiOrb';
 import { ChatView } from './components/ChatView';
 import { ChatsScreen, HomeScreen, SettingsScreen, StepsScreen, UsageScreen } from './Screens';
@@ -12,22 +12,42 @@ import type { ChatMessage, LangCode, OrbState, StepItem } from './types';
 
 let nextId = 1;
 const toChat = (m: EngineMessage): ChatMessage => ({
-  id: `m${nextId++}`, role: m.role, text: m.text, thinking: m.thinking || undefined, model: m.modelLabel || m.model || undefined, ts: m.ts,
+  id: `m${nextId++}`,
+  role: m.role,
+  text: m.text,
+  thinking: m.thinking || undefined,
+  model: m.modelLabel || m.model || undefined,
+  ts: m.ts,
 });
 
-interface Confirm { id: string; question: string; folder: string; canAlways: boolean }
+interface Confirm {
+  id: string;
+  question: string;
+  folder: string;
+  canAlways: boolean;
+}
 type ScreenName = 'chat' | 'settings' | 'chats' | 'usage' | 'home' | 'steps';
 type Timer = TimerInfo & { at: number };
 
-const ACCENT: Record<string, string> = {
-  neutral: 'text-[#E8EAED] border-[#2A2E36]', lime: 'text-[#B6FF00] border-[#B6FF00]/50', amber: 'text-[#FFB020] border-[#FFB020]/50', cyan: 'text-[#4DA3FF] border-[#4DA3FF]/50',
+const QUICK_ACCENT: Record<string, string> = {
+  neutral: 'bg-[#12141A] border-[#2B3140] text-[#F1F3F7] hover:bg-[#191C24] hover:border-[#B8FF00]/55 hover:text-[#B8FF00]',
+  lime: 'bg-[#1D2808] border-[#B8FF00]/50 text-[#B8FF00] hover:bg-[#26350B] hover:border-[#B8FF00]',
+  amber: 'bg-[#2B2009] border-[#FFB020]/50 text-[#FFB020] hover:bg-[#38290C] hover:border-[#FFB020]',
+  cyan: 'bg-[#0B2230] border-[#38BDF8]/50 text-[#38BDF8] hover:bg-[#102E40] hover:border-[#38BDF8]',
 };
-const pillBtn = 'rounded-[12px] border border-[#2A2E36] px-2.5 py-1 text-[13px] text-[#8A9099] hover:text-[#E8EAED] hover:bg-white/5 cursor-pointer whitespace-nowrap';
-const iconBtn = 'w-10 h-10 rounded-full flex items-center justify-center hover:bg-white/5 cursor-pointer text-[#8A9099]';
 
 const mmss = (s: number) => {
-  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
-  return h ? `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}` : `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  return h
+    ? `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`
+    : `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+};
+
+const formatClock = (ms: number) => {
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
 
 export const App: React.FC = () => {
@@ -53,14 +73,25 @@ export const App: React.FC = () => {
   draftRef.current = draft;
   const lang: LangCode = info?.lang ?? 'en';
 
-  useEffect(() => { const id = window.setInterval(() => setClock(Date.now()), 1000); return () => window.clearInterval(id); }, []);
+  useEffect(() => {
+    const id = window.setInterval(() => setClock(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const addStep = useCallback((ev: StepEvent) => {
     setSteps((prev) => {
       const now = Date.now();
-      const close = (list: StepItem[], st: StepItem['status']) => list.map((s) => (s.status === 'running' ? { ...s, status: st, duration: (now - s.startedAt) / 1000 } : s));
-      if (ev.type === 'start') return [...close(prev, 'done'), { id: `s${now}-${prev.length}`, desc: ev.desc || ev.name || '…', cmd: ev.cmd, status: 'running', duration: 0, startedAt: now }];
-      if (ev.type === 'skipped') return [...prev, { id: `s${now}-${prev.length}`, desc: ev.desc || '…', cmd: ev.cmd, status: 'skipped', duration: 0, startedAt: now }];
+      const close = (list: StepItem[], st: StepItem['status']) =>
+        list.map((s) => (s.status === 'running' ? { ...s, status: st, duration: (now - s.startedAt) / 1000 } : s));
+      if (ev.type === 'start') {
+        return [
+          ...close(prev, 'done'),
+          { id: `s${now}-${prev.length}`, desc: ev.desc || ev.name || '…', cmd: ev.cmd, status: 'running', duration: 0, startedAt: now },
+        ];
+      }
+      if (ev.type === 'skipped') {
+        return [...prev, { id: `s${now}-${prev.length}`, desc: ev.desc || '…', cmd: ev.cmd, status: 'skipped', duration: 0, startedAt: now }];
+      }
       if (ev.type === 'error') return close(prev, 'error');
       return close(prev, 'done');
     });
@@ -82,43 +113,72 @@ export const App: React.FC = () => {
     const stamp = (list: TimerInfo[]): Timer[] => list.map((t) => ({ ...t, at: Date.now() }));
     const off = onEvent((e) => {
       switch (e.type) {
-        case 'state': setState(e.state); setStatus(e.status); setBusy(e.state === 'thinking'); break;
-        case 'message': setMessages((prev) => [...prev, toChat(e)]); if (e.role === 'jarvis') setBusy(false); break;
-        case 'step': addStep(e.event); break;
-        case 'draft': setDraft(e.text); window.setTimeout(() => inputRef.current?.focus(), 0); break;
-        case 'submit_draft': void send(); break;
-        case 'confirm': setConfirm({ id: e.id, question: e.question, folder: e.folder, canAlways: e.canAlways }); break;
-        case 'info': { const { type: _t, ...rest } = e; setInfo(rest); break; }
-        case 'timer': if (e.timers) setTimers(stamp(e.timers)); break;
-        case 'quit': setStatus('…'); break;
-        default: break;
+        case 'state':
+          setState(e.state);
+          setStatus(e.status);
+          setBusy(e.state === 'thinking');
+          break;
+        case 'message':
+          setMessages((prev) => [...prev, toChat(e)]);
+          if (e.role === 'jarvis') setBusy(false);
+          break;
+        case 'step':
+          addStep(e.event);
+          break;
+        case 'draft':
+          setDraft(e.text);
+          window.setTimeout(() => inputRef.current?.focus(), 0);
+          break;
+        case 'submit_draft':
+          void send();
+          break;
+        case 'confirm':
+          setConfirm({ id: e.id, question: e.question, folder: e.folder, canAlways: e.canAlways });
+          break;
+        case 'info': {
+          const { type: _t, ...rest } = e;
+          setInfo(rest);
+          break;
+        }
+        case 'timer':
+          if (e.timers) setTimers(stamp(e.timers));
+          break;
+        case 'quit':
+          setStatus('…');
+          break;
+        default:
+          break;
       }
     });
-    getEngine().then(async (en) => {
-      engine.current = en;
-      const start = await en.start();
-      const { messages: msgs, timers: tm, quick: q, ...rest } = start;
-      setInfo(rest);
-      setMessages(msgs.map(toChat));
-      setQuick(q ?? []);
-      setTimers(stamp(tm ?? []));
-      setReady(true);
-      const sp = document.getElementById('orbi-splash');
-      if (sp) {
-        const msg = document.getElementById('orbi-splash-msg');
-        if (msg) msg.textContent = rest.lang === 'fi' ? 'Valmis' : 'Ready';
-        window.setTimeout(() => {
-          sp.classList.add('orbi-splash-out');
-          window.setTimeout(() => sp.remove(), 300);
-        }, 120);
-      }
-    }).catch((err) => {
-      document.getElementById('orbi-splash')?.remove();
-      setState('error');
-      setStatus(String(err?.message || err));
-      (window as unknown as { __orbiShowError?: (m: string) => void }).__orbiShowError?.(String(err?.stack || err));
-    });
-    return () => { off(); };
+    getEngine()
+      .then(async (en) => {
+        engine.current = en;
+        const start = await en.start();
+        const { messages: msgs, timers: tm, quick: q, ...rest } = start;
+        setInfo(rest);
+        setMessages(msgs.map(toChat));
+        setQuick(q ?? []);
+        setTimers(stamp(tm ?? []));
+        setReady(true);
+        const sp = document.getElementById('orbi-splash');
+        if (sp) {
+          const msg = document.getElementById('orbi-splash-msg');
+          if (msg) msg.textContent = rest.lang === 'fi' ? 'Valmis' : 'Ready';
+          window.setTimeout(() => {
+            sp.classList.add('orbi-splash-out');
+            window.setTimeout(() => sp.remove(), 300);
+          }, 120);
+        }
+      })
+      .catch((err) => {
+        document.getElementById('orbi-splash')?.remove();
+        setState('error');
+        setStatus(String(err?.message || err));
+        (window as unknown as { __orbiShowError?: (m: string) => void }).__orbiShowError?.(String(err?.stack || err));
+      });
+    return () => {
+      off();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -126,32 +186,44 @@ export const App: React.FC = () => {
   const pickModel = async (mode: string, model?: string) => {
     setMenuOpen(false);
     if (!engine.current) return;
-    if (model) await engine.current.set_model(mode, model); else await engine.current.set_mode(mode);
+    if (model) await engine.current.set_model(mode, model);
+    else await engine.current.set_mode(mode);
   };
   const setLang = (l: LangCode) => void engine.current?.set_language(l);
   const toggleMute = () => info && void engine.current?.set_muted(!info.muted);
-  const newChat = async () => { await engine.current?.new_chat(); setMessages([]); setSteps([]); };
+  const newChat = async () => {
+    await engine.current?.new_chat();
+    setMessages([]);
+    setSteps([]);
+  };
   const openChat = async (id: string) => {
     if (!engine.current) return;
     setMessages((await engine.current.open_chat(id)).map(toChat));
     setSteps([]);
     setScreen('chat');
   };
-  const answer = (ok: boolean, always = false) => { if (confirm) void engine.current?.answer_confirm(confirm.id, ok, always); setConfirm(null); };
-  const togglePin = () => { const v = !pinned; setPinned(v); void engine.current?.window('on_top', v); };
-  const toggleCompact = () => { const v = !compact; setCompact(v); void engine.current?.window('size', v ? [430, 640] : [1120, 780]); };
-  const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); }
-    else if (e.key === 'Escape' && busy) void engine.current?.stop();
+  const answer = (ok: boolean, always = false) => {
+    if (confirm) void engine.current?.answer_confirm(confirm.id, ok, always);
+    setConfirm(null);
   };
-
-  const stepsRunning = steps.some((s) => s.status === 'running');
-  const talkHint = info?.voiceAvailable
-    ? tr(lang, `Hold ${info.talkKey} or the mic and talk`, `Pidä ${info.talkKey} tai mikrofonia pohjassa ja puhu`)
-    : tr(lang, 'Type a message', 'Kirjoita viesti');
-  const statusColor = state === 'thinking' ? 'text-[#FFB020]' : state === 'error' ? 'text-[#EF4444]' : state === 'speaking' ? 'text-[#4DA3FF]' : 'text-[#B6FF00]';
-  const modelColor = info && /api|free|openrouter/i.test(info.modelLabel + info.modeName) ? 'text-[#FFB020]' : 'text-[#B6FF00]';
-  const listening = state === 'listening';
+  const togglePin = () => {
+    const v = !pinned;
+    setPinned(v);
+    void engine.current?.window('on_top', v);
+  };
+  const toggleCompact = () => {
+    const v = !compact;
+    setCompact(v);
+    void engine.current?.window('size', v ? [460, 740] : [1120, 780]);
+  };
+  const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      void send();
+    } else if (e.key === 'Escape' && busy) {
+      void engine.current?.stop();
+    }
+  };
 
   useEffect(() => {
     const onWinKey = (e: KeyboardEvent) => {
@@ -163,134 +235,516 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onWinKey);
   }, [menuOpen, screen]);
 
-  const emptyState = (
-    <div className="h-full flex flex-col items-center justify-center text-center px-6 gap-3">
-      <OrbiOrb state={state} size={110} audioLevel={listening ? 0.6 : 0} reducedMotion={false} glowIntensity={1}
-        tooltip={talkHint} onPress={() => void engine.current?.talk_start()} onRelease={() => void engine.current?.talk_stop()} />
-      <div className="text-[#8A9099] mt-2">{talkHint}</div>
-      <div className="text-[13px] text-[#8A9099] max-w-[420px]">
-        {tr(lang, 'Try: "open Spotify", "timer 10 minutes", "volume 40"', 'Kokeile: "avaa Spotify", "ajastin 10 minuuttia", "äänenvoimakkuus 40"')}
-      </div>
-    </div>
+  const hasConversation = useMemo(
+    () => messages.some((m) => m.role === 'user' || m.role === 'jarvis'),
+    [messages]
   );
 
+  const stepsRunning = steps.some((s) => s.status === 'running');
+  const listening = state === 'listening';
+  const talkHint = info?.voiceAvailable
+    ? tr(
+        lang,
+        `Hold the orb or ${info.talkKey} to speak, or type a message below.`,
+        `Pidä Orbia tai ${info.talkKey} pohjassa puhuaksesi, tai kirjoita alle.`
+      )
+    : tr(lang, 'Type a message below or pick an instant command.', 'Kirjoita viesti alle tai valitse pikakomento.');
+
+  const heroTitleText =
+    state === 'listening'
+      ? tr(lang, 'Listening…', 'Kuuntelen…')
+      : state === 'thinking'
+        ? tr(lang, 'Thinking…', 'Ajattelen…')
+        : state === 'speaking'
+          ? tr(lang, 'Speaking', 'Puhun')
+          : state === 'error'
+            ? tr(lang, 'Error', 'Virhe')
+            : tr(lang, 'Ready when you are.', 'Valmis kun sinä olet.');
+
+  const heroTitleColor =
+    state === 'thinking'
+      ? 'text-[#FFB020]'
+      : state === 'speaking'
+        ? 'text-[#38BDF8]'
+        : state === 'error'
+          ? 'text-[#FF5A6E]'
+          : 'text-[#F1F3F7]';
+
+  const modelDotColor =
+    info?.mode === 'local'
+      ? 'text-[#B8FF00]'
+      : info && /lite|flash/i.test(info.modelLabel + info.modeName)
+        ? 'text-[#38BDF8]'
+        : info && /api|free|openrouter/i.test(info.modelLabel + info.modeName)
+          ? 'text-[#FFB020]'
+          : 'text-[#B8FF00]';
+
+  const statusColor =
+    state === 'thinking'
+      ? 'text-[#FFB020]'
+      : state === 'error'
+        ? 'text-[#FF5A6E]'
+        : state === 'speaking'
+          ? 'text-[#38BDF8]'
+          : 'text-[#B8FF00]';
+
   return (
-    <div className="h-screen flex flex-col bg-[#0E0F12] text-[#E8EAED] select-none relative" data-clock={clock}>
-      {/* ---- header line 1 */}
-      <header className="flex items-center gap-1 pl-4 pr-1 pt-1.5 pb-0.5 shrink-0">
-        <OrbiOrb state={state} size={30} audioLevel={0} reducedMotion={false} glowIntensity={0.6} tooltip="" onPress={() => {}} onRelease={() => {}} />
-        <span className="font-bold text-[18px] ml-2.5 tracking-wide">ORBI</span>
-        {isPreview() && <span className="ml-2 text-[10px] font-bold text-[#FFB020] border border-[#FFB020]/40 rounded-[6px] px-1.5 py-0.5">PREVIEW</span>}
-        <div className="flex-1" />
-        <button type="button" onClick={() => setLang(lang === 'fi' ? 'en' : 'fi')} className="min-w-[40px] h-10 px-2 text-[14px] font-medium text-[#B6FF00] cursor-pointer hover:bg-white/5 rounded-full">{lang.toUpperCase()}</button>
-        <button type="button" onClick={toggleMute} className={iconBtn} title={tr(lang, 'Voice on/off', 'Ääni päälle/pois')}><Icon name={info?.muted ? 'mute' : 'volume'} /></button>
-        <button type="button" onClick={() => setScreen('steps')} className={`${iconBtn} relative`} title={tr(lang, 'Steps', 'Vaiheet')}>
-          <Icon name="steps" />
-          {steps.length > 0 && <span className={`absolute top-1.5 right-1 text-[9px] font-bold rounded-full px-1 ${stepsRunning ? 'bg-[#FFB020] text-[#0E0F12]' : 'bg-[#B6FF00] text-[#0E0F12]'}`}>{steps.length}</span>}
-        </button>
-        <button type="button" onClick={() => setScreen('chats')} className={iconBtn} title={tr(lang, 'Chats', 'Keskustelut')}><Icon name="history" /></button>
-        <button type="button" onClick={() => setScreen('settings')} className={`${iconBtn} !text-[#B6FF00]`} title={tr(lang, 'Settings', 'Asetukset')}><Icon name="settings" /></button>
-      </header>
+    <div className="h-screen flex flex-col bg-[#0A0B0E] text-[#F1F3F7] select-none relative" data-clock={clock}>
+      {/* 1. Clean 2-Row Obsidian Top Header (Android Tactile Nocturne) */}
+      <header className="bg-[#0A0B0E] border-b border-[#1E222D] px-4 pt-3 pb-2.5 flex flex-col gap-2 shrink-0">
+        {/* Row 1: Live 28px Luminous Mini Orb + ORBI + Action Pills + Clock */}
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2">
+            <OrbiOrb
+              state={state}
+              size={28}
+              audioLevel={listening ? 0.6 : 0}
+              reducedMotion={false}
+              glowIntensity={0.95}
+              interactive={false}
+            />
+            <span className="text-[15px] font-extrabold tracking-[1.6px] text-[#F1F3F7]">ORBI</span>
+            {isPreview() && (
+              <span className="text-[10px] font-extrabold tracking-wider text-[#B8FF00] bg-[#1D2808] border border-[#B8FF00]/40 rounded-[7px] px-1.5 py-0.5">
+                PREVIEW
+              </span>
+            )}
+          </div>
 
-      {/* ---- header line 2: AI chip, usage, home, pin, compact */}
-      <div className="flex items-center justify-center gap-2 px-3 py-1 shrink-0 flex-wrap">
-        <div className="relative">
-          <button type="button" onClick={() => setMenuOpen((o) => !o)} className={`rounded-[12px] border border-[#2A2E36] px-2.5 py-1 text-[13px] max-w-[300px] truncate cursor-pointer hover:bg-white/5 ${modelColor}`}>
-            {info ? (info.modelLabel || info.modeName) : '…'} ▾
+          <div className="flex-1 min-w-[8px]" />
+
+          {/* Lime Language Pill */}
+          <button
+            type="button"
+            onClick={() => setLang(lang === 'fi' ? 'en' : 'fi')}
+            title={tr(lang, 'Switch language (EN / FI)', 'Vaihda kieli (EN / FI)')}
+            className="bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00] rounded-[12px] px-2.5 h-[28px] text-[11px] font-extrabold text-[#B8FF00] cursor-pointer transition-colors"
+          >
+            {lang.toUpperCase()}
           </button>
-          {menuOpen && info && (
-            <>
-              <div className="fixed inset-0 z-30" onClick={() => setMenuOpen(false)} />
-              <div className="absolute left-1/2 -translate-x-1/2 mt-1.5 w-[300px] max-h-[70vh] overflow-y-auto bg-[#1F2229] border border-[#2A2E36] rounded-[14px] py-2 shadow-2xl z-40 orbi-fade-in">
-                {info.modes.map((m) => (
-                  <div key={m.id}>
-                    <button type="button" disabled={!m.ready} onClick={() => pickModel(m.id)} className="w-full text-left px-4 py-1.5 text-[11px] font-bold tracking-wider text-[#8A9099] hover:bg-white/5 disabled:opacity-40 cursor-pointer flex">
-                      <span className="flex-1">{m.name.toUpperCase()}</span>
-                      {info.mode === m.id && <span className="text-[#B6FF00]">●</span>}
-                      {!m.ready && <span className="font-normal">{tr(lang, 'not set up', 'ei käytössä')}</span>}
-                    </button>
-                    {m.ready && m.models.map((mm) => {
-                      const sel = info.mode === m.id && info.model === mm.id;
-                      return (
-                        <button key={mm.id} type="button" onClick={() => pickModel(m.id, mm.id)} className="w-full text-left px-4 py-1.5 hover:bg-white/5 cursor-pointer text-[14px]">
-                          {mm.name}{sel ? '  ✓' : ''}
-                        </button>
-                      );
-                    })}
-                  </div>
-                ))}
-              </div>
-            </>
-          )}
-        </div>
-        <button type="button" onClick={() => setScreen('usage')} className={pillBtn}>{tr(lang, 'Usage', 'Käyttö')}</button>
-        <button type="button" onClick={() => setScreen('home')} className={pillBtn}>{tr(lang, 'Home', 'Koti')}</button>
-        <button type="button" onClick={togglePin} className={`${pillBtn} ${pinned ? '!text-[#B6FF00] !border-[#B6FF00]/50' : ''}`} title={tr(lang, 'Keep on top', 'Pidä päällimmäisenä')}>
-          <Icon name="pin" size={14} className="inline -mt-0.5" /> {tr(lang, 'Pin', 'Kiinnitä')}
-        </button>
-        <button type="button" onClick={toggleCompact} className={pillBtn} title={tr(lang, 'Small window', 'Pieni ikkuna')}>
-          <Icon name={compact ? 'expand' : 'compact'} size={14} className="inline -mt-0.5" /> {compact ? tr(lang, 'Full', 'Täysi') : tr(lang, 'Compact', 'Pieni')}
-        </button>
-      </div>
 
-      {/* ---- quick bar + timers */}
-      {(quick.length > 0 || timers.length > 0) && (
-        <div className="flex items-center gap-1.5 px-3 pb-1.5 overflow-x-auto shrink-0">
+          {/* Home Pill */}
+          <button
+            type="button"
+            onClick={() => setScreen('home')}
+            title={tr(lang, 'Smart Home', 'Älykoti')}
+            className="bg-[#191C24] border border-[#2B3140] hover:border-[#3D4559] hover:text-[#F1F3F7] rounded-[12px] px-2.5 h-[28px] text-[11px] font-semibold text-[#969EAE] cursor-pointer transition-colors"
+          >
+            {tr(lang, 'Home', 'Koti')}
+          </button>
+
+          {/* Pin Pill */}
+          <button
+            type="button"
+            onClick={togglePin}
+            title={tr(lang, 'Keep window on top', 'Pidä ikkuna päällimmäisenä')}
+            className={`border rounded-[12px] px-2.5 h-[28px] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+              pinned
+                ? 'bg-[#1D2808] border-[#B8FF00]/50 text-[#B8FF00]'
+                : 'bg-[#191C24] border-[#2B3140] text-[#969EAE] hover:border-[#3D4559] hover:text-[#F1F3F7]'
+            }`}
+          >
+            <Icon name="pin" size={13} />
+            <span className="hidden sm:inline">{tr(lang, 'Pin', 'Kiinnitä')}</span>
+          </button>
+
+          {/* Compact / Full Window Toggle */}
+          <button
+            type="button"
+            onClick={toggleCompact}
+            title={tr(lang, 'Toggle compact window size', 'Vaihda kompakti ikkunakoko')}
+            className="bg-[#191C24] border border-[#2B3140] hover:border-[#3D4559] hover:text-[#F1F3F7] rounded-[12px] px-2.5 h-[28px] text-[11px] font-semibold text-[#969EAE] hidden md:inline-flex items-center gap-1 cursor-pointer transition-colors"
+          >
+            <Icon name={compact ? 'expand' : 'compact'} size={13} />
+            <span>{compact ? tr(lang, 'Full', 'Täysi') : tr(lang, 'Compact', 'Pieni')}</span>
+          </button>
+
+          {/* Live Steps Button */}
+          <button
+            type="button"
+            onClick={() => setScreen('steps')}
+            title={tr(lang, 'Live Steps', 'Live-vaiheet')}
+            className="relative w-[30px] h-[28px] rounded-[12px] bg-[#191C24] border border-[#2B3140] hover:border-[#3D4559] text-[#969EAE] hover:text-[#F1F3F7] flex items-center justify-center cursor-pointer transition-colors"
+          >
+            <Icon name="steps" size={15} />
+            {steps.length > 0 && (
+              <span
+                className={`absolute -top-1 -right-1 text-[9px] font-extrabold rounded-full px-1 leading-[14px] ${
+                  stepsRunning ? 'bg-[#FFB020] text-[#0A0B0E]' : 'bg-[#B8FF00] text-[#0A0B0E]'
+                }`}
+              >
+                {steps.length}
+              </span>
+            )}
+          </button>
+
+          {/* Voice Mute/Unmute Pill */}
+          <button
+            type="button"
+            onClick={toggleMute}
+            title={info?.muted ? tr(lang, 'Unmute voice', 'Ääni päälle') : tr(lang, 'Mute voice', 'Mykistä ääni')}
+            className={`w-[30px] h-[28px] rounded-[12px] border flex items-center justify-center cursor-pointer transition-colors ${
+              info?.muted
+                ? 'bg-[#191C24] border-[#2B3140] text-[#646C7C]'
+                : 'bg-[#1D2808] border-[#B8FF00]/45 text-[#B8FF00]'
+            }`}
+          >
+            <Icon name={info?.muted ? 'mute' : 'volume'} size={15} />
+          </button>
+
+          {/* Electric-Lime Settings Pill */}
+          <button
+            type="button"
+            onClick={() => setScreen('settings')}
+            title={tr(lang, 'Settings', 'Asetukset')}
+            className="w-[30px] h-[28px] rounded-[12px] bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00] text-[#B8FF00] flex items-center justify-center cursor-pointer transition-colors"
+          >
+            <Icon name="settings" size={15} />
+          </button>
+
+          <span className="font-mono text-[11px] font-semibold text-[#646C7C] pl-0.5 tabular-nums hidden sm:inline">
+            {formatClock(clock)}
+          </span>
+        </div>
+
+        {/* Row 2: Uncrowded Model Selector Pill + Usage Pill + Active Timer Pills */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setMenuOpen((o) => !o)}
+              className="bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00]/60 rounded-[14px] px-3 h-[30px] text-[12px] font-bold text-[#F1F3F7] flex items-center gap-2 cursor-pointer transition-colors"
+            >
+              <span className={`text-[10px] ${modelDotColor}`}>●</span>
+              <span className="truncate max-w-[230px]">{info ? info.modelLabel || info.modeName : '…'}</span>
+              <span className="text-[10px] text-[#969EAE]">▾</span>
+            </button>
+
+            {menuOpen && info && (
+              <>
+                <div className="fixed inset-0 z-30" onClick={() => setMenuOpen(false)} />
+                <div className="absolute left-0 mt-1.5 w-[290px] max-h-[70vh] overflow-y-auto bg-[#12141A] border border-[#2B3140] rounded-[16px] p-1.5 shadow-2xl z-40 orbi-fade-in">
+                  {info.modes.map((m, idx) => (
+                    <div key={m.id}>
+                      {idx > 0 && <div className="my-1 border-t border-[#1E222D]" />}
+                      <button
+                        type="button"
+                        disabled={!m.ready}
+                        onClick={() => pickModel(m.id)}
+                        className="w-full text-left px-2.5 py-1.5 rounded-[10px] text-[10px] font-bold tracking-wider text-[#646C7C] hover:bg-[#191C24] disabled:opacity-40 cursor-pointer flex items-center"
+                      >
+                        <span className="flex-1">{m.name.toUpperCase()}</span>
+                        {info.mode === m.id && <span className="text-[#B8FF00] text-[10px]">●</span>}
+                        {!m.ready && <span className="font-normal">{tr(lang, 'not set up', 'ei käytössä')}</span>}
+                      </button>
+                      {m.ready &&
+                        m.models.map((mm) => {
+                          const sel = info.mode === m.id && info.model === mm.id;
+                          return (
+                            <button
+                              key={mm.id}
+                              type="button"
+                              onClick={() => pickModel(m.id, mm.id)}
+                              className="w-full text-left px-2.5 py-1.5 rounded-[10px] hover:bg-[#191C24] flex items-center gap-2 text-[12.5px] cursor-pointer"
+                            >
+                              <span className={`w-3 text-[10px] ${sel ? 'text-[#B8FF00]' : 'text-transparent'}`}>●</span>
+                              <span className={sel ? 'text-[#B8FF00] font-bold' : 'text-[#F1F3F7]'}>{mm.name}</span>
+                            </button>
+                          );
+                        })}
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setScreen('usage')}
+            className="inline-flex items-center bg-[#12141A] border border-[#1E222D] hover:border-[#2B3140] hover:text-[#F1F3F7] rounded-[14px] px-3 h-[30px] text-[11px] font-semibold text-[#969EAE] cursor-pointer transition-colors"
+          >
+            {tr(lang, 'Usage', 'Käyttö')}
+          </button>
+
           {timers.map((t, i) => {
             const left = Math.max(0, t.remaining - Math.floor((clock - t.at) / 1000));
-            return <span key={`t${i}`} className="rounded-[12px] border border-[#B6FF00]/40 text-[#B6FF00] px-2.5 py-1 text-[13px] font-mono whitespace-nowrap">⏱ {t.label ? `${t.label} ` : ''}{mmss(left)}</span>;
+            return (
+              <span
+                key={`t${i}`}
+                className="inline-flex items-center gap-1.5 bg-[#1D2808] border border-[#B8FF00]/45 text-[#B8FF00] rounded-[14px] px-3 h-[30px] text-[11px] font-mono font-bold whitespace-nowrap"
+              >
+                ⏱ {t.label ? `${t.label} ` : ''}
+                {mmss(left)}
+              </span>
+            );
           })}
-          {quick.map((q) => (
-            <button key={q.id} type="button" onClick={() => void send(q.cmd)} title={q.cmd} className={`rounded-[12px] border px-2.5 py-1 text-[13px] whitespace-nowrap cursor-pointer hover:bg-white/5 ${ACCENT[q.accent] ?? ACCENT.neutral}`}>{q.label}</button>
-          ))}
         </div>
+      </header>
+
+      {/* 2. Main Body — Adaptive Android Empty-Chat Hero vs Active Chat Stream */}
+      <div className="flex-1 min-h-0 flex flex-col px-3 sm:px-4 pt-2.5 pb-1 gap-2">
+        {!hasConversation ? (
+          /* Android EmptyChatHero: Centered 132px Luminous Orb + Headline + Instant Commands */
+          <div className="flex-1 min-h-0 overflow-y-auto flex flex-col items-center justify-center text-center px-4 py-6 gap-4">
+            <OrbiOrb
+              state={state}
+              size={132}
+              audioLevel={listening ? 0.65 : 0}
+              reducedMotion={false}
+              glowIntensity={1.0}
+              tooltip={talkHint}
+              onPress={() => void engine.current?.talk_start()}
+              onRelease={() => void engine.current?.talk_stop()}
+            />
+
+            <div className="flex flex-col items-center gap-1.5 max-w-md">
+              <h1 className={`text-[24px] font-extrabold tracking-tight ${heroTitleColor}`}>
+                {ready ? heroTitleText : tr(lang, 'Starting…', 'Käynnistetään…')}
+              </h1>
+              <p className="text-[13px] text-[#969EAE] leading-relaxed">{status || talkHint}</p>
+            </div>
+
+            {quick.length > 0 && (
+              <div className="pt-2 flex flex-col items-center gap-2.5 w-full max-w-[560px]">
+                <div className="text-[10px] font-bold uppercase tracking-[1.4px] text-[#646C7C]">
+                  {tr(lang, 'INSTANT COMMANDS', 'PIKAKOMENNOT')}
+                </div>
+                <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                  {quick.map((q) => (
+                    <button
+                      key={q.id}
+                      type="button"
+                      onClick={() => void send(q.cmd)}
+                      title={q.cmd}
+                      className={`border rounded-[14px] px-3 py-1.5 text-[12px] font-semibold cursor-pointer transition-colors ${
+                        QUICK_ACCENT[q.accent] ?? QUICK_ACCENT.neutral
+                      }`}
+                    >
+                      {q.label}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setScreen('settings')}
+                    title={tr(lang, 'Edit Quick Bar in Settings', 'Muokkaa pikapalkkia asetuksissa')}
+                    className="bg-[#12141A] border border-[#1E222D] rounded-[14px] px-2.5 py-1.5 text-[11px] font-semibold text-[#969EAE] hover:border-[#B8FF00] hover:text-[#B8FF00] hover:bg-[#1D2808] cursor-pointer transition-colors"
+                  >
+                    {tr(lang, '✎ Edit', '✎ Muokkaa')}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
+          /* Active Chat Layout: Slim Status Strip + Quick Bar + Seamless ChatView */
+          <>
+            <div className="max-w-[860px] w-full mx-auto flex flex-col gap-2 shrink-0">
+              <section className="bg-[#12141A] border border-[#1E222D] rounded-[18px] px-3 py-2 flex items-center gap-3">
+                <OrbiOrb
+                  state={state}
+                  size={48}
+                  audioLevel={listening ? 0.65 : 0}
+                  reducedMotion={false}
+                  glowIntensity={1.0}
+                  tooltip={talkHint}
+                  onPress={() => void engine.current?.talk_start()}
+                  onRelease={() => void engine.current?.talk_stop()}
+                />
+                <div className="flex-1 min-w-0">
+                  <div className={`text-[15px] font-extrabold leading-tight ${heroTitleColor}`}>
+                    {state === 'idle' ? tr(lang, 'Ready', 'Valmis') : heroTitleText}
+                  </div>
+                  <div className="text-[11.5px] font-medium text-[#969EAE] truncate">{status || talkHint}</div>
+                </div>
+                {steps.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setScreen('steps')}
+                    className={`rounded-[12px] border px-2.5 py-1 text-[11px] font-bold cursor-pointer transition-colors ${
+                      stepsRunning
+                        ? 'bg-[#2B2009] border-[#FFB020]/50 text-[#FFB020]'
+                        : 'bg-[#1D2808] border-[#B8FF00]/40 text-[#B8FF00]'
+                    }`}
+                  >
+                    {stepsRunning ? '●' : '✓'} {steps.length} {tr(lang, 'steps', 'vaihetta')} ↗
+                  </button>
+                )}
+              </section>
+
+              {quick.length > 0 && (
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                  {quick.map((q) => (
+                    <button
+                      key={q.id}
+                      type="button"
+                      onClick={() => void send(q.cmd)}
+                      title={q.cmd}
+                      className={`border rounded-[14px] px-3 py-1 text-[11.5px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                        QUICK_ACCENT[q.accent] ?? QUICK_ACCENT.neutral
+                      }`}
+                    >
+                      {q.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <main className="flex-1 min-h-0 flex flex-col select-text">
+              <ChatView lang={lang} messages={messages} onOpenSavedTrace={() => setScreen('steps')} />
+            </main>
+          </>
+        )}
+      </div>
+
+      {/* Inline live status caption above dock if active */}
+      {(status || busy) && hasConversation && (
+        <div className={`max-w-[860px] w-full mx-auto px-5 py-1 text-[12px] font-medium ${statusColor}`}>{status}</div>
       )}
-      <div className="h-px bg-[#2A2E36] shrink-0" />
 
-      {/* ---- chat */}
-      <main className="flex-1 min-h-0 flex flex-col select-text">
-        <ChatView lang={lang} messages={messages} empty={ready ? emptyState : <div className="h-full flex items-center justify-center text-[#8A9099]">…</div>} onOpenSavedTrace={() => setScreen('steps')} />
-      </main>
+      {/* 3. Android Circular Composer Dock */}
+      <footer className="bg-[#0A0B0E] border-t border-[#1E222D] px-3 sm:px-4 py-2.5 shrink-0">
+        <div className="max-w-[860px] w-full mx-auto flex items-end gap-2">
+          <button
+            type="button"
+            onClick={newChat}
+            title={tr(lang, 'New chat', 'Uusi keskustelu')}
+            className="h-[42px] w-[42px] rounded-full bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00] hover:text-[#B8FF00] text-[#F1F3F7] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+          >
+            <Icon name="add" size={18} />
+          </button>
 
-      {/* ---- status line */}
-      {(status || busy) && <div className={`max-w-[860px] w-full mx-auto px-4 py-1 text-[13px] ${statusColor}`}>{status}</div>}
+          <button
+            type="button"
+            onClick={() => setScreen('chats')}
+            title={tr(lang, 'Chat history', 'Keskusteluhistoria')}
+            className="h-[42px] w-[42px] rounded-full bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00] hover:text-[#B8FF00] text-[#969EAE] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+          >
+            <Icon name="history" size={18} />
+          </button>
 
-      {/* ---- input row */}
-      <footer className="max-w-[860px] w-full mx-auto flex items-end gap-1.5 p-2 shrink-0">
-        <button type="button" onClick={newChat} className={iconBtn} title={tr(lang, 'New chat', 'Uusi keskustelu')}><Icon name="add" /></button>
-        <textarea ref={inputRef} value={draft} rows={1} onKeyDown={onKeyDown}
-          onChange={(e) => { setDraft(e.target.value); if (!e.target.value) void engine.current?.drop_draft(); }}
-          placeholder={tr(lang, 'Message Orbi', 'Viesti Orbille')}
-          className="flex-1 min-w-0 min-h-[48px] max-h-36 resize-none bg-transparent border border-[#2A2E36] focus:border-[#B6FF00] rounded-[24px] px-4 py-3 text-[15px] outline-none placeholder-[#8A9099] select-text leading-snug" />
-        <button type="button" title={tr(lang, 'Hold to talk', 'Pidä pohjassa ja puhu')} aria-label="mic"
-          onMouseDown={() => void engine.current?.talk_start()} onMouseUp={() => void engine.current?.talk_stop()} onMouseLeave={() => { if (listening) void engine.current?.talk_stop(); }}
-          className={`w-12 h-12 rounded-full flex items-center justify-center cursor-pointer shrink-0 ${listening ? 'bg-[#B6FF00] text-[#0E0F12]' : 'bg-[#1F2229] text-[#B6FF00]'}`}>
-          <Icon name="mic" />
-        </button>
-        <button type="button" onClick={() => (busy ? void engine.current?.stop() : void send())} aria-label={busy ? 'stop' : 'send'}
-          className="w-12 h-12 rounded-full flex items-center justify-center cursor-pointer shrink-0 bg-[#B6FF00] text-[#0E0F12]">
-          <Icon name={busy ? 'stop' : 'send'} />
-        </button>
+          <textarea
+            ref={inputRef}
+            value={draft}
+            rows={1}
+            onKeyDown={onKeyDown}
+            onChange={(e) => {
+              setDraft(e.target.value);
+              if (!e.target.value) void engine.current?.drop_draft();
+            }}
+            placeholder={
+              busy ? tr(lang, 'Queue next message…', 'Jonota seuraava viesti…') : tr(lang, 'Message Orbi…', 'Viesti Orbille…')
+            }
+            className="flex-1 min-w-0 min-h-[42px] max-h-32 resize-none bg-[#12141A] border border-[#2B3140] focus:border-[#B8FF00] rounded-[22px] px-4 py-2.5 text-[14px] text-[#F1F3F7] placeholder-[#646C7C] outline-none select-text leading-snug transition-colors"
+          />
+
+          <button
+            type="button"
+            title={tr(lang, 'Hold to talk', 'Pidä pohjassa ja puhu')}
+            aria-label="mic"
+            onMouseDown={() => void engine.current?.talk_start()}
+            onMouseUp={() => void engine.current?.talk_stop()}
+            onMouseLeave={() => {
+              if (listening) void engine.current?.talk_stop();
+            }}
+            className={`h-[42px] w-[42px] rounded-full border flex items-center justify-center cursor-pointer shrink-0 transition-colors ${
+              listening
+                ? 'bg-[#B8FF00] border-[#B8FF00] text-[#0A0B0E]'
+                : 'bg-[#191C24] border-[#2B3140] text-[#F1F3F7] hover:border-[#B8FF00] hover:text-[#B8FF00]'
+            }`}
+          >
+            <Icon name="mic" size={18} />
+          </button>
+
+          {busy ? (
+            <button
+              type="button"
+              onClick={() => void engine.current?.stop()}
+              aria-label="stop"
+              title={tr(lang, 'Stop', 'Pysäytä')}
+              className="h-[42px] w-[42px] rounded-full bg-[#2C1218] border border-[#FF5A6E] text-[#FF5A6E] hover:bg-[#3F1922] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+            >
+              <Icon name="stop" size={16} />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void send()}
+              disabled={!draft.trim()}
+              aria-label="send"
+              title={tr(lang, 'Send', 'Lähetä')}
+              className="h-[42px] w-[42px] rounded-full bg-[#B8FF00] hover:bg-[#C9FF3A] active:bg-[#9FE000] disabled:bg-[#191C24] disabled:text-[#646C7C] disabled:border disabled:border-[#2B3140] text-[#0A0B0E] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+            >
+              <Icon name="send" size={17} />
+            </button>
+          )}
+        </div>
       </footer>
 
-      {/* ---- screens */}
-      {screen === 'settings' && engine.current && <SettingsScreen engine={engine.current} lang={lang} muted={!!info?.muted} onBack={() => setScreen('chat')} onLang={setLang} onMute={toggleMute} quick={quick} onQuick={setQuick} />}
-      {screen === 'chats' && engine.current && <ChatsScreen engine={engine.current} lang={lang} onBack={() => setScreen('chat')} onOpen={openChat} />}
-      {screen === 'usage' && engine.current && <UsageScreen engine={engine.current} lang={lang} onBack={() => setScreen('chat')} />}
-      {screen === 'home' && engine.current && <HomeScreen engine={engine.current} lang={lang} onBack={() => setScreen('chat')} />}
+      {/* 4. Full Screens (Settings, Chats, Usage, Home, Steps) */}
+      {screen === 'settings' && engine.current && (
+        <SettingsScreen
+          engine={engine.current}
+          lang={lang}
+          muted={!!info?.muted}
+          onBack={() => setScreen('chat')}
+          onLang={setLang}
+          onMute={toggleMute}
+          quick={quick}
+          onQuick={setQuick}
+        />
+      )}
+      {screen === 'chats' && engine.current && (
+        <ChatsScreen engine={engine.current} lang={lang} onBack={() => setScreen('chat')} onOpen={openChat} />
+      )}
+      {screen === 'usage' && engine.current && (
+        <UsageScreen engine={engine.current} lang={lang} onBack={() => setScreen('chat')} />
+      )}
+      {screen === 'home' && engine.current && (
+        <HomeScreen engine={engine.current} lang={lang} onBack={() => setScreen('chat')} />
+      )}
       {screen === 'steps' && <StepsScreen lang={lang} steps={steps} onBack={() => setScreen('chat')} />}
 
-      {/* ---- AI asks permission */}
+      {/* 5. Permission Confirmation Modal */}
       {confirm && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50">
-          <div className="w-full max-w-[420px] bg-[#1F2229] border border-[#FFB020]/50 rounded-[18px] p-5 flex flex-col gap-3 orbi-fade-in">
-            <div className="text-[14px] font-bold text-[#FFB020]">{tr(lang, 'Orbi asks', 'Orbi kysyy')}</div>
-            <div className="text-[15px] whitespace-pre-wrap max-h-[50vh] overflow-y-auto select-text">{confirm.question}</div>
-            {confirm.folder && <div className="text-[12px] font-mono text-[#8A9099] break-all">{confirm.folder}</div>}
-            <div className="flex gap-2 justify-end flex-wrap">
-              <button type="button" className={pillBtn} onClick={() => answer(false)}>{tr(lang, 'No', 'Ei')}</button>
-              {confirm.canAlways && <button type="button" className={pillBtn} onClick={() => answer(true, true)}>{tr(lang, 'Always allow', 'Salli aina')}</button>}
-              <button type="button" onClick={() => answer(true)} className="h-9 px-5 rounded-[12px] bg-[#B6FF00] text-[#0E0F12] text-[14px] font-bold cursor-pointer">{tr(lang, 'Yes', 'Kyllä')}</button>
+        <div className="fixed inset-0 bg-black/70 backdrop-blur-[2px] flex items-center justify-center p-4 z-50">
+          <div className="w-full max-w-[440px] bg-[#12141A] border border-[#FFB020]/50 rounded-[20px] p-5 flex flex-col gap-3 shadow-2xl orbi-fade-in">
+            <div className="text-[13px] font-extrabold uppercase tracking-wider text-[#FFB020]">
+              {tr(lang, 'Orbi asks', 'Orbi kysyy')}
+            </div>
+            <div className="text-[14.5px] text-[#F1F3F7] whitespace-pre-wrap max-h-[50vh] overflow-y-auto select-text leading-relaxed">
+              {confirm.question}
+            </div>
+            {confirm.folder && (
+              <div className="text-[12px] font-mono text-[#969EAE] bg-[#0A0B0E] border border-[#1E222D] rounded-[10px] px-3 py-1.5 break-all">
+                {confirm.folder}
+              </div>
+            )}
+            <div className="flex gap-2 justify-end flex-wrap pt-1">
+              <button
+                type="button"
+                onClick={() => answer(false)}
+                className="h-9 px-4 rounded-[12px] bg-[#191C24] border border-[#2B3140] text-[#969EAE] hover:text-[#F1F3F7] text-[13px] font-semibold cursor-pointer"
+              >
+                {tr(lang, 'No', 'Ei')}
+              </button>
+              {confirm.canAlways && (
+                <button
+                  type="button"
+                  onClick={() => answer(true, true)}
+                  className="h-9 px-4 rounded-[12px] bg-[#191C24] border border-[#2B3140] text-[#F1F3F7] hover:border-[#B8FF00]/60 text-[13px] font-semibold cursor-pointer"
+                >
+                  {tr(lang, 'Always allow', 'Salli aina')}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => answer(true)}
+                className="h-9 px-5 rounded-[12px] bg-[#B8FF00] hover:bg-[#C9FF3A] text-[#0A0B0E] text-[13px] font-bold cursor-pointer"
+              >
+                {tr(lang, 'Yes', 'Kyllä')}
+              </button>
             </div>
           </div>
         </div>

@@ -5,15 +5,15 @@ import { tr } from './lib/lang';
 import type { Engine, ChatSummary, Home, QuickItem, Settings, Usage } from './bridge';
 import type { LangCode, StepItem } from './types';
 
-const C = { bg: '#0E0F12', panel: '#16181D', raised: '#1F2229', line: '#2A2E36', lime: '#B6FF00', amber: '#FFB020', text: '#E8EAED', muted: '#8A9099' };
+const C = { bg: '#0A0B0E', panel: '#12141A', raised: '#191C24', line: '#1E222D', lime: '#B8FF00', amber: '#FFB020', text: '#F1F3F7', muted: '#969EAE' };
 
 export const Screen: React.FC<{ title: string; onBack: () => void; right?: React.ReactNode; children: React.ReactNode }> = ({ title, onBack, right, children }) => (
   <div className="fixed inset-0 z-40 flex flex-col orbi-slide-in" style={{ background: C.bg }}>
-    <div className="flex items-center gap-1 px-2 py-2 border-b" style={{ borderColor: C.line }}>
-      <button type="button" onClick={onBack} className="w-10 h-10 rounded-full flex items-center justify-center hover:bg-white/5 cursor-pointer" aria-label="Back">
-        <Icon name="back" />
+    <div className="flex items-center gap-1.5 px-3 py-2.5 border-b" style={{ borderColor: C.line, background: C.bg }}>
+      <button type="button" onClick={onBack} className="w-9 h-9 rounded-full bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00] hover:text-[#B8FF00] flex items-center justify-center cursor-pointer" aria-label="Back">
+        <Icon name="back" size={18} />
       </button>
-      <div className="text-[18px] font-bold flex-1">{title}</div>
+      <div className="text-[17px] font-extrabold tracking-tight flex-1 pl-1">{title}</div>
       {right}
     </div>
     <div className="flex-1 min-h-0 overflow-y-auto select-text">
@@ -23,17 +23,17 @@ export const Screen: React.FC<{ title: string; onBack: () => void; right?: React
 );
 
 const Section: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <div className="text-[12px] font-bold pt-6 pb-1.5" style={{ color: C.lime }}>{children}</div>
+  <div className="text-[11px] font-extrabold tracking-[1.2px] pt-6 pb-2" style={{ color: C.lime }}>{children}</div>
 );
 
 const Toggle: React.FC<{ label: string; hint?: string; value: boolean; onChange: (v: boolean) => void }> = ({ label, hint, value, onChange }) => (
   <div className="flex items-center gap-3 py-1.5">
     <div className="flex-1">
-      <div className="text-[15px]">{label}</div>
+      <div className="text-[14.5px] font-medium">{label}</div>
       {hint && <div className="text-[12px]" style={{ color: C.muted }}>{hint}</div>}
     </div>
     <button type="button" role="switch" aria-checked={value} onClick={() => onChange(!value)}
-      className="relative w-[46px] h-[26px] rounded-full cursor-pointer shrink-0" style={{ background: value ? C.lime : C.raised, border: `1px solid ${value ? C.lime : C.line}` }}>
+      className="relative w-[46px] h-[26px] rounded-full cursor-pointer shrink-0" style={{ background: value ? C.lime : C.raised, border: `1px solid ${value ? C.lime : '#2B3140'}` }}>
       <span className="absolute top-[3px] w-[18px] h-[18px] rounded-full transition-all" style={{ left: value ? 24 : 3, background: value ? C.bg : C.muted }} />
     </button>
   </div>
@@ -41,11 +41,11 @@ const Toggle: React.FC<{ label: string; hint?: string; value: boolean; onChange:
 
 const Btn: React.FC<React.ButtonHTMLAttributes<HTMLButtonElement> & { primary?: boolean }> = ({ primary, className = '', ...p }) => (
   <button type="button" {...p}
-    className={`h-[36px] px-4 rounded-[12px] text-[13px] font-semibold cursor-pointer disabled:opacity-40 ${primary ? 'text-[#0E0F12]' : 'text-[#E8EAED] border border-[#2A2E36] hover:bg-white/5'} ${className}`}
+    className={`h-[36px] px-4 rounded-[12px] text-[13px] font-bold cursor-pointer disabled:opacity-40 ${primary ? 'text-[#0A0B0E]' : 'text-[#F1F3F7] border border-[#2B3140] hover:border-[#B8FF00]/60'} ${className}`}
     style={primary ? { background: C.lime } : { background: C.raised }} />
 );
 
-const input = 'bg-transparent border border-[#2A2E36] focus:border-[#B6FF00] rounded-[12px] px-3 py-2 text-[14px] outline-none text-[#E8EAED] placeholder-[#8A9099]';
+const input = 'bg-[#12141A] border border-[#2B3140] focus:border-[#B8FF00] rounded-[12px] px-3 py-2 text-[14px] outline-none text-[#F1F3F7] placeholder-[#646C7C]';
 
 // ------------------------------------------------------------------ Settings
 const KeyField: React.FC<{ label: string; hint: string; mode: string; s: Settings; lang: LangCode; save: (mode: string, v: string) => void }> = ({ label, hint, mode, s, lang, save }) => {

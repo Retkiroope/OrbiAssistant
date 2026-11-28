@@ -4,24 +4,24 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Orbi</title>
-    <meta name="theme-color" content="#0E0F12" />
+    <meta name="theme-color" content="#0A0B0E" />
     <style>
       #orbi-splash {
-        position: fixed; inset: 0; z-index: 9999; background: #0E0F12;
+        position: fixed; inset: 0; z-index: 9999; background: #0A0B0E;
         display: flex; align-items: center; justify-content: center;
         transition: opacity 280ms ease, transform 280ms ease;
       }
       #orbi-splash.orbi-splash-out { opacity: 0; transform: scale(0.97); pointer-events: none; }
       #orbi-splash-card {
-        width: 300px; background: #14161B; border: 1px solid #2A2E36; border-radius: 22px;
+        width: 300px; background: #12141A; border: 1px solid #1E222D; border-radius: 22px;
         padding: 28px 24px 24px; display: flex; flex-direction: column; align-items: center; gap: 12px;
-        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
       }
-      @keyframes orbiSplashPulse { 0%, 100% { transform: scale(0.95); opacity: 0.88; } 50% { transform: scale(1.05); opacity: 1; } }
+      @keyframes orbiSplashPulse { 0%, 100% { transform: scale(0.95); opacity: 0.9; } 50% { transform: scale(1.05); opacity: 1; } }
       @keyframes orbiSplashBar { 0% { transform: translateX(-65%); } 100% { transform: translateX(185%); } }
       #orbi-splash-orb { animation: orbiSplashPulse 2.2s ease-in-out infinite; }
-      #orbi-splash-track { width: 100%; height: 3px; background: #1F2229; border-radius: 999px; overflow: hidden; margin-top: 4px; }
-      #orbi-splash-fill { width: 45%; height: 100%; background: #B6FF00; border-radius: 999px; animation: orbiSplashBar 1.25s ease-in-out infinite; }
+      #orbi-splash-track { width: 100%; height: 3px; background: #191C24; border-radius: 999px; overflow: hidden; margin-top: 4px; }
+      #orbi-splash-fill { width: 45%; height: 100%; background: #B8FF00; border-radius: 999px; animation: orbiSplashBar 1.25s ease-in-out infinite; }
     </style>
     <script>
       // If the app fails to start, show the error instead of a blank window.
@@ -34,7 +34,7 @@
             box = document.createElement('pre');
             box.id = 'orbi-error';
             box.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;max-height:45vh;overflow:auto;margin:0;padding:10px;' +
-              'background:#2A1518;color:#FF8A8A;border:1px solid #FF6B6B;border-radius:10px;font:12px Consolas,monospace;white-space:pre-wrap;z-index:99999';
+              'background:#2C1218;color:#FF5A6E;border:1px solid #FF5A6E;border-radius:12px;font:12px Consolas,monospace;white-space:pre-wrap;z-index:99999';
             (document.body || document.documentElement).appendChild(box);
           }
           box.textContent += msg + '\n';
@@ -46,27 +46,27 @@
       })();
     </script>
   </head>
-  <body class="bg-[#0E0F12] text-[#F1F3F5] antialiased selection:bg-[#A3E635] selection:text-[#0B0C0E]">
+  <body class="bg-[#0A0B0E] text-[#F1F3F7] antialiased selection:bg-[#B8FF00] selection:text-[#0A0B0E]">
     <div id="orbi-splash" aria-label="Starting Orbi">
       <div id="orbi-splash-card">
         <svg id="orbi-splash-orb" width="68" height="68" viewBox="0 0 68 68" aria-hidden="true">
           <defs>
             <radialGradient id="orbiSplashBloom" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stop-color="#B6FF00" stop-opacity="0.34" />
-              <stop offset="100%" stop-color="#B6FF00" stop-opacity="0" />
+              <stop offset="0%" stop-color="#B8FF00" stop-opacity="0.34" />
+              <stop offset="100%" stop-color="#B8FF00" stop-opacity="0" />
             </radialGradient>
             <radialGradient id="orbiSplashCore" cx="38%" cy="38%" r="60%">
               <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.95" />
-              <stop offset="52%" stop-color="#B6FF00" stop-opacity="0.95" />
-              <stop offset="100%" stop-color="#B6FF00" stop-opacity="0.52" />
+              <stop offset="52%" stop-color="#B8FF00" stop-opacity="0.95" />
+              <stop offset="100%" stop-color="#B8FF00" stop-opacity="0.52" />
             </radialGradient>
           </defs>
           <circle cx="34" cy="34" r="33" fill="url(#orbiSplashBloom)" />
-          <circle cx="34" cy="34" r="24" fill="none" stroke="#B6FF00" stroke-opacity="0.82" stroke-width="2.4" />
+          <circle cx="34" cy="34" r="24" fill="none" stroke="#B8FF00" stroke-opacity="0.82" stroke-width="2.4" />
           <circle cx="34" cy="34" r="14" fill="url(#orbiSplashCore)" />
         </svg>
-        <div style="font-size:17px;font-weight:800;letter-spacing:2.4px;color:#F1F3F5;">ORBI</div>
-        <div id="orbi-splash-msg" style="font-size:12px;color:#8A9099;">Starting…</div>
+        <div style="font-size:17px;font-weight:800;letter-spacing:2.4px;color:#F1F3F7;">ORBI</div>
+        <div id="orbi-splash-msg" style="font-size:12px;color:#969EAE;">Starting…</div>
         <div id="orbi-splash-track"><div id="orbi-splash-fill"></div></div>
       </div>
     </div>

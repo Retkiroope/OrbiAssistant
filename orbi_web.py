@@ -233,7 +233,7 @@ def run() -> None:
     # opened from disk as one self-contained file; "#orbi" tells the page it runs inside the Orbi window
     url = pathlib.Path(DIST).as_uri() + "#orbi"
     w = webview.create_window("Orbi", url, js_api=Api(engine, window_box), width=1120, height=780, min_size=(380, 540),
-                              background_color="#0E0F12", text_select=True)
+                              background_color="#0A0B0E", text_select=True)
     window_box["w"] = w
 
     def on_loaded():
