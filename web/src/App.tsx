@@ -103,7 +103,17 @@ export const App: React.FC = () => {
       setQuick(q ?? []);
       setTimers(stamp(tm ?? []));
       setReady(true);
+      const sp = document.getElementById('orbi-splash');
+      if (sp) {
+        const msg = document.getElementById('orbi-splash-msg');
+        if (msg) msg.textContent = rest.lang === 'fi' ? 'Valmis' : 'Ready';
+        window.setTimeout(() => {
+          sp.classList.add('orbi-splash-out');
+          window.setTimeout(() => sp.remove(), 300);
+        }, 120);
+      }
     }).catch((err) => {
+      document.getElementById('orbi-splash')?.remove();
       setState('error');
       setStatus(String(err?.message || err));
       (window as unknown as { __orbiShowError?: (m: string) => void }).__orbiShowError?.(String(err?.stack || err));
