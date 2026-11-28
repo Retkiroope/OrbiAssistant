@@ -224,7 +224,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ lang, messages, empty, onOpe
       {messages.length === 0 ? (
         empty ?? null
       ) : (
-        <div className="max-w-[860px] w-full mx-auto px-3.5 py-3 flex flex-col gap-3">
+        <div className="w-full px-2 py-2 flex flex-col gap-3">
           {messages.map((msg) => {
             if (msg.role === 'user') {
               return (

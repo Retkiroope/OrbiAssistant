@@ -560,14 +560,27 @@ class Engine:
 
     # ------------------------------------------------------------ usage page
     def usage(self) -> dict:
+        import datetime as _dt
         import usage
+
+        def _clean(val):
+            if isinstance(val, _dt.datetime):
+                return val.isoformat(timespec="seconds")
+            if isinstance(val, _dt.date):
+                return val.isoformat()
+            if isinstance(val, dict):
+                return {str(k): _clean(v) for k, v in val.items()}
+            if isinstance(val, (list, tuple)):
+                return [_clean(v) for v in val]
+            return val
+
         out = {}
         for name, fn in (("claude", lambda: usage.summary("claude")), ("pro", lambda: usage.pro_limits()),
                          ("pro_models", usage.pro_models_today), ("claude_models", usage.claude_models_today),
                          ("gemini", usage.gemini_today), ("antigravity", usage.antigravity_today),
                          ("opencode", usage.opencode_today)):
             try:
-                out[name] = fn()
+                out[name] = _clean(fn())
             except Exception as e:
                 out[name] = {"error": str(e)}
         return out

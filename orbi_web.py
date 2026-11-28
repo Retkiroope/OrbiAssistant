@@ -152,6 +152,24 @@ class Api:
         return True
 
 
+def _json_safe(obj):
+    """Recursively turn datetime/date/Path/set values into plain JSON-safe primitives for pywebview."""
+    import datetime as _dt
+    if obj is None or isinstance(obj, (bool, int, float, str)):
+        return obj
+    if isinstance(obj, _dt.datetime):
+        return obj.isoformat(timespec="seconds")
+    if isinstance(obj, _dt.date):
+        return obj.isoformat()
+    if isinstance(obj, pathlib.Path):
+        return str(obj)
+    if isinstance(obj, dict):
+        return {str(k): _json_safe(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple, set)):
+        return [_json_safe(v) for v in obj]
+    return str(obj)
+
+
 def _logged(fn):
     import functools
     import traceback
@@ -159,7 +177,7 @@ def _logged(fn):
     @functools.wraps(fn)
     def inner(*a, **k):
         try:
-            return fn(*a, **k)
+            return _json_safe(fn(*a, **k))
         except Exception:
             log(f"{fn.__name__} failed: {traceback.format_exc()}")
             raise
@@ -212,7 +230,8 @@ def run() -> None:
         if event.get("type") == "quit":
             threading.Timer(1.0, w.destroy).start()
         try:
-            w.evaluate_js(f"window.__orbi && window.__orbi.receive({json.dumps(event, ensure_ascii=False)})")
+            payload = json.dumps(_json_safe(event), ensure_ascii=False)
+            w.evaluate_js(f"window.__orbi && window.__orbi.receive({payload})")
         except Exception as e:
             log(f"emit failed: {e}")
 
