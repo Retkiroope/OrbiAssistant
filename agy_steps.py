@@ -46,7 +46,7 @@ def rules_prompt(text: str, cfg: dict | None = None) -> str:
 
 
 # agy has many tools of its own (browser automation, sub-agents...). Without this it can spend minutes trying
-# workarounds for things Jarvis can't do, e.g. "write something in the open Notepad" (user, 24 Nov: never answered).
+# workarounds for things Orbi can't do, e.g. "write something in the open Notepad" (user, 24 Nov: never answered).
 CANT_DO = """
 - QUICK ANSWERS: for PC commands use Orbi's tools first (open_app, open_website, set_volume, get_datetime...).
   If no Orbi tool fits (e.g. typing into another app's window), use your shell: PowerShell or AutoHotkey
@@ -102,7 +102,7 @@ def _watch_step(watch, step: dict) -> bool:
     info = step.get("tool_info") or {}
     name = str(info.get("name") or step.get("tool_name") or "").lower()
     params = info.get("parameters") or {}
-    if not isinstance(params, dict) or name == "call_mcp_tool":      # Jarvis's own tools are fine
+    if not isinstance(params, dict) or name == "call_mcp_tool":      # Orbi's own tools are fine
         return True
     if "command" in name:
         cmd = params.get("CommandLine") or params.get("command") or params.get("Command") or \

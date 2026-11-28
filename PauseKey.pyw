@@ -1,5 +1,5 @@
-# PauseKey.pyw - background helper for "Pause key opens Jarvis" (Jarvis ⋮ menu). No window.
-# Pause/Break key (next to Scroll Lock) = start Jarvis minimized. All logic is in pause_key.py.
+# PauseKey.pyw - background helper for "Pause key opens Orbi" (Orbi ⋮ menu). No window.
+# Pause/Break key (next to Scroll Lock) = start Orbi minimized. All logic is in pause_key.py.
 import os
 import sys
 import traceback

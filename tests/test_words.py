@@ -1,4 +1,4 @@
-# Word suggestions + learned word fixes (words.py). Run: python -m unittest discover -s tests (from jarvis)
+# Word suggestions + learned word fixes (words.py). Run: python -m unittest discover -s tests (from orbi)
 import unittest
 import _setup  # noqa: F401
 import words

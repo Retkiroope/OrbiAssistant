@@ -1,4 +1,4 @@
-"""JarvisWindow part: state, talk key, recording, drafts, sending, answers and speech.
+"""OrbiWindow part: state, talk key, recording, drafts, sending, answers and speech.
 Split out of app.py (24 Nov) so each file stays small."""
 import threading
 import time
@@ -19,7 +19,7 @@ from ui_widgets import NAMES, SKIP_CAPTURE, key_down, key_name
 
 
 class TalkMixin:
-    """JarvisWindow part: state, talk key, recording, drafts, sending, answers and speech."""
+    """OrbiWindow part: state, talk key, recording, drafts, sending, answers and speech."""
 
     def _in_background(self) -> bool:
         """True when Orbi is minimized, hidden, or behind another app/game (so the voice popup should show)."""
@@ -380,7 +380,7 @@ class TalkMixin:
         self.input.fixed |= {r.lower() for _, r in auto}
         self.input._underline()
         self.speech_draft = True
-        if hidden or wake:                              # Jarvis not open or wake-up command: show on top
+        if hidden or wake:                              # Orbi not open or wake-up command: show on top
             from brain_smart import model_label as _model_label
             self.popup.show_draft(
                 full, key_name(self.talk_vk),
@@ -669,7 +669,7 @@ class TalkMixin:
         if self.assistant.mode == "claude":
             name = "Claude API"
         elif self.assistant.mode == "gemini":
-            name = "Gemini API"
+            name = model_label(self.assistant.current_model())
         else:
             name = model_label(self.assistant.current_model()).replace(" · Pro", " via Claude Pro").replace(" · Antigravity", " via Antigravity")
 

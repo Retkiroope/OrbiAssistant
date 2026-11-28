@@ -1,4 +1,4 @@
-"""Shared setup for Jarvis's tests: the jarvis folder on the path, and nothing touches your real files
+"""Shared setup for Orbi's tests: the orbi folder on the path, and nothing touches your real files
 (chats.json, word_fixes.json, memory.json, config.json, HANDOFF.md) - every test uses a temp folder."""
 import ctypes
 import os
@@ -15,7 +15,7 @@ if not hasattr(ctypes, "windll"):           # lets the tests run off Windows too
 
 
 def temp_dir() -> Path:
-    return Path(tempfile.mkdtemp(prefix="jarvis_test_"))
+    return Path(tempfile.mkdtemp(prefix="orbi_test_"))
 
 
 def stub_hardware():

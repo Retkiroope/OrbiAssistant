@@ -66,7 +66,7 @@ def split_summary(reply):
 
 
 def _short_path(m):
-    """C:\\Users\\...\\jarvis\\app.py -> app.py (the full path stays in the chat). 'and/or' is left alone."""
+    """C:\\Users\\...\\orbi\\app.py -> app.py (the full path stays in the chat). 'and/or' is left alone."""
     whole = m.group(0)
     p = whole.rstrip(".,;:)")
     last = re.split(r"[\\/]", p)[-1]

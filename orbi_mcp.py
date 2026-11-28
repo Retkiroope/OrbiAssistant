@@ -128,7 +128,7 @@ def start(always_load: bool = True) -> dict:
             _token = secrets.token_urlsafe(24)
             _server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
             _server.daemon_threads = True
-            threading.Thread(target=_server.serve_forever, daemon=True, name="jarvis-mcp").start()
+            threading.Thread(target=_server.serve_forever, daemon=True, name="orbi-mcp").start()
         port = _server.server_address[1]
     entry = {"type": "http", "url": f"http://127.0.0.1:{port}/mcp",
              "headers": {"Authorization": f"Bearer {_token}"}}

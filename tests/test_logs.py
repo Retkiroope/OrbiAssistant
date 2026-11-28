@@ -1,4 +1,4 @@
-# Chat history (chats.py), Jarvis's own log (orbi_log.py), app locks (locks.py), notes -> ORBI_LOG.md (skills.py).
+# Chat history (chats.py), Orbi's own log (orbi_log.py), app locks (locks.py), notes -> ORBI_LOG.md (skills.py).
 import json
 import unittest
 import _setup  # noqa: F401
@@ -38,7 +38,7 @@ class Chats(unittest.TestCase):
         self.assertEqual(chats.recent(1)[0]["title"], "first")
 
 
-class JarvisLog(unittest.TestCase):
+class OrbiLog(unittest.TestCase):
     def test_missing_file_created(self):
         d = _setup.temp_dir()
         orbi_log.sync_learned([d, d / "missing"], ["rule one"])
@@ -72,16 +72,16 @@ class Locks(unittest.TestCase):
         d = _setup.temp_dir()
         ok, other = locks.claim(d, "Toggler", "test", me="Claude (Claude app)")
         self.assertTrue(ok)
-        self.assertEqual((locks.holder(d, "Toggler") or {}).get("by"), "Claude (Claude app)")   # seen by Jarvis
+        self.assertEqual((locks.holder(d, "Toggler") or {}).get("by"), "Claude (Claude app)")   # seen by Orbi
         self.assertIsNone(locks.holder(d, "Multitool"))
-        ok, other = locks.claim(d, "Toggler", "edit")          # Jarvis is refused
+        ok, other = locks.claim(d, "Toggler", "edit")          # Orbi is refused
         self.assertFalse(ok)
         self.assertEqual(other["by"], "Claude (Claude app)")
         locks.release(d, "Toggler", me="Claude (Claude app)")
         self.assertIsNone(locks.holder(d, "Toggler"))
 
     def test_lock_with_time_zone_is_kept(self):
-        # Claude app writes "expires" with "+02:00"; Jarvis used to see it as expired and drop it on release
+        # Claude app writes "expires" with "+02:00"; Orbi used to see it as expired and drop it on release
         import datetime as dt, json
         d = _setup.temp_dir()
         exp = (dt.datetime.now().astimezone() + dt.timedelta(hours=3)).isoformat(timespec="seconds")
@@ -103,6 +103,19 @@ class Locks(unittest.TestCase):
             {"app": ".", "by": "Jarvis", "task": "x", "since": "2020-01-01T00:00:00+00:00",
              "expires": "2020-01-01T01:00:00+00:00"}]}), encoding="utf-8")
         self.assertIsNone(locks.holder(d, "Toggler"))
+
+    def test_old_jarvis_lock_is_orbis_own(self):
+        """28 Nov rename: a live lock Orbi wrote as "Jarvis" is still its own (not someone else's)."""
+        d = _setup.temp_dir()
+        (d / "WORKING_NOW.json").write_text(json.dumps({"locks": [
+            {"app": "Toggler", "by": "Jarvis", "task": "x", "since": "2020-01-01T00:00:00+00:00",
+             "expires": "2999-01-01T01:00:00+00:00"}]}), encoding="utf-8")
+        self.assertIsNone(locks.holder(d, "Toggler"))
+        ok, other = locks.claim(d, "Toggler", "edit")
+        self.assertTrue(ok)
+        self.assertEqual([l["by"] for l in locks.active(d)], ["Orbi"])       # the old lock is renewed as "Orbi"
+        locks.release(d)
+        self.assertEqual(locks.active(d), [])
 
 
 class SkillsNotes(unittest.TestCase):

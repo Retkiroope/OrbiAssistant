@@ -1,11 +1,14 @@
-"""ui_settings_upgrade.py — Categorizes SettingsDialog into 4 sleek Studio segmented tabs."""
+"""ui_settings_upgrade.py — Categorizes SettingsDialog into 4 sleek Studio segmented tabs
+with instant zero-lag switching and integrated Motion & Performance controls.
+"""
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSlider
 
 import orbi_motion as motion
 import theme
+from core import save_config
 from lang import t
 
 
@@ -35,6 +38,53 @@ def install_settings_visual_upgrade(settings_cls) -> None:
         if hasattr(self, "_inner"):
             self._inner.setStyleSheet("QWidget#settingsInner { background: transparent; }")
         self.setMinimumWidth(0)
+
+        # Add compact Motion & Performance card inside the General section
+        if hasattr(self, "_card") and hasattr(self, "_switch_row"):
+            mv = self._card(t("MOTION & PERFORMANCE", "LIIKE & SUORITUSKYKY"))
+            def _toggle_reduced(on: bool) -> None:
+                self.cfg["reduced_motion"] = bool(on)
+                motion.configure_from_cfg(self.cfg)
+                save_config(self.cfg)
+
+            self._switch_row(
+                mv,
+                t("Reduced motion", "Vähennetty liike"),
+                t("Instant panels and low-CPU calm orb animation.", "Välittömät paneelit ja kevyt rauhallinen pallo."),
+                bool(self.cfg.get("reduced_motion", False)),
+                _toggle_reduced,
+            )
+
+            spd_row = QHBoxLayout()
+            spd_row.setSpacing(10)
+            spd_row.addLayout(
+                self._text(
+                    t("Side panel slide speed", "Sivupaneelin nopeus"),
+                    t("Lower is snappier (120–360 ms).", "Pienempi on napakampi (120–360 ms)."),
+                ),
+                1,
+            )
+            ms_slider = QSlider(Qt.Horizontal)
+            ms_slider.setRange(120, 360)
+            ms_slider.setSingleStep(20)
+            ms_slider.setFixedWidth(130)
+            cur_ms = int(self.cfg.get("drawer_duration_ms", motion.DRAWER_DURATION_MS))
+            ms_slider.setValue(max(120, min(360, cur_ms)))
+            ms_lbl = QLabel(f"{ms_slider.value()} ms")
+            ms_lbl.setFixedWidth(50)
+            ms_lbl.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            ms_lbl.setStyleSheet("color: #A3E635; font-family: Consolas, monospace; font-size: 11px; font-weight: 700;")
+
+            def _on_ms(val: int) -> None:
+                ms_lbl.setText(f"{val} ms")
+                self.cfg["drawer_duration_ms"] = int(val)
+                motion.configure_from_cfg(self.cfg)
+
+            ms_slider.valueChanged.connect(_on_ms)
+            ms_slider.sliderReleased.connect(lambda: save_config(self.cfg))
+            spd_row.addWidget(ms_slider, 0, Qt.AlignVCenter)
+            spd_row.addWidget(ms_lbl, 0, Qt.AlignVCenter)
+            mv.addLayout(spd_row)
 
         # Pair up each (QLabel header, QFrame card) created in self.lay
         sections: list[tuple[str, list]] = []
@@ -76,26 +126,31 @@ def install_settings_visual_upgrade(settings_cls) -> None:
                 scroll_widget = w
                 break
 
-        def _select_cat(cat_id: str, animate: bool = True) -> None:
+        def _select_cat(cat_id: str) -> None:
             for k, b in tab_btns.items():
                 b.setProperty("active", k == cat_id)
                 b.style().unpolish(b)
                 b.style().polish(b)
-            for sec_cat, widgets in sections:
-                vis = sec_cat == cat_id
-                for w in widgets:
-                    w.setVisible(vis)
-            if scroll_widget is not None:
-                scroll_widget.verticalScrollBar().setValue(0)
-            if animate and hasattr(self, "_inner") and self.isVisible():
-                motion.fade_in_widget(self._inner, ms=145, start=0.3)
+            inner = getattr(self, "_inner", None)
+            if inner is not None:
+                inner.setUpdatesEnabled(False)
+            try:
+                for sec_cat, widgets in sections:
+                    vis = sec_cat == cat_id
+                    for w in widgets:
+                        w.setVisible(vis)
+                if scroll_widget is not None:
+                    scroll_widget.verticalScrollBar().setValue(0)
+            finally:
+                if inner is not None:
+                    inner.setUpdatesEnabled(True)
 
         for cid, clabel in cats:
             btn = QPushButton(clabel)
             btn.setObjectName("settingsSegBtn")
             btn.setProperty("active", False)
             btn.setCursor(Qt.PointingHandCursor)
-            btn.clicked.connect(lambda _=False, c=cid: _select_cat(c, True))
+            btn.clicked.connect(lambda _=False, c=cid: _select_cat(c))
             th.addWidget(btn, 1)
             tab_btns[cid] = btn
 
@@ -115,6 +170,7 @@ def install_settings_visual_upgrade(settings_cls) -> None:
                     if isinstance(w, QPushButton) and w.objectName() == "primary":
                         w.hide()
 
-        _select_cat("general", animate=False)
+        _select_cat("general")
 
     settings_cls.__init__ = upgraded_init
+

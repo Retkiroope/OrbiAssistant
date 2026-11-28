@@ -38,6 +38,7 @@ class SidePanel(QWidget):
         self._anim = None
         self._closing = False
         self._shift = 0
+        self._cache: dict[str, QWidget] = {}
         self._tab_btns: dict[str, QPushButton] = {}
 
         self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
@@ -115,8 +116,9 @@ class SidePanel(QWidget):
             btn.style().unpolish(btn)
             btn.style().polish(btn)
 
-    def open_page(self, key: str, make, title: str, on_close=None):
-        """Open a panel page; smoothly crossfade in place or smoothly reverse if closing."""
+    def open_page(self, key: str, make, title: str, on_close=None, cache: bool = False):
+        """Open a panel page; smoothly crossfade in place or smoothly reverse if closing.
+        cache=True keeps the built page alive so reopening it (e.g. Settings) is instant."""
         if self.key == key and self.page is not None and self.isVisible() and not self._closing:
             return self.page
 
@@ -129,24 +131,40 @@ class SidePanel(QWidget):
         already_open = self.isVisible() and not was_closing and self.width() >= self.panel_width - 4
         self._drop_page()
 
-        theme.EMBEDDING.append(1)
-        try:
-            page = make()
-        finally:
-            theme.EMBEDDING.pop()
+        page = self._cache.get(key) if cache else None
+        if page is not None:
+            page.setParent(self.frame, Qt.Widget)
+            page.setMinimumWidth(0)
+            page.setMaximumWidth(16777215)
+            page.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+            refresh = getattr(page, "refresh", None)
+            if callable(refresh):
+                try:
+                    refresh()
+                except Exception as exc:
+                    print(f"  (side panel refresh: {exc})")
+        else:
+            theme.EMBEDDING.append(1)
+            try:
+                page = make()
+            finally:
+                theme.EMBEDDING.pop()
 
-        page.setParent(self.frame, Qt.Widget)
-        page.setMinimumWidth(0)
-        page.setMaximumWidth(16777215)
-        page.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        if isinstance(page, QDialog):
-            page.setSizeGripEnabled(False)
-            # CRITICAL ZERO-SNAP FIX: Intercept QDialog.done() so Done / Close / Esc
-            # NEVER calls QDialog.hide() on frame 0 before our close slide starts!
-            def _intercept_done(_result=0, _self=self, _p=page):
-                _self._page_finished(_p)
-            page.done = _intercept_done
-            page.finished.connect(lambda _=0, p=page: self._page_finished(p))
+            page.setParent(self.frame, Qt.Widget)
+            page.setMinimumWidth(0)
+            page.setMaximumWidth(16777215)
+            page.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+            if isinstance(page, QDialog):
+                page.setSizeGripEnabled(False)
+                # CRITICAL ZERO-SNAP FIX: Intercept QDialog.done() so Done / Close / Esc
+                # NEVER calls QDialog.hide() on frame 0 before our close slide starts!
+                def _intercept_done(_result=0, _self=self, _p=page):
+                    _self._page_finished(_p)
+                page.done = _intercept_done
+                page.finished.connect(lambda _=0, p=page: self._page_finished(p))
+            if cache:
+                self._cache[key] = page
+                page._orbi_cached = True
 
         self.body.addWidget(page, 1)
         page.show()
@@ -154,10 +172,7 @@ class SidePanel(QWidget):
         self.title.setText(title)
         self._sync_tab_highlight()
 
-        if already_open:
-            motion.fade_in_widget(page, ms=160, start=0.18)
-        else:
-            motion.fade_in_widget(page, ms=motion.DRAWER_DURATION_MS, start=0.05)
+        if not already_open:
             self._slide(True)
         return page
 
@@ -172,7 +187,10 @@ class SidePanel(QWidget):
         if page is not None:
             self.body.removeWidget(page)
             page.hide()
-            page.deleteLater()
+            if getattr(page, "_orbi_cached", False):
+                pass                        # keep it alive (and parented) for the next open: no rebuild
+            else:
+                page.deleteLater()
         if cb:
             try:
                 cb()
@@ -257,22 +275,24 @@ class SidePanel(QWidget):
                 self.setFixedWidth(cur)
             self.show()
 
-        main_w = max(360, g.width() - cur)
+        other = getattr(win, "left_side" if self.side == "right" else "side", None)
+        other_w = other.width() if (other is not None and other is not self and other.isVisible()) else 0
+        main_w = max(360, g.width() - cur - other_w)
         scr = win.screen().availableGeometry() if win.screen() else None
         if opening:
             if self.side == "left":
                 ideal_x = g.x() - (extra - cur)
-                target = QRect(ideal_x, g.y(), main_w + extra, g.height())
+                target = QRect(ideal_x, g.y(), main_w + other_w + extra, g.height())
                 if scr is not None and target.left() < scr.left():
                     target.moveLeft(scr.left())
                 self._shift += g.x() - target.x()
             else:
-                target = QRect(g.x(), g.y(), main_w + extra, g.height())
+                target = QRect(g.x(), g.y(), main_w + other_w + extra, g.height())
                 if scr is not None and target.right() > scr.right():
                     target.moveLeft(max(scr.left(), scr.right() - target.width()))
                 self._shift += g.x() - target.x()
         else:
-            target = QRect(g.x() + self._shift, g.y(), main_w, g.height())
+            target = QRect(g.x() + self._shift, g.y(), main_w + other_w, g.height())
             self._shift = 0
 
         if not theme.modern() or motion.REDUCED_MOTION:

@@ -1,13 +1,13 @@
 """Which Orbi this is.
 
-SHARED = the public Orbi (the one people get; called just "Jarvis", Windows and Mac), made by
+SHARED = the public Orbi (the one people get; called just "Orbi", Windows and Mac), made by
 public\\build_public.py. It is the same code with a file named PUBLIC_EDITION.txt next to this one (older packages
 had SHARED_EDITION.txt, FREE_EDITION.txt or PLUS_EDITION.txt: those count too, so an update over them works). It replaced the separate
 Jarvis Free and Jarvis Plus (user, 25 Nov). The shared Orbi:
 - has a "Free models / All models" switch in Settings (cfg "model_set", default "free"):
   free = Antigravity's free models (Gemini 4 Hydrogen, 3.8 Flash) + OpenCode's free models; all = every AI (Claude Pro, Claude API,
   Gemini API too). AIs that aren't set up open the setup helper (ai_setup.py) when picked.
-- has no project work (no HANDOFF, JARVIS_LOG, locks or project folders) and nothing about the AHK folder.
+- has no project work (no HANDOFF, ORBI_LOG, locks or project folders) and nothing about the AHK folder.
 - files in Documents only. Full shell access is OFF by default (Settings switch, cfg "shell_access").
 SIMPLE = SHARED: the "made for other people" rules (no projects, Documents only).
 The normal Orbi has no marker file, so nothing changes for it: all models, full shell, projects.
@@ -23,18 +23,19 @@ SHARED = any((HERE / n).is_file() for n in ("PUBLIC_EDITION.txt", "SHARED_EDITIO
 SIMPLE = SHARED
 PLUS = SHARED           # old name: "the shareable edition"
 
-# Names. The shared Jarvis is called just "Jarvis" everywhere people see it (user, 25 Nov: "free version is a bad
-# name, it's just Jarvis, the public version"). Hidden ids say "Public" so they never clash with the user's own
+# Names. The shared Orbi is called just "Orbi" everywhere people see it (user, 25 Nov: "free version is a bad
+# name, it's just Orbi, the public version"). Hidden ids say "Public" so they never clash with the user's own
 # full Jarvis on the same PC. Older "Jarvis Free" installs are moved over by the installer.
 NAME = "Orbi"                                           # shortcut / app name people see (Desktop, Start menu)
 VERSION = "1.4.0"                                       # user-facing app version (Store MSIX: 1.4.0.0)
 OLD_NAME = "Jarvis Free"                                # shortcut names of older shared packages (removed on update)
-# Startup + Pause key shortcuts: the full Jarvis already uses "Jarvis.lnk" there, so the shared one needs its own
+# Startup + Pause key shortcuts: the full Orbi already uses "Orbi.lnk" there, so the shared one needs its own
 STARTUP_NAME = "Orbi (public)" if SHARED else "Orbi"
 APP_ID = "Orbi.Public" if SHARED else "Orbi.Assistant"   # taskbar group (hidden)
 TAG = "Orbi.Public" if SHARED else "Orbi"                # prefix of the Windows mutex / event names, saved keys (hidden)
 
-FREE_MODES = ("antigravity", "opencode", "gemini")      # "Free models": no payment (Gemini API uses free key)
+FREE_MODES = ("antigravity", "opencode", "gemini", "openrouter")   # "Free models": no payment (Gemini API and
+                                                                    # OpenRouter Auto Free use a free key)
 
 # The loaded config (core.load_config sets it), so code without a cfg at hand can read the switches.
 CFG: dict = {}
@@ -64,7 +65,7 @@ class _Free:
 FREE = _Free()
 
 
-# Rules every AI gets in the shared Jarvis (Antigravity, Claude Pro, Gemini API, OpenCode).
+# Rules every AI gets in the shared Orbi (Antigravity, Claude Pro, Gemini API, OpenCode).
 # {docs} = trusted_folders(): Documents + the folders the user added in Settings > TRUSTED FOLDERS.
 RULES = """
 

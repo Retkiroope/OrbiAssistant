@@ -45,7 +45,7 @@ def shoot(look):
     j.save_config = lambda cfg: None
     import ui_settings
     ui_settings.save_config = lambda cfg: None
-    w = j.JarvisWindow()
+    w = j.OrbiWindow()
     w.setAttribute(Qt.WA_DontShowOnScreen)
     w.cfg["reopen_last_chat"] = True
     w.resize(470, 760)

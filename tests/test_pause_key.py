@@ -1,4 +1,4 @@
-# Pause key opens Jarvis (pause_key.py). Run: python -m unittest discover -s tests (from jarvis)
+# Pause key opens Orbi (pause_key.py). Run: python -m unittest discover -s tests (from orbi)
 import unittest
 from unittest import mock
 import _setup  # noqa: F401
@@ -21,14 +21,14 @@ class PauseKeyTest(unittest.TestCase):
         with mock.patch.object(pause_key, "mutex_exists", return_value=True), \
              mock.patch.object(pause_key.subprocess, "Popen") as popen, \
              mock.patch.object(pause_key, "log"):
-            pause_key.open_jarvis()
+            pause_key.open_orbi()
         popen.assert_not_called()
 
     def test_open_starts_jarvis_minimized(self):
         with mock.patch.object(pause_key, "mutex_exists", return_value=False), \
              mock.patch.object(pause_key.subprocess, "Popen") as popen, \
              mock.patch.object(pause_key, "log"):
-            pause_key.open_jarvis()
+            pause_key.open_orbi()
         args = popen.call_args[0][0]
         self.assertTrue(args[1].endswith("Orbi.pyw"))
         self.assertIn("--minimized", args)

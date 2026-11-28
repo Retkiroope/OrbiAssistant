@@ -89,7 +89,8 @@ class OrbiShell(unittest.TestCase):
             self.assertIn("command(*)", s["allow"])
             self.assertNotIn("deny", s)
             oc = json.loads(brain_opencode.run_env("m")["OPENCODE_CONFIG_CONTENT"])
-            self.assertNotIn("permission", oc)
+            # own shell on; only OpenCode's blocking `question` tool stays off (headless Orbi, run_env)
+            self.assertEqual(oc.get("permission"), {"question": "deny"})
             cfg["permission_mode"] = "ask_once"
             self.assertEqual(orbi_shell.mode(cfg), "orbi")
             self.assertIn("command(*)", json.loads(agy_steps.settings_json(cfg))["permissions"]["deny"])

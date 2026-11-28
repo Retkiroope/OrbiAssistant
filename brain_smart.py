@@ -59,6 +59,10 @@ HISTORY_MAX_CHARS = 60000
 
 MODEL_NAMES = {
     "gemini-3.8-flash": "Gemini 3.8 Flash API",
+    "gemini-3.6-flash": "Gemini 3.6 Flash API",
+    "gemini-3-flash-preview": "Gemini 3 Flash API",
+    "gemini-3.5-flash-lite": "Gemini 3.5 Flash Lite API",
+    "gemini-3.1-flash-lite": "Gemini 3.1 Flash Lite API",
     "gemini-3.8-flash-medium": "Gemini 3.8 Flash (Antigravity)",
     "gemini-3.8-flash-high": "Gemini 3.8 Flash High (Antigravity)",
     "gemini-3.8-flash-low": "Gemini 3.8 Flash Low (Antigravity)",
@@ -118,6 +122,11 @@ def model_label(model_id: str) -> str:
             "opencode/big-pickle": "Big Pickle (OpenCode Free)",
         }
         return opc_names.get(inner, f"{inner} (OpenCode Free)")
+    if model_id.startswith("openrouter:"):     # OpenRouter brain (free auto-router, routed model after an answer)
+        from brain_openrouter import model_name
+        return model_name(model_id[11:])
+    if model_id == "openrouter":
+        return "OpenRouter Auto Free"
     if model_id in ("claude", "api_claude"):
         return "Claude API"
     if model_id in ("gemini", "api_gemini"):
@@ -234,6 +243,10 @@ MODEL_TOOLTIPS = {
         "Fast chat & PC commands via Google API key (no shell/project editing).",
         "Nopea keskustelu ja PC-komennot Google API -avaimella (ei komentotulkkia).",
     ),
+    "openrouter:openrouter/free": (
+        "Free and fast: OpenRouter picks a free model for each answer. Chat & PC commands (no shell).",
+        "Ilmainen ja nopea: OpenRouter valitsee ilmaisen mallin joka vastaukseen. Keskustelu ja PC-komennot (ei komentotulkkia).",
+    ),
     "claude-opus-5-5": (
         "Smartest Claude API for tough questions & screen reading (highest credit cost).",
         "Älykkäin Claude API vaikeisiin kysymyksiin ja näytön lukemiseen (kallein).",
@@ -254,6 +267,8 @@ def model_tooltip(model_id: str) -> str:
     pair = MODEL_TOOLTIPS.get(model_id)
     if not pair and model_id.startswith("antigravity:"):
         pair = MODEL_TOOLTIPS.get("ag:" + model_id.split(":", 1)[1])
+    if not pair and model_id == "openrouter":
+        pair = MODEL_TOOLTIPS.get("openrouter:openrouter/free")
     if not pair and model_id.startswith("claude_pro:"):
         pair = MODEL_TOOLTIPS.get("pro:" + model_id.split(":", 1)[1])
     if pair:
@@ -269,6 +284,8 @@ def build_system(cfg: dict, model_id: str, web_search: bool = True, vision: bool
         low = model_id.lower()
         maker = next((m for k, m in (("nemotron", "NVIDIA"), ("deepseek", "DeepSeek"), ("mimo", "Xiaomi"),
                                      ("glm", "Zhipu AI")) if k in low), "its maker")
+    if model_id.startswith("openrouter:"):  # OpenRouter's free router picks the model per answer: maker unknown
+        maker = "its maker (a free model picked by OpenRouter)"
     return SYSTEM.format(model=model_label(model_id), maker=maker, web=WEB_YES if web_search else WEB_NO,
                          vision=VISION_YES if vision else VISION_NO,
                          language=FINNISH if lang.is_fi(cfg) else ENGLISH,

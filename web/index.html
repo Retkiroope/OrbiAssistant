@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Orbi</title>
+    <meta name="theme-color" content="#0F1115" />
+    <script>
+      // If the app fails to start, show the error instead of a blank window.
+      (function () {
+        function show(msg) {
+          var box = document.getElementById('orbi-error');
+          if (!box) {
+            box = document.createElement('pre');
+            box.id = 'orbi-error';
+            box.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;max-height:45vh;overflow:auto;margin:0;padding:10px;' +
+              'background:#2A1518;color:#FF8A8A;border:1px solid #FF6B6B;border-radius:10px;font:12px Consolas,monospace;white-space:pre-wrap;z-index:99999';
+            (document.body || document.documentElement).appendChild(box);
+          }
+          box.textContent += msg + '\n';
+          try { window.pywebview && window.pywebview.api && window.pywebview.api.log && window.pywebview.api.log(msg); } catch (e) {}
+        }
+        window.addEventListener('error', function (e) { show('Error: ' + (e.error && e.error.stack || e.message)); });
+        window.addEventListener('unhandledrejection', function (e) { show('Error: ' + (e.reason && e.reason.stack || e.reason)); });
+        window.__orbiShowError = show;
+      })();
+    </script>
+  </head>
+  <body class="bg-[#0E0F12] text-[#F1F3F5] antialiased selection:bg-[#A3E635] selection:text-[#0B0C0E]">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

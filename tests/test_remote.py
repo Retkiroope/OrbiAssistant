@@ -66,8 +66,8 @@ class RemoteServerTests(unittest.TestCase):
             import app as orbi_app
             dummy = mock.MagicMock()
             dummy.cfg = {"remote_enabled": True}
-            self.assertEqual(orbi_app.JarvisWindow._start_remote(dummy), "")
-            self.assertEqual(orbi_app.JarvisWindow._set_remote(dummy, True), "")
+            self.assertEqual(orbi_app.OrbiWindow._start_remote(dummy), "")
+            self.assertEqual(orbi_app.OrbiWindow._set_remote(dummy, True), "")
 
     def test_public_build_skips_remote_server(self):
         sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "public"))
@@ -81,7 +81,7 @@ class RemoteServerTests(unittest.TestCase):
         from PySide6.QtWidgets import QApplication
         _ = QApplication.instance() or QApplication([])
         import app as orbi_app
-        w = orbi_app.JarvisWindow()
+        w = orbi_app.OrbiWindow()
         try:
             state = w._remote_state()
             self.assertIn("busy", state)

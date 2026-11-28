@@ -1,5 +1,5 @@
-# The public Jarvis (PUBLIC_EDITION.txt): Free / All models switch, shell off by default, no project / AHK
-# tools. The normal Jarvis never changes. Runs the copy in a separate Python.
+# The public Orbi (PUBLIC_EDITION.txt): Free / All models switch, shell off by default, no project / AHK
+# tools. The normal Orbi never changes. Runs the copy in a separate Python.
 import shutil
 import subprocess
 import sys
@@ -17,10 +17,10 @@ if not hasattr(ctypes, "windll"):
 import edition, core, skills, brain_antigravity as ba, brain_claude_pro as bp, brain_opencode as bo, brain_gemini as bg
 assert edition.SHARED and edition.SIMPLE
 cfg = core.load_config()
-# "Free models" (default): only Antigravity + OpenCode, a saved paid AI falls back to Antigravity
+# "Free models" (default): Antigravity + OpenCode + Gemini + OpenRouter (free API keys), a saved paid AI falls back to Antigravity
 assert edition.free_only() and edition.FREE, cfg
 assert cfg["brain"] == "antigravity", cfg["brain"]
-assert set(core.allowed_modes()) == {"antigravity", "opencode"}, core.allowed_modes()
+assert set(core.allowed_modes()) == {"antigravity", "opencode", "gemini", "openrouter"}, core.allowed_modes()
 assert not any(c.startswith("pro:") for c, _ in core.fallback_choices())
 assert not ba.is_paid_plan(cfg)                                         # free models only
 cfg["startup_brain"] = "claude_pro"                                     # a paid startup AI is ignored on Free models
@@ -35,7 +35,7 @@ assert "NO shell" in edition.rules()
 # "All models": every AI
 cfg["model_set"] = "all"
 assert not edition.free_only() and not edition.FREE
-assert set(core.allowed_modes()) >= {"antigravity", "claude_pro", "claude", "gemini", "opencode"}
+assert set(core.allowed_modes()) >= {"antigravity", "claude_pro", "claude", "gemini", "openrouter", "opencode"}
 assert ba.is_paid_plan(cfg)
 # shell switched ON in Settings
 cfg["shell_access"] = True
@@ -60,7 +60,7 @@ assert str(edition.documents()) in edition.rules()
 assert "Antigravity" in core.error_reason("Antigravity", RuntimeError("Antigravity: You are not logged into Antigravity."))
 import startup, pause_key
 assert edition.NAME == "Orbi" and startup.NAME == "Orbi (public).lnk" and edition.APP_ID == "Orbi.Public"
-assert "Orbi.Public." in pause_key.MUTEX and "Orbi.Public." in pause_key.JARVIS_MUTEX and pause_key.LINK == "Orbi (public) Pause key.lnk"
+assert "Orbi.Public." in pause_key.MUTEX and "Orbi.Public." in pause_key.ORBI_MUTEX and pause_key.LINK == "Orbi (public) Pause key.lnk"
 import ai_setup
 for m in ("claude_pro", "claude", "gemini", "opencode", "antigravity"):
     g = ai_setup.guide(m)
@@ -96,15 +96,15 @@ class FreeEdition(unittest.TestCase):
         import core
         self.assertFalse(edition.FREE)
         self.assertFalse(edition.SHARED)
-        self.assertTrue(edition.shell_on({"shell_access": False}))      # the user's own Jarvis: shell always on
-        self.assertFalse(edition.free_only({}))                          # own Jarvis: All models by default
+        self.assertTrue(edition.shell_on({"shell_access": False}))      # the user's own Orbi: shell always on
+        self.assertFalse(edition.free_only({}))                          # own Orbi: All models by default
         self.assertTrue(edition.free_only({"model_set": "free"}))       # ...but it has the switch too (25 Nov)
-        self.assertEqual(set(core.allowed_modes({"model_set": "free"})), {"antigravity", "opencode"})
+        self.assertEqual(set(core.allowed_modes({"model_set": "free"})), {"antigravity", "opencode", "gemini", "openrouter"})  # Gemini: free key
         self.assertIn("claude_pro", core.allowed_modes({}))
         import startup
         import pause_key
         self.assertEqual(startup.NAME, "Orbi.lnk")                        # full Orbi names
-        self.assertEqual(pause_key.JARVIS_MUTEX, "Local\\Orbi.App.Running")
+        self.assertEqual(pause_key.ORBI_MUTEX, "Local\\Orbi.App.Running")
 
     def test_shared_copy(self):
         d = _copy("PUBLIC_EDITION.txt", '{"brain": "claude_pro"}')

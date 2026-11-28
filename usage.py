@@ -209,7 +209,9 @@ def summary(provider: str | None = None) -> dict:
 
 
 # ---------------------------------------------------------------- Gemini (free tier)
-GEMINI_FREE = ("gemini-3.8-flash",)   # free + current models only; paid and old/weak ones aren't shown (user, 24 Nov)
+# free + current models only; paid and old/weak ones aren't shown (user, 24 Nov). 28 Nov: + the ones the phone app uses
+GEMINI_FREE = ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3-flash-preview", "gemini-3.5-flash-lite",
+               "gemini-3.1-flash-lite")
 
 
 def gemini_day(now=None) -> str:

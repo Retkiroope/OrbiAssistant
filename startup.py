@@ -1,5 +1,5 @@
-# startup.py - Jarvis "Start with Windows": a shortcut in your Startup folder.
-# On = the shortcut exists: at login Jarvis opens minimized on the taskbar (hold the talk key
+# startup.py - Orbi "Start with Windows": a shortcut in your Startup folder.
+# On = the shortcut exists: at login Orbi opens minimized on the taskbar (hold the talk key
 # to use it; the voice popup shows what you said). Off = the shortcut is deleted.
 # Nothing else in Windows is changed.
 import os
@@ -8,7 +8,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 import edition       # noqa: E402
-NAME = edition.STARTUP_NAME + ".lnk"     # "Jarvis (public).lnk" in the public Jarvis (no clash with the full Jarvis)
+NAME = edition.STARTUP_NAME + ".lnk"     # "Orbi (public).lnk" in the public Orbi (no clash with the full Orbi)
 OLD_NAMES = (edition.OLD_NAME + ".lnk",) if edition.SHARED else ()   # older shared packages: moved to NAME
 
 
@@ -44,7 +44,7 @@ def _set_mac(on):
     os.makedirs(startup_dir(), exist_ok=True)
     with open(path, "wb") as f:
         plistlib.dump({"Label": MAC_LABEL, "RunAtLoad": True, "WorkingDirectory": HERE,
-                       # through the "Jarvis" app (installer), so the microphone permission is the app's own
+                       # through the "Orbi" app (installer), so the microphone permission is the app's own
                        "ProgramArguments": ["/usr/bin/open", "-b", MAC_LABEL, "--args", "--minimized"] if edition.SHARED
                        else [sys.executable, os.path.join(HERE, "Orbi.pyw"), "--minimized"]}, f)
     return True, ""

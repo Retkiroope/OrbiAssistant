@@ -1,0 +1,1396 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Mic, Settings as SettingsIcon, Square } from 'lucide-react';
+import {
+  ORBI_MODELS,
+  type ActiveTimer,
+  type AssistantMode,
+  type ChatMessage,
+  type ChatSession,
+  type LangCode,
+  type OrbiConfig,
+  type OrbState,
+  type QuickBarItem,
+  type SavedTrace,
+  type SidePanelTab,
+  type SmartLight,
+  type StepItem,
+  type UsageStats,
+} from './types';
+import { DEFAULT_QUICK_ITEMS } from './lib/combos';
+import { runFastCommand } from './lib/fastCommands';
+import { formatMmSs, formatTokens, nowTimeStamp, tr } from './lib/lang';
+import { OrbiOrb } from './components/OrbiOrb';
+import { QuickBar } from './components/QuickBar';
+import { ActivityDrawer } from './components/ActivityDrawer';
+import { ChatView } from './components/ChatView';
+import { SidePanel } from './components/SidePanel';
+
+const STORAGE_KEYS = {
+  config: 'orbi_web_config_v1',
+  quick: 'orbi_web_quick_v1',
+  chats: 'orbi_web_chats_v1',
+  traces: 'orbi_web_traces_v1',
+  lights: 'orbi_web_lights_v1',
+  usage: 'orbi_web_usage_v1',
+};
+
+const DEFAULT_CONFIG: OrbiConfig = {
+  lang: 'en',
+  mode: 'gemini-hydrogen',
+  look: 'modern',
+  reopenLastChat: true,
+  voiceMuted: false,
+  readTypedReplies: false,
+  handsFreeVoice: false,
+  voiceRate: 1.05,
+  voiceNameEn: '',
+  voiceNameFi: '',
+  wakeWordEnabled: false,
+  wakeUseVoiceProfile: true,
+  reducedMotion: false,
+  drawerDurationMs: 240,
+  orbGlowIntensity: 1.0,
+  remoteEnabled: true,
+  remotePin: '482916',
+  usdToEur: 0.87,
+  talkKeyLabel: 'Right Ctrl',
+  talkKeyCode: 'ControlRight',
+  volume: 60,
+  mediaPlaying: false,
+  mediaTrack: 'Synthwave Focus Mix',
+  notes: [],
+  wordFixes: [],
+};
+
+const DEFAULT_LIGHTS: SmartLight[] = [
+  { id: 'desk', name: 'Desk Lamp', room: 'Office', on: true, brightness: 80 },
+  { id: 'ceiling', name: 'Ceiling Panel', room: 'Office', on: true, brightness: 65 },
+  { id: 'living', name: 'Floor Lamp', room: 'Living Room', on: false, brightness: 45 },
+  { id: 'strip', name: 'Monitor Backlight', room: 'Office', on: true, brightness: 90 },
+];
+
+function todayKey(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function loadJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function playChime() {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    [523.25, 659.25, 783.99].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.001, now + i * 0.11);
+      gain.gain.exponentialRampToValueAtTime(0.12, now + i * 0.11 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.11 + 0.35);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + i * 0.11);
+      osc.stop(now + i * 0.11 + 0.38);
+    });
+  } catch {
+    // Ignore audio context errors in restricted environments
+  }
+}
+
+interface SpeechRecognitionLike {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+export function App() {
+  const [config, setConfig] = useState<OrbiConfig>(() => ({
+    ...DEFAULT_CONFIG,
+    ...loadJson<Partial<OrbiConfig>>(STORAGE_KEYS.config, {}),
+  }));
+  const [quickItems, setQuickItems] = useState<QuickBarItem[]>(() =>
+    loadJson<QuickBarItem[]>(STORAGE_KEYS.quick, DEFAULT_QUICK_ITEMS)
+  );
+  const [chats, setChats] = useState<ChatSession[]>(() => loadJson<ChatSession[]>(STORAGE_KEYS.chats, []));
+  const [savedTraces, setSavedTraces] = useState<SavedTrace[]>(() =>
+    loadJson<SavedTrace[]>(STORAGE_KEYS.traces, [])
+  );
+  const [lights, setLights] = useState<SmartLight[]>(() =>
+    loadJson<SmartLight[]>(STORAGE_KEYS.lights, DEFAULT_LIGHTS)
+  );
+  const [usage, setUsage] = useState<UsageStats>(() => {
+    const loaded = loadJson<UsageStats>(STORAGE_KEYS.usage, {
+      date: todayKey(),
+      byModel: {},
+      localCommands: 0,
+    });
+    return loaded.date === todayKey()
+      ? loaded
+      : { date: todayKey(), byModel: {}, localCommands: 0 };
+  });
+
+  const [activeChatId, setActiveChatId] = useState<string | null>(() => {
+    const cfg = { ...DEFAULT_CONFIG, ...loadJson<Partial<OrbiConfig>>(STORAGE_KEYS.config, {}) };
+    if (!cfg.reopenLastChat) return null;
+    const saved = loadJson<ChatSession[]>(STORAGE_KEYS.chats, []);
+    return saved[0]?.id ?? null;
+  });
+
+  const [messages, setMessages] = useState<ChatMessage[]>(() => {
+    const cfg = { ...DEFAULT_CONFIG, ...loadJson<Partial<OrbiConfig>>(STORAGE_KEYS.config, {}) };
+    if (!cfg.reopenLastChat) return [];
+    const saved = loadJson<ChatSession[]>(STORAGE_KEYS.chats, []);
+    if (saved[0]?.msgs?.length) {
+      return [
+        ...saved[0].msgs,
+        {
+          id: `reopen_${Date.now()}`,
+          role: 'note',
+          text: tr(
+            cfg.lang,
+            'Last chat reopened — Orbi remembers it, just keep typing.',
+            'Viimeisin keskustelu avattu — Orbi muistaa sen, jatka vain kirjoittamista.'
+          ),
+          ts: '',
+        },
+      ];
+    }
+    return [];
+  });
+
+  const [inputText, setInputText] = useState('');
+  const [orbState, setOrbState] = useState<OrbState>('idle');
+  const [statusSub, setStatusSub] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [compactOrb, setCompactOrb] = useState(false);
+  const [audioLevel, setAudioLevel] = useState(0);
+  const [clockText, setClockText] = useState(nowTimeStamp());
+
+  const [liveSteps, setLiveSteps] = useState<StepItem[]>([]);
+  const [stepsExpanded, setStepsExpanded] = useState(false);
+  const [viewingTrace, setViewingTrace] = useState<SavedTrace | null>(null);
+
+  const [sideOpen, setSideOpen] = useState(false);
+  const [sideTab, setSideTab] = useState<SidePanelTab>('usage');
+  const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const [capturingKey, setCapturingKey] = useState(false);
+  const [timers, setTimers] = useState<ActiveTimer[]>([]);
+  const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
+
+  const abortRef = useRef<AbortController | null>(null);
+  const recRef = useRef<SpeechRecognitionLike | null>(null);
+  const listeningRef = useRef(false);
+  const talkKeyDownRef = useRef(false);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const lang = config.lang;
+  const currentModelMeta = useMemo(
+    () => ORBI_MODELS.find((m) => m.id === config.mode) || ORBI_MODELS[0],
+    [config.mode]
+  );
+
+  // Persist to localStorage
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.config, JSON.stringify(config));
+  }, [config]);
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.quick, JSON.stringify(quickItems));
+  }, [quickItems]);
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.chats, JSON.stringify(chats.slice(0, 50)));
+  }, [chats]);
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.traces, JSON.stringify(savedTraces.slice(0, 25)));
+  }, [savedTraces]);
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.lights, JSON.stringify(lights));
+  }, [lights]);
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.usage, JSON.stringify(usage));
+  }, [usage]);
+
+  // Live clock
+  useEffect(() => {
+    const id = window.setInterval(() => setClockText(nowTimeStamp()), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  // Load browser TTS voices
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const load = () => setAvailableVoices(window.speechSynthesis.getVoices());
+    load();
+    window.speechSynthesis.addEventListener?.('voiceschanged', load);
+    return () => window.speechSynthesis.removeEventListener?.('voiceschanged', load);
+  }, []);
+
+  // Close model menu on outside click
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setModelMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', handler);
+    return () => window.removeEventListener('mousedown', handler);
+  }, []);
+
+  // Live timer countdown ticker
+  useEffect(() => {
+    if (timers.length === 0) return;
+    const id = window.setInterval(() => {
+      setTimers((prev) => {
+        const next: ActiveTimer[] = [];
+        for (const tm of prev) {
+          if (tm.paused) {
+            next.push(tm);
+          } else if (tm.remainingSec <= 1) {
+            playChime();
+            setMessages((ms) => [
+              ...ms,
+              {
+                id: `tdone_${Date.now()}_${tm.id}`,
+                role: 'note',
+                text: `⏱ ${tr(lang, `Timer finished: ${tm.label}`, `Ajastin valmis: ${tm.label}`)}`,
+                ts: nowTimeStamp(),
+              },
+            ]);
+          } else {
+            next.push({ ...tm, remainingSec: tm.remainingSec - 1 });
+          }
+        }
+        return next;
+      });
+    }, 1000);
+    return () => clearInterval(id);
+  }, [timers.length, lang]);
+
+  // Simulated gentle mic pulse while listening
+  useEffect(() => {
+    if (orbState !== 'listening') {
+      setAudioLevel(0);
+      return;
+    }
+    const id = window.setInterval(() => {
+      setAudioLevel(0.25 + Math.random() * 0.55);
+    }, 90);
+    return () => clearInterval(id);
+  }, [orbState]);
+
+  const updateConfig = useCallback((patch: Partial<OrbiConfig>) => {
+    setConfig((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const speakText = useCallback(
+    (text: string, targetLang?: LangCode) => {
+      if (config.voiceMuted || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+      const clean = text
+        .replace(/```[\s\S]*?```/g, ' code block ')
+        .replace(/[*_`#[\]()]/g, '')
+        .trim()
+        .slice(0, 600);
+      if (!clean) return;
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(clean);
+      const useLang = targetLang || config.lang;
+      utter.lang = useLang === 'fi' ? 'fi-FI' : 'en-US';
+      utter.rate = config.voiceRate;
+      const preferredName = useLang === 'fi' ? config.voiceNameFi : config.voiceNameEn;
+      if (preferredName) {
+        const match = availableVoices.find((v) => v.name === preferredName);
+        if (match) utter.voice = match;
+      }
+      utter.onstart = () => setOrbState('speaking');
+      utter.onend = () => setOrbState('idle');
+      utter.onerror = () => setOrbState('idle');
+      window.speechSynthesis.speak(utter);
+    },
+    [config.voiceMuted, config.lang, config.voiceRate, config.voiceNameEn, config.voiceNameFi, availableVoices]
+  );
+
+  const persistMessagesToChat = useCallback(
+    (nextMessages: ChatMessage[], existingId: string | null) => {
+      const saveable = nextMessages.filter((m) => m.role === 'user' || m.role === 'jarvis');
+      if (saveable.length === 0) return existingId;
+      const firstUser = saveable.find((m) => m.role === 'user');
+      const titleRaw = firstUser ? firstUser.text.replace(/\s+/g, ' ').trim() : 'Chat';
+      const title = titleRaw.length > 42 ? `${titleRaw.slice(0, 42)}…` : titleRaw;
+      const id = existingId || `c_${Date.now()}`;
+      const started = new Date().toLocaleString(lang === 'fi' ? 'fi-FI' : 'en-US', {
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+
+      setChats((prev) => {
+        const existing = prev.find((c) => c.id === id);
+        const session: ChatSession = {
+          id,
+          started: existing?.started || started,
+          title: existing?.title || title,
+          msgs: saveable,
+        };
+        return [session, ...prev.filter((c) => c.id !== id)].slice(0, 50);
+      });
+      setActiveChatId(id);
+      return id;
+    },
+    [lang]
+  );
+
+  const handleAddTimer = useCallback((label: string, seconds: number) => {
+    setTimers((prev) => [
+      ...prev,
+      {
+        id: `t_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        label,
+        totalSec: seconds,
+        remainingSec: seconds,
+        paused: false,
+      },
+    ]);
+  }, []);
+
+  const handleControlLights = useCallback(
+    (target: string, action: 'on' | 'off' | 'toggle', brightness?: number): string => {
+      let summary = '';
+      setLights((prev) => {
+        const tgt = target.toLowerCase();
+        const isAll = tgt === 'all' || tgt === '';
+        const anyOn = prev.some((l) => l.on);
+        const next = prev.map((l) => {
+          const matches = isAll || l.id === tgt || l.name.toLowerCase().includes(tgt) || l.room.toLowerCase().includes(tgt);
+          if (!matches) return l;
+          const nextOn = action === 'toggle' ? !anyOn : action === 'on';
+          const nextBright =
+            typeof brightness === 'number'
+              ? Math.max(0, Math.min(100, brightness))
+              : nextOn
+                ? Math.max(20, l.brightness)
+                : l.brightness;
+          return { ...l, on: nextOn && nextBright > 0, brightness: nextBright };
+        });
+        const onCount = next.filter((l) => l.on).length;
+        summary =
+          typeof brightness === 'number'
+            ? tr(lang, `Lights set to ${brightness}% (${onCount}/${next.length} on).`, `Valot asetettu ${brightness} % (${onCount}/${next.length} päällä).`)
+            : onCount === 0
+              ? tr(lang, 'All lights turned off.', 'Kaikki valot sammutettu.')
+              : tr(lang, `${onCount}/${next.length} lights on.`, `${onCount}/${next.length} valoa päällä.`);
+        return next;
+      });
+      return summary || tr(lang, 'Lights updated.', 'Valot päivitetty.');
+    },
+    [lang]
+  );
+
+  const handleToggleMedia = useCallback(
+    (action: 'play_pause' | 'next' | 'previous' | 'stop'): string => {
+      const tracks = ['Synthwave Focus Mix', 'Nordic Lo-Fi Beats', 'Midnight Coding Radio', 'Ambient Deep Work'];
+      let reply = '';
+      setConfig((prev) => {
+        const curIdx = Math.max(0, tracks.indexOf(prev.mediaTrack));
+        if (action === 'play_pause') {
+          const playing = !prev.mediaPlaying;
+          reply = playing
+            ? tr(lang, `Playing: ${prev.mediaTrack}.`, `Toistetaan: ${prev.mediaTrack}.`)
+            : tr(lang, 'Playback paused.', 'Toisto tauolla.');
+          return { ...prev, mediaPlaying: playing };
+        }
+        if (action === 'stop') {
+          reply = tr(lang, 'Playback stopped.', 'Toisto pysäytetty.');
+          return { ...prev, mediaPlaying: false };
+        }
+        const nextIdx = (curIdx + (action === 'next' ? 1 : tracks.length - 1)) % tracks.length;
+        const track = tracks[nextIdx];
+        reply = tr(lang, `Now playing: ${track}.`, `Nyt soi: ${track}.`);
+        return { ...prev, mediaPlaying: true, mediaTrack: track };
+      });
+      return reply || tr(lang, 'Media command executed.', 'Mediakomento suoritettu.');
+    },
+    [lang]
+  );
+
+  const openPanel = useCallback((tab: SidePanelTab) => {
+    setSideTab(tab);
+    setSideOpen(true);
+  }, []);
+
+  const handleNewChat = useCallback(() => {
+    abortRef.current?.abort();
+    setBusy(false);
+    setOrbState('idle');
+    setStatusSub('');
+    setActiveChatId(null);
+    setMessages([]);
+    setLiveSteps([]);
+    setViewingTrace(null);
+  }, []);
+
+  const handleCancel = useCallback(() => {
+    abortRef.current?.abort();
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    setBusy(false);
+    setOrbState('idle');
+    setStatusSub(tr(lang, 'Cancelled', 'Peruutettu'));
+  }, [lang]);
+
+  // Core prompt submission (fast local engine first -> Gemini SSE server stream)
+  const submitPrompt = useCallback(
+    async (rawText: string, spoken = false) => {
+      const text = rawText.trim();
+      if (!text || busy) return;
+
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+
+      const ts = nowTimeStamp();
+      const userMsg: ChatMessage = {
+        id: `u_${Date.now()}`,
+        role: 'user',
+        text,
+        ts,
+      };
+      const baseMessages = [...messages, userMsg];
+      setMessages(baseMessages);
+      setInputText('');
+      setViewingTrace(null);
+      setLiveSteps([]);
+
+      // 1. Instant local fast-path (<10ms, 0 tokens)
+      const collectedFastSteps: StepItem[] = [];
+      const fastRes = runFastCommand(text, {
+        config,
+        lights,
+        timers,
+        quickItems,
+        onSetVolume: (vol) => updateConfig({ volume: vol }),
+        onToggleMedia: handleToggleMedia,
+        onAddTimer: handleAddTimer,
+        onCancelTimers: () => {
+          const count = timers.length;
+          setTimers([]);
+          return count;
+        },
+        onControlLights: handleControlLights,
+        onAddNote: (note) => updateConfig({ notes: [...config.notes, note] }),
+        onForgetNote: (query) => {
+          const q = query.toLowerCase();
+          const filtered = config.notes.filter((n) => !n.toLowerCase().includes(q));
+          if (filtered.length === config.notes.length) return false;
+          updateConfig({ notes: filtered });
+          return true;
+        },
+        onUiAction: (action) => {
+          if (action === 'mute_voice') updateConfig({ voiceMuted: true });
+          else if (action === 'unmute_voice') updateConfig({ voiceMuted: false });
+          else openPanel(action);
+        },
+        onStep: (st) => collectedFastSteps.push(st),
+      });
+
+      if (fastRes) {
+        const traceKey = `tr_${Date.now()}`;
+        const totalDur = Number(fastRes.steps.reduce((a, s) => a + s.duration, 0).toFixed(1));
+        setLiveSteps(fastRes.steps);
+        const trace: SavedTrace = {
+          key: traceKey,
+          model: 'Orbi Tools',
+          ts,
+          preview: fastRes.reply.slice(0, 90),
+          totalDur,
+          savedAt: Date.now(),
+          steps: fastRes.steps,
+        };
+        setSavedTraces((prev) => [trace, ...prev].slice(0, 25));
+        setUsage((prev) => ({ ...prev, localCommands: prev.localCommands + 1 }));
+
+        const botMsg: ChatMessage = {
+          id: `b_${Date.now()}`,
+          role: 'jarvis',
+          text: fastRes.reply,
+          model: 'Orbi Tools',
+          ts: nowTimeStamp(),
+          traceKey,
+          stepCount: fastRes.steps.length,
+          totalDur,
+        };
+        const finalMsgs = [...baseMessages, botMsg];
+        setMessages(finalMsgs);
+        persistMessagesToChat(finalMsgs, activeChatId);
+        setStatusSub(tr(lang, 'Instant local command', 'Välitön paikallinen komento'));
+        if (spoken || config.readTypedReplies) speakText(fastRes.reply);
+        return;
+      }
+
+      // 2. If in local-only mode, explain available local commands
+      if (config.mode === 'local' || !currentModelMeta.apiModel) {
+        const botMsg: ChatMessage = {
+          id: `b_${Date.now()}`,
+          role: 'jarvis',
+          text: tr(
+            lang,
+            'Orbi Tools (Local) only runs instant local commands (timers, volume, lights, media, math, unit/currency conversions, notes, coin/dice). Switch to **Gemini 4 Hydrogen** in the top model menu for general AI chat.',
+            'Orbi Tools (Paikallinen) suorittaa vain pikakomennot (ajastimet, ääni, valot, media, laskin, muistiinpanot). Vaihda **Gemini 4 Hydrogen** -malliin ylävalikosta yleiseen tekoälykeskusteluun.'
+          ),
+          model: 'Orbi Tools',
+          ts: nowTimeStamp(),
+        };
+        const finalMsgs = [...baseMessages, botMsg];
+        setMessages(finalMsgs);
+        persistMessagesToChat(finalMsgs, activeChatId);
+        return;
+      }
+
+      // 3. Real server-side Gemini SSE streaming call
+      setBusy(true);
+      setOrbState('thinking');
+      setStatusSub(`${tr(lang, 'Querying', 'Kysytään')} ${currentModelMeta.label}…`);
+
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      const assistantMsgId = `g_${Date.now()}`;
+      const streamSteps: StepItem[] = [];
+      let streamedText = '';
+
+      setMessages([
+        ...baseMessages,
+        {
+          id: assistantMsgId,
+          role: 'jarvis',
+          text: '…',
+          model: currentModelMeta.label,
+          ts: nowTimeStamp(),
+        },
+      ]);
+
+      try {
+        const history = baseMessages
+          .filter((m) => m.role === 'user' || m.role === 'jarvis')
+          .slice(0, -1)
+          .slice(-14)
+          .map((m) => ({
+            role: m.role === 'user' ? ('user' as const) : ('model' as const),
+            text: m.text,
+          }));
+
+        const contextSummary = `Volume ${config.volume}%, ${lights.filter((l) => l.on).length}/${lights.length} lights on, ${timers.length} active timer(s), ${config.notes.length} saved note(s).`;
+
+        const resp = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            message: text,
+            history,
+            model: currentModelMeta.apiModel,
+            lang,
+            spoken,
+            contextSummary,
+          }),
+        });
+
+        if (!resp.ok) {
+          const errBody = await resp.json().catch(() => ({ error: `HTTP ${resp.status}` }));
+          throw new Error(errBody.error || `Request failed (${resp.status})`);
+        }
+
+        const reader = resp.body?.getReader();
+        if (!reader) throw new Error('Streaming response body unavailable');
+
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        const upsertStep = (st: StepItem) => {
+          const idx = streamSteps.findIndex((x) => x.id === st.id);
+          if (idx >= 0) streamSteps[idx] = { ...streamSteps[idx], ...st };
+          else streamSteps.push(st);
+          setLiveSteps([...streamSteps]);
+          if (st.status === 'running') setStatusSub(st.desc);
+        };
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split('\n\n');
+          buffer = frames.pop() || '';
+
+          for (const frame of frames) {
+            const evMatch = frame.match(/^event:\s*(.+)$/m);
+            const dataMatch = frame.match(/^data:\s*(.+)$/m);
+            if (!evMatch || !dataMatch) continue;
+            const eventName = evMatch[1].trim();
+            const payload = JSON.parse(dataMatch[1]);
+
+            if (eventName === 'step') {
+              upsertStep({
+                id: payload.id || `st_${Date.now()}`,
+                desc: payload.desc || 'Step',
+                cmd: payload.cmd || '',
+                status: payload.status || 'running',
+                duration: Number(payload.duration || 0),
+                startedAt: Date.now(),
+              });
+            } else if (eventName === 'tool') {
+              const tName = String(payload.name || '');
+              const args = payload.args || {};
+              const stepId = `tool_${Date.now()}_${tName}`;
+              if (tName === 'set_timer' && Number(args.seconds) > 0) {
+                handleAddTimer(String(args.label || 'Timer'), Number(args.seconds));
+              } else if (tName === 'control_lights') {
+                const act = args.action === 'off' ? 'off' : args.action === 'toggle' ? 'toggle' : 'on';
+                handleControlLights(
+                  String(args.target || 'all'),
+                  act,
+                  typeof args.brightness === 'number' ? args.brightness : undefined
+                );
+              } else if (tName === 'set_volume' && typeof args.level === 'number') {
+                updateConfig({ volume: Math.max(0, Math.min(100, args.level)) });
+              } else if (tName === 'remember_note' && args.note) {
+                updateConfig({ notes: [...config.notes, String(args.note)] });
+              }
+              upsertStep({
+                id: stepId,
+                desc: `Tool: ${tName}`,
+                cmd: `${tName}(${JSON.stringify(args)})`,
+                status: 'done',
+                duration: 0.1,
+                startedAt: Date.now(),
+              });
+            } else if (eventName === 'delta') {
+              streamedText += String(payload.text || '');
+              setMessages((prev) =>
+                prev.map((m) => (m.id === assistantMsgId ? { ...m, text: streamedText } : m))
+              );
+            } else if (eventName === 'done') {
+              const finalText = String(payload.text || streamedText || '');
+              const traceKey = streamSteps.length > 0 ? `tr_${Date.now()}` : undefined;
+              const totalDur = Number(streamSteps.reduce((a, s) => a + (s.duration || 0), 0).toFixed(1));
+              if (traceKey && streamSteps.length > 0) {
+                const trace: SavedTrace = {
+                  key: traceKey,
+                  model: currentModelMeta.label,
+                  ts: nowTimeStamp(),
+                  preview: finalText.slice(0, 90),
+                  totalDur,
+                  savedAt: Date.now(),
+                  steps: [...streamSteps],
+                };
+                setSavedTraces((prev) => [trace, ...prev].slice(0, 25));
+              }
+
+              const modelKey = String(payload.model || currentModelMeta.apiModel);
+              const inTok = Number(payload.inputTokens || 0);
+              const outTok = Number(payload.outputTokens || 0);
+              setUsage((prev) => {
+                const cur = prev.byModel[modelKey] || { requests: 0, inputTokens: 0, outputTokens: 0 };
+                return {
+                  ...prev,
+                  byModel: {
+                    ...prev.byModel,
+                    [modelKey]: {
+                      requests: cur.requests + 1,
+                      inputTokens: cur.inputTokens + inTok,
+                      outputTokens: cur.outputTokens + outTok,
+                    },
+                  },
+                };
+              });
+
+              const finalMsg: ChatMessage = {
+                id: assistantMsgId,
+                role: 'jarvis',
+                text: finalText,
+                model: currentModelMeta.label,
+                ts: nowTimeStamp(),
+                traceKey,
+                stepCount: streamSteps.length,
+                totalDur,
+              };
+              const completedList = [...baseMessages, finalMsg];
+              setMessages(completedList);
+              persistMessagesToChat(completedList, activeChatId);
+              if (spoken || config.readTypedReplies) speakText(finalText);
+            } else if (eventName === 'error') {
+              throw new Error(String(payload.error || 'Gemini API error'));
+            }
+          }
+        }
+        setOrbState('idle');
+        setStatusSub('');
+      } catch (err: unknown) {
+        if ((err as Error)?.name === 'AbortError') {
+          setMessages((prev) => prev.filter((m) => m.id !== assistantMsgId || m.text !== '…'));
+        } else {
+          const msg = err instanceof Error ? err.message : String(err);
+          setOrbState('error');
+          setStatusSub(msg.slice(0, 72));
+          setMessages((prev) => [
+            ...prev.filter((m) => m.id !== assistantMsgId),
+            {
+              id: `err_${Date.now()}`,
+              role: 'warn',
+              text: `⚠ ${msg}`,
+              ts: nowTimeStamp(),
+            },
+          ]);
+          setTimeout(() => setOrbState('idle'), 3000);
+        }
+      } finally {
+        setBusy(false);
+        abortRef.current = null;
+      }
+    },
+    [
+      busy,
+      messages,
+      config,
+      lights,
+      timers,
+      quickItems,
+      currentModelMeta,
+      lang,
+      activeChatId,
+      updateConfig,
+      handleToggleMedia,
+      handleAddTimer,
+      handleControlLights,
+      openPanel,
+      persistMessagesToChat,
+      speakText,
+    ]
+  );
+
+  // Sync state with server Remote API (every 3s while remoteEnabled)
+  useEffect(() => {
+    if (!config.remoteEnabled) return;
+    const sync = async () => {
+      try {
+        const res = await fetch('/api/remote/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            busy,
+            model_label: currentModelMeta.label,
+            messages: messages.slice(-20).map((m) => ({ role: m.role, text: m.text, model: m.model })),
+            steps: liveSteps.map((s) => ({ desc: s.desc, status: s.status })),
+            pin: config.remotePin,
+          }),
+        });
+        const data = await res.json().catch(() => null);
+        if (data?.queued?.length && !busy) {
+          submitPrompt(data.queued[0], false);
+        }
+      } catch {
+        // Ignore transient sync failures
+      }
+    };
+    const id = window.setInterval(sync, 3000);
+    return () => clearInterval(id);
+  }, [config.remoteEnabled, config.remotePin, busy, currentModelMeta.label, messages, liveSteps, submitPrompt]);
+
+  // Apply learned word fixes to speech transcripts
+  const applyWordFixes = useCallback(
+    (transcript: string): string => {
+      let out = transcript;
+      for (const wf of config.wordFixes) {
+        if (!wf.heard) continue;
+        const escaped = wf.heard.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        out = out.replace(new RegExp(`\\b${escaped}\\b`, 'gi'), wf.replacement);
+      }
+      return out;
+    },
+    [config.wordFixes]
+  );
+
+  // Push-to-talk Web Speech Recognition
+  const startListening = useCallback(() => {
+    if (listeningRef.current || busy) return;
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    const win = window as unknown as {
+      SpeechRecognition?: new () => SpeechRecognitionLike;
+      webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+    };
+    const SR = win.SpeechRecognition || win.webkitSpeechRecognition;
+    if (!SR) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `nosr_${Date.now()}`,
+          role: 'note',
+          text: tr(
+            lang,
+            'Browser speech recognition is unavailable here — type in the box below.',
+            'Selaimen puheentunnistus ei ole käytettävissä — kirjoita alla olevaan kenttään.'
+          ),
+          ts: nowTimeStamp(),
+        },
+      ]);
+      return;
+    }
+
+    try {
+      const rec = new SR();
+      rec.lang = lang === 'fi' ? 'fi-FI' : 'en-US';
+      rec.interimResults = true;
+      rec.continuous = false;
+      let latestTranscript = '';
+
+      rec.onresult = (e) => {
+        let joined = '';
+        for (let i = 0; i < e.results.length; i++) {
+          joined += e.results[i][0].transcript;
+        }
+        latestTranscript = applyWordFixes(joined.trim());
+        setStatusSub(latestTranscript || tr(lang, 'Listening…', 'Kuuntelen…'));
+      };
+
+      rec.onerror = () => {
+        listeningRef.current = false;
+        setOrbState('idle');
+        setStatusSub('');
+      };
+
+      rec.onend = () => {
+        listeningRef.current = false;
+        setOrbState('idle');
+        if (latestTranscript) {
+          if (config.handsFreeVoice) {
+            submitPrompt(latestTranscript, true);
+          } else {
+            setInputText((prev) => (prev ? `${prev} ${latestTranscript}` : latestTranscript));
+            setStatusSub(tr(lang, 'Review draft & press Enter to send', 'Tarkista teksti ja lähetä Enterillä'));
+            inputRef.current?.focus();
+          }
+        } else {
+          setStatusSub('');
+        }
+      };
+
+      recRef.current = rec;
+      listeningRef.current = true;
+      setOrbState('listening');
+      setStatusSub(tr(lang, 'Listening…', 'Kuuntelen…'));
+      rec.start();
+    } catch {
+      listeningRef.current = false;
+      setOrbState('idle');
+    }
+  }, [busy, lang, config.handsFreeVoice, applyWordFixes, submitPrompt]);
+
+  const stopListening = useCallback(() => {
+    if (!listeningRef.current) return;
+    try {
+      recRef.current?.stop();
+    } catch {
+      listeningRef.current = false;
+      setOrbState('idle');
+    }
+  }, []);
+
+  // Global keyboard shortcuts (Esc closes side panel / cancels task; Talk Key hold-to-talk)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (capturingKey) {
+        e.preventDefault();
+        if (e.key !== 'Escape') {
+          const pretty = e.code
+            .replace('ControlRight', 'Right Ctrl')
+            .replace('ControlLeft', 'Left Ctrl')
+            .replace('AltRight', 'Right Alt')
+            .replace('Key', '');
+          updateConfig({ talkKeyCode: e.code, talkKeyLabel: pretty });
+        }
+        setCapturingKey(false);
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        if (busy) {
+          handleCancel();
+        } else if (sideOpen) {
+          setSideOpen(false);
+        }
+        return;
+      }
+
+      if (e.code === config.talkKeyCode && !e.repeat && !talkKeyDownRef.current) {
+        const tag = (e.target as HTMLElement)?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+        talkKeyDownRef.current = true;
+        startListening();
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === config.talkKeyCode && talkKeyDownRef.current) {
+        talkKeyDownRef.current = false;
+        stopListening();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [capturingKey, busy, sideOpen, config.talkKeyCode, updateConfig, handleCancel, startListening, stopListening]);
+
+  // Usage chip readout
+  const totalTokensToday = useMemo(() => {
+    return Object.values(usage.byModel).reduce((acc, s) => acc + s.inputTokens + s.outputTokens, 0);
+  }, [usage]);
+
+  const heroTitleText =
+    orbState === 'listening'
+      ? tr(lang, 'Listening', 'Kuuntelen')
+      : orbState === 'thinking'
+        ? tr(lang, 'Thinking', 'Ajattelen')
+        : orbState === 'speaking'
+          ? tr(lang, 'Speaking', 'Puhun')
+          : orbState === 'error'
+            ? tr(lang, 'Error', 'Virhe')
+            : tr(lang, 'Ready', 'Valmis');
+
+  const heroTitleColor =
+    orbState === 'thinking'
+      ? 'text-[#F59E0B]'
+      : orbState === 'speaking'
+        ? 'text-[#22AFC4]'
+        : orbState === 'error'
+          ? 'text-[#EF4444]'
+          : 'text-white';
+
+  const activeTimer = timers[0];
+
+  return (
+    <div
+      className={`h-screen w-screen overflow-hidden flex gap-2.5 p-2.5 sm:p-3 ${
+        config.look === 'classic' ? 'bg-[#121316]' : 'bg-[#0F1115]'
+      } ${config.reducedMotion ? 'reduced-motion' : ''}`}
+    >
+      {/* Main Studio Cockpit Column */}
+      <div className="flex-1 min-w-0 h-full flex flex-col gap-2.5">
+        {/* 1. Studio Cockpit Top Bar */}
+        <header className="bg-[#12151C] border border-[#222734] rounded-[12px] px-2.5 py-1.5 flex items-center gap-1.5 flex-wrap shrink-0">
+          {/* Glowing Orbi Icon + Brand */}
+          <div className="flex items-center gap-1.5 pr-1">
+            <svg viewBox="0 0 28 28" className="w-[22px] h-[22px] shrink-0" aria-hidden="true">
+              <circle cx="14" cy="14" r="10" fill="#0F1115" stroke="#A3E635" strokeWidth="2.8" />
+              <circle cx="14" cy="14" r="5.5" fill="none" stroke="#22AFC4" strokeWidth="1.4" />
+            </svg>
+            <span className="text-[12px] font-bold tracking-[1.4px] text-[#D6DBE3]">ORBI</span>
+            <button
+              type="button"
+              onClick={() => openPanel('settings')}
+              title={tr(lang, 'Open Settings', 'Avaa asetukset')}
+              className="text-[10px] font-extrabold tracking-wider text-[#B6FF00] bg-[#B6FF00]/12 border border-[#B6FF00]/35 hover:bg-[#B6FF00]/24 hover:border-[#B6FF00] rounded-[6px] px-1.5 py-0.5 cursor-pointer transition-colors"
+            >
+              DEV
+            </button>
+          </div>
+
+          <div className="flex-1 min-w-[8px]" />
+
+          {/* Model Menu Dropdown */}
+          <div className="relative" ref={menuRef}>
+            <button
+              type="button"
+              onClick={() => setModelMenuOpen((v) => !v)}
+              className={`bg-[#161A22] border border-[#262C38] hover:border-[#A3E635]/45 rounded-[8px] px-2.5 h-[27px] text-[12px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                config.mode === 'local'
+                  ? 'text-[#A3E635]'
+                  : config.mode === 'gemini-lite'
+                    ? 'text-[#22AFC4]'
+                    : 'text-[#F59E0B]'
+              }`}
+            >
+              <span className="truncate max-w-[175px]">{currentModelMeta.shortLabel}</span>
+              <span className="text-[9px] opacity-80">▾</span>
+            </button>
+
+            {modelMenuOpen && (
+              <div className="absolute right-0 mt-1.5 w-[275px] bg-[#17191D] border border-[#262A31] rounded-[12px] p-1.5 shadow-2xl z-40 orbi-fade-in">
+                <div className="px-2.5 py-1 text-[10px] font-bold tracking-wider text-[#8B919D]">
+                  {tr(lang, 'GOOGLE GEMINI (LIVE API)', 'GOOGLE GEMINI (LIVE API)')}
+                </div>
+                {ORBI_MODELS.filter((m) => m.group === 'gemini').map((m) => {
+                  const sel = config.mode === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => {
+                        updateConfig({ mode: m.id });
+                        setModelMenuOpen(false);
+                      }}
+                      className="w-full text-left px-2.5 py-1.5 rounded-[8px] hover:bg-[#23272E] flex items-center gap-2 text-[12px] cursor-pointer"
+                    >
+                      <span className={`w-3 text-[10px] ${sel ? 'text-[#A3E635]' : 'text-transparent'}`}>●</span>
+                      <span className={sel ? 'text-[#A3E635] font-bold' : 'text-[#F1F3F5]'}>{m.label}</span>
+                    </button>
+                  );
+                })}
+                <div className="my-1 border-t border-[#262A31]" />
+                <div className="px-2.5 py-1 text-[10px] font-bold tracking-wider text-[#8B919D]">
+                  {tr(lang, 'ORBI TOOLS (BUILT-IN, NO AI)', 'ORBI TOOLS (PAIKALLINEN)')}
+                </div>
+                {ORBI_MODELS.filter((m) => m.group === 'local').map((m) => {
+                  const sel = config.mode === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => {
+                        updateConfig({ mode: m.id });
+                        setModelMenuOpen(false);
+                      }}
+                      className="w-full text-left px-2.5 py-1.5 rounded-[8px] hover:bg-[#23272E] flex items-center gap-2 text-[12px] cursor-pointer"
+                    >
+                      <span className={`w-3 text-[10px] ${sel ? 'text-[#A3E635]' : 'text-transparent'}`}>●</span>
+                      <span className={sel ? 'text-[#A3E635] font-bold' : 'text-[#F1F3F5]'}>{m.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Usage Chip */}
+          <button
+            type="button"
+            onClick={() => openPanel('usage')}
+            className="hidden sm:inline-flex items-center bg-[#161A22] border border-[#242936] hover:border-[#3D4049] hover:text-[#F1F3F5] rounded-[8px] px-2.5 h-[27px] text-[11px] font-semibold text-[#959BA6] cursor-pointer transition-colors"
+          >
+            {formatTokens(totalTokensToday)} tok · {usage.localCommands} {tr(lang, 'local', 'paik.')}
+          </button>
+
+          {/* Header Active Timer Pill */}
+          {activeTimer && (
+            <button
+              type="button"
+              onClick={() => openPanel('steps')}
+              className="inline-flex items-center gap-1 bg-[#B6FF00]/10 border border-[#B6FF00]/35 hover:bg-[#B6FF00]/20 text-[#B6FF00] rounded-[10px] px-2.5 h-[27px] text-[11px] font-mono font-bold cursor-pointer"
+            >
+              ⏱ {formatMmSs(activeTimer.remainingSec)}
+            </button>
+          )}
+
+          {/* Unified Top Toolbar Group */}
+          <div className="bg-[#161A22] border border-[#242936] rounded-[9px] p-0.5 flex items-center gap-0.5">
+            <button
+              type="button"
+              onClick={() => openPanel('home')}
+              className="px-2 h-[23px] rounded-[6px] text-[11px] font-semibold text-[#959BA6] hover:bg-[#1E2126] hover:text-[#F1F3F5] cursor-pointer"
+            >
+              {tr(lang, 'Home', 'Koti')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setCapturingKey((v) => !v)}
+              title={tr(lang, 'Hold this key to talk (click to rebind)', 'Pidä pohjassa puhuaksesi (klikkaa vaihtaaksesi)')}
+              className="bg-[#22262C] border border-[#343944] hover:border-[#4A4E59] rounded-[6px] px-2 h-[23px] text-[11px] font-bold text-[#F1F3F5] cursor-pointer hidden md:inline-flex items-center"
+            >
+              {capturingKey ? tr(lang, 'Press key…', 'Paina näppäin…') : config.talkKeyLabel}
+            </button>
+            <button
+              type="button"
+              onClick={() => updateConfig({ voiceMuted: !config.voiceMuted })}
+              className={`px-2 h-[23px] rounded-[6px] text-[11px] font-semibold hover:bg-[#1E2126] cursor-pointer ${
+                config.voiceMuted ? 'text-[#8B919D]' : 'text-[#A3E635]'
+              }`}
+            >
+              {config.voiceMuted ? tr(lang, 'Muted', 'Mykistetty') : tr(lang, 'Voice on', 'Ääni päällä')}
+            </button>
+            <button
+              type="button"
+              onClick={() => updateConfig({ lang: lang === 'en' ? 'fi' : 'en' })}
+              className="px-2 h-[23px] rounded-[6px] text-[11px] font-bold text-[#F1F3F5] hover:bg-[#1E2126] cursor-pointer"
+            >
+              {lang.toUpperCase()}
+            </button>
+            <button
+              type="button"
+              onClick={() => openPanel('settings')}
+              title={tr(lang, 'Settings', 'Asetukset')}
+              className="w-[24px] h-[23px] rounded-[6px] flex items-center justify-center text-[#959BA6] hover:bg-[#1E2126] hover:text-[#F1F3F5] cursor-pointer"
+            >
+              <SettingsIcon className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <span className="font-mono text-[11px] font-semibold text-[#959BA6] pl-0.5 tabular-nums">
+            {clockText}
+          </span>
+        </header>
+
+        {/* 2. Compact Horizontal Hero Orb Strip */}
+        <section className="bg-[#13161E] border border-[#222734] rounded-[14px] px-3.5 py-2.5 flex items-center gap-3.5 shrink-0">
+          <OrbiOrb
+            state={orbState}
+            size={compactOrb ? 54 : 94}
+            audioLevel={audioLevel}
+            reducedMotion={config.reducedMotion}
+            glowIntensity={config.orbGlowIntensity}
+            tooltip={tr(lang, 'Hold to talk', 'Pidä pohjassa ja puhu')}
+            onPress={startListening}
+            onRelease={stopListening}
+          />
+          <div className="flex-1 min-w-0 flex flex-col gap-0.5">
+            <div className={`text-[19px] font-extrabold leading-tight ${heroTitleColor}`}>
+              {heroTitleText}
+            </div>
+            {!compactOrb && (
+              <div className="text-[11px] font-medium text-[#959BA6] truncate">
+                {statusSub ||
+                  tr(
+                    lang,
+                    `Hold orb or ${config.talkKeyLabel} to talk · or type a command below`,
+                    `Pidä Orbia tai ${config.talkKeyLabel} pohjassa puhuaksesi · tai kirjoita alle`
+                  )}
+              </div>
+            )}
+            <div className="pt-1 flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={() => (orbState === 'listening' ? stopListening() : startListening())}
+                className="inline-flex items-center gap-1.5 text-[10px] font-bold text-[#A3E635] bg-[#A3E635]/8 border border-[#A3E635]/25 hover:bg-[#A3E635]/16 hover:border-[#A3E635]/50 rounded-[7px] px-2 py-0.5 cursor-pointer transition-colors"
+              >
+                <span>{orbState === 'listening' ? '●' : '◉'}</span>
+                <span>
+                  {orbState === 'listening'
+                    ? tr(lang, 'Listening (release or click to stop)', 'Kuuntelen (klikkaa lopettaaksesi)')
+                    : tr(lang, 'Voice ready · Click or hold Orb', 'Puhe valmiina · Klikkaa tai pidä Orbia')}
+                </span>
+              </button>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setCompactOrb((v) => !v)}
+            className="self-start bg-[#181C25] border border-[#262C38] hover:border-[#3A404E] hover:bg-[#1E232F] hover:text-[#F1F3F5] rounded-[8px] px-2.5 py-1 text-[11px] font-semibold text-[#959BA6] cursor-pointer transition-colors"
+          >
+            {compactOrb ? tr(lang, 'Expand', 'Laajenna') : tr(lang, 'Compact', 'Kompakti')}
+          </button>
+        </section>
+
+        {/* 3. Inline Live Activity Steps Drawer */}
+        <ActivityDrawer
+          lang={lang}
+          steps={liveSteps}
+          busy={busy}
+          expanded={stepsExpanded}
+          onToggle={() => setStepsExpanded((v) => !v)}
+          onPopOut={() => {
+            setViewingTrace(null);
+            openPanel('steps');
+          }}
+        />
+
+        {/* 4. Customizable Quick Commands & Live Timers Bar */}
+        <QuickBar
+          lang={lang}
+          items={quickItems}
+          timers={timers}
+          onRunCommand={(cmd) => submitPrompt(cmd, false)}
+          onSaveItems={setQuickItems}
+          onToggleTimerPause={(id) =>
+            setTimers((prev) => prev.map((tm) => (tm.id === id ? { ...tm, paused: !tm.paused } : tm)))
+          }
+          onAddTimerSeconds={(id, sec) =>
+            setTimers((prev) =>
+              prev.map((tm) => (tm.id === id ? { ...tm, remainingSec: tm.remainingSec + sec } : tm))
+            )
+          }
+          onRemoveTimer={(id) => setTimers((prev) => prev.filter((tm) => tm.id !== id))}
+        />
+
+        {/* 5. Chat Surface */}
+        <ChatView
+          lang={lang}
+          messages={messages}
+          onOpenSavedTrace={(traceKey) => {
+            const found = savedTraces.find((t) => t.key === traceKey) || null;
+            if (found) {
+              setViewingTrace(found);
+              openPanel('steps');
+            }
+          }}
+        />
+
+        {/* 6. Bottom Composer Dock */}
+        <footer className="bg-[#12151C] border border-[#222734] rounded-[14px] p-2 flex items-end gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => openPanel('chats')}
+            className="h-[40px] px-3 rounded-[11px] bg-[#1E2126] border border-[#262A31] hover:bg-[#262A31] text-[12px] font-semibold text-[#F1F3F5] cursor-pointer shrink-0 transition-colors"
+          >
+            {tr(lang, 'Chats', 'Chatit')}
+          </button>
+          <button
+            type="button"
+            onClick={handleNewChat}
+            className="h-[40px] px-3 rounded-[11px] bg-[#1E2126] border border-[#262A31] hover:bg-[#262A31] text-[12px] font-semibold text-[#F1F3F5] cursor-pointer shrink-0 transition-colors"
+          >
+            {tr(lang, 'New chat', 'Uusi chat')}
+          </button>
+          <textarea
+            ref={inputRef}
+            rows={1}
+            value={inputText}
+            onChange={(e) => setInputText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                submitPrompt(inputText, false);
+              }
+            }}
+            placeholder={tr(
+              lang,
+              'Type here — Enter sends, Shift+Enter = new line',
+              'Kirjoita tähän — Enter lähettää, Shift+Enter = rivinvaihto'
+            )}
+            className="flex-1 min-w-0 min-h-[40px] max-h-28 resize-none bg-[#13161C] border border-[#252A34] focus:border-[#B6FF00]/60 focus:bg-[#151921] rounded-[12px] px-3 py-2 text-[13px] text-[#F1F3F5] placeholder-[#737985] outline-none leading-snug"
+          />
+          <button
+            type="button"
+            onClick={() => (orbState === 'listening' ? stopListening() : startListening())}
+            title={tr(lang, 'Dictate with microphone', 'Sanele mikrofonilla')}
+            className={`h-[40px] w-[40px] rounded-[11px] border flex items-center justify-center cursor-pointer shrink-0 transition-colors ${
+              orbState === 'listening'
+                ? 'bg-[#172013] border-[#A3E635] text-[#A3E635]'
+                : 'bg-[#1E2126] border-[#262A31] text-[#959BA6] hover:text-[#F1F3F5] hover:border-[#3A404E]'
+            }`}
+          >
+            <Mic className="w-4 h-4" />
+          </button>
+          {busy ? (
+            <button
+              type="button"
+              onClick={handleCancel}
+              className="h-[40px] px-3.5 rounded-[12px] bg-[#2A1518] border border-[#FF6B6B] text-[#FF6B6B] hover:bg-[#3D1D22] text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+            >
+              <Square className="w-3.5 h-3.5 fill-current" />
+              {tr(lang, 'Stop', 'Pysäytä')}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => submitPrompt(inputText, false)}
+              disabled={!inputText.trim()}
+              className="h-[40px] px-4 rounded-[12px] bg-[#B6FF00] hover:bg-[#C8FF3D] active:bg-[#A3E600] disabled:opacity-45 text-[#0B0C0E] text-[13px] font-bold cursor-pointer shrink-0 transition-colors"
+            >
+              {tr(lang, 'Send', 'Lähetä')}
+            </button>
+          )}
+        </footer>
+      </div>
+
+      {/* Right Sliding Studio Side Panel */}
+      <SidePanel
+        open={sideOpen}
+        activeTab={sideTab}
+        config={config}
+        usage={usage}
+        liveSteps={liveSteps}
+        savedTraces={savedTraces}
+        viewingTrace={viewingTrace}
+        chats={chats}
+        activeChatId={activeChatId}
+        lights={lights}
+        availableVoices={availableVoices}
+        onClose={() => setSideOpen(false)}
+        onSelectTab={(tab) => {
+          setSideTab(tab);
+          if (tab === 'steps' && !viewingTrace) {
+            setViewingTrace(null);
+          }
+        }}
+        onSelectMode={(mode: AssistantMode) => {
+          updateConfig({ mode });
+          const meta = ORBI_MODELS.find((m) => m.id === mode);
+          if (meta) {
+            setMessages((prev) => [
+              ...prev,
+              {
+                id: `mode_${Date.now()}`,
+                role: 'note',
+                text: tr(lang, `Now using ${meta.label}.`, `Nyt käytössä ${meta.label}.`),
+                ts: '',
+              },
+            ]);
+          }
+        }}
+        onResetUsage={() =>
+          setUsage({
+            date: todayKey(),
+            byModel: {},
+            localCommands: 0,
+          })
+        }
+        onSelectTrace={setViewingTrace}
+        onOpenChat={(id) => {
+          const found = chats.find((c) => c.id === id);
+          if (!found) return;
+          setActiveChatId(found.id);
+          setMessages([
+            ...found.msgs,
+            {
+              id: `open_${Date.now()}`,
+              role: 'note',
+              text: tr(
+                lang,
+                'Old chat reopened — Orbi remembers it, just keep typing.',
+                'Vanha keskustelu avattu — Orbi muistaa sen, jatka vain kirjoittamista.'
+              ),
+              ts: '',
+            },
+          ]);
+        }}
+        onDeleteChat={(id) => {
+          setChats((prev) => prev.filter((c) => c.id !== id));
+          if (activeChatId === id) {
+            setActiveChatId(null);
+            setMessages([]);
+          }
+        }}
+        onNewChat={handleNewChat}
+        onControlLights={handleControlLights}
+        onUpdateConfig={updateConfig}
+        onTestVoice={(targetLang) =>
+          speakText(
+            targetLang === 'fi'
+              ? 'Hei, olen Orbi. Puhe toimii normaalisti.'
+              : 'Hi, this is Orbi. Voice output is working.',
+            targetLang
+          )
+        }
+        onRegeneratePin={() => {
+          const pin = String(Math.floor(100000 + Math.random() * 900000));
+          updateConfig({ remotePin: pin });
+        }}
+      />
+    </div>
+  );
+}
+
+export default App;

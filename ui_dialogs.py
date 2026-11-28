@@ -12,14 +12,16 @@ from theme import CARD_HI, BORDER, TEXT, MUTED, DIM, LIME, RED, BLUE, STYLE, fon
 
 
 class KeyDialog(QDialog):
-    """Paste / replace / remove an API key (Claude API or Gemini). Kept in Windows Credential Manager, not in a file."""
+    """Paste / replace / remove an API key (Claude API, Gemini or OpenRouter). Kept in Windows Credential Manager, not in a file."""
 
     def __init__(self, parent, which="claude"):
         super().__init__(parent)
         self.which = which
-        self.key_name = "GEMINI_API_KEY" if which == "gemini" else "ANTHROPIC_API_KEY"
+        self.key_name = {"gemini": "GEMINI_API_KEY", "openrouter": "OPENROUTER_API_KEY"}.get(which, "ANTHROPIC_API_KEY")
         gem = which == "gemini"
+        opr = which == "openrouter"
         self.setWindowTitle(t("Orbi - Gemini API key", "Orbi - Gemini API -avain") if gem
+                            else t("Orbi - OpenRouter API key", "Orbi - OpenRouter API -avain") if opr
                             else t("Orbi - Claude API key", "Orbi - Claude API -avain"))
         self.setStyleSheet(STYLE)
         self.setMinimumWidth(440)
@@ -27,7 +29,8 @@ class KeyDialog(QDialog):
         v = QVBoxLayout(self)
         v.setContentsMargins(16, 12, 16, 16)
         v.setSpacing(10)
-        head = QLabel(t("GEMINI API KEY", "GEMINI API -AVAIN") if gem else t("CLAUDE API KEY", "CLAUDE API -AVAIN"))
+        head = QLabel(t("GEMINI API KEY", "GEMINI API -AVAIN") if gem else
+                      t("OPENROUTER API KEY", "OPENROUTER API -AVAIN") if opr else t("CLAUDE API KEY", "CLAUDE API -AVAIN"))
         head.setObjectName("title")
         v.addWidget(head)
         self.status = QLabel()
@@ -39,6 +42,12 @@ class KeyDialog(QDialog):
                         "Gemini-tilaan (ilmainen). Ilmaisen avaimen saat: aistudio.google.com > Get API key. Avain on "
                         "Windowsin Credential Managerissa, salattuna Windows-kirjautumisellasi, eikä OneDrive synkronoi sitä. "
                         "Ilmaisversio: Google voi käyttää Gemini-keskustelujasi tuotteidensa parantamiseen.") if gem else
+                     t("For OpenRouter Auto Free (free models, no cost). Get a free key at openrouter.ai > Keys > "
+                        "Create key. The key is kept in Windows Credential Manager, encrypted with your Windows login "
+                        "and not synced by OneDrive. Free models may log your chats.",
+                        "OpenRouter Auto Free -malliin (ilmaiset mallit, ei maksa). Ilmaisen avaimen saat: openrouter.ai > "
+                        "Keys > Create key. Avain on Windowsin Credential Managerissa, salattuna Windows-kirjautumisellasi, "
+                        "eikä OneDrive synkronoi sitä. Ilmaiset mallit voivat tallentaa keskustelusi.") if opr else
                      t("Only needed for Claude API mode (credits); Claude Pro needs no key. The key is kept in "
                         "Windows Credential Manager, encrypted with your Windows login and not synced by OneDrive. "
                         "Get a key at platform.claude.com > API keys.",
@@ -51,6 +60,7 @@ class KeyDialog(QDialog):
         self.field = QLineEdit()
         self.field.setEchoMode(QLineEdit.Password)
         self.field.setPlaceholderText(t("Paste a new key: AIza...", "Liitä uusi avain: AIza...") if gem
+                                      else t("Paste a new key: sk-or-...", "Liitä uusi avain: sk-or-...") if opr
                                       else t("Paste a new key: sk-ant-...", "Liitä uusi avain: sk-ant-..."))
         v.addWidget(self.field)
         row = QHBoxLayout()
@@ -124,11 +134,11 @@ class _Switch(QCheckBox):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         on = self.isChecked()
-        p.setPen(QColor(LIME if on else BORDER))
-        p.setBrush(QColor(LIME if on else CARD_HI))
+        p.setPen(QColor("#A3E635" if on else "#2C3342"))
+        p.setBrush(QColor("#A3E635" if on else "#1B202B"))
         p.drawRoundedRect(QRectF(0.5, 0.5, 39, 21), 10.5, 10.5)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor("#101010" if on else MUTED))
+        p.setBrush(QColor("#0B0D10" if on else "#959BA6"))
         p.drawEllipse(QRectF(21 if on else 4, 4, 14, 14))
 
 

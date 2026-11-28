@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QPushButton
 
 from lang import t
 import tradfri_lights
+import theme
 from theme import BORDER, CARD_HI, TEXT, MUTED, LIME, AMBER, RED, BLUE, STYLE, font, dark_title_bar
 
 
@@ -38,6 +39,7 @@ class HomeDialog(QDialog):
         head_row = QHBoxLayout()
         head = QLabel(t("HOME CONTROLS", "KODIN OHJAUS"))
         head.setObjectName("title")
+        head.setVisible(not theme.EMBEDDING)
         head_row.addWidget(head)
         head_row.addStretch()
         ref_btn = QPushButton(t("Refresh", "Päivitä"))
@@ -73,6 +75,7 @@ class HomeDialog(QDialog):
         close_btn.setObjectName("primary")
         close_btn.setCursor(Qt.PointingHandCursor)
         close_btn.clicked.connect(self.accept)
+        close_btn.setVisible(not theme.EMBEDDING)
         bottom.addWidget(close_btn)
         outer.addLayout(bottom)
 
@@ -173,11 +176,12 @@ class HomeDialog(QDialog):
         row_card = QFrame()
         row_card.setObjectName("lightRow")
         row_card.setStyleSheet(
-            f"QFrame#lightRow {{ background: {CARD_HI}; border: 1px solid {BORDER}; border-radius: 8px; }}"
+            "QFrame#lightRow { background: #161A22; border: 1px solid #242A37; border-radius: 11px; }"
+            "QFrame#lightRow:hover { border-color: #343D50; }"
         )
         vl = QVBoxLayout(row_card)
-        vl.setContentsMargins(10, 8, 10, 8)
-        vl.setSpacing(6)
+        vl.setContentsMargins(12, 9, 12, 9)
+        vl.setSpacing(7)
 
         lid = item.get("id")
         name = item.get("name") or f"Light {lid}"
@@ -185,9 +189,13 @@ class HomeDialog(QDialog):
         bright = item.get("brightness")
 
         top = QHBoxLayout()
+        top.setSpacing(8)
+        dot = QLabel("●")
+        dot.setFixedWidth(12)
+        dot.setStyleSheet(f"color: {'#A3E635' if is_on else '#4B5563'}; font-size: 9px; background: transparent;")
         lbl = QLabel(name)
         lbl.setFont(font(12, 700))
-        lbl.setStyleSheet(f"color: {TEXT};")
+        lbl.setStyleSheet(f"color: {TEXT}; background: transparent;")
         toggle = QPushButton(t("ON", "PÄÄLLÄ") if is_on else t("OFF", "POIS"))
         toggle.setCursor(Qt.PointingHandCursor)
         toggle.setFixedWidth(68)
@@ -197,10 +205,12 @@ class HomeDialog(QDialog):
 
         def on_toggle():
             state["on"] = not state["on"]
+            dot.setStyleSheet(f"color: {'#A3E635' if state['on'] else '#4B5563'}; font-size: 9px; background: transparent;")
             self._style_toggle(toggle, state["on"])
             self._run_light_cmd(f"id:{lid}", "on" if state["on"] else "off")
 
         toggle.clicked.connect(on_toggle)
+        top.addWidget(dot)
         top.addWidget(lbl, 1)
         top.addWidget(toggle)
         vl.addLayout(top)
@@ -212,15 +222,16 @@ class HomeDialog(QDialog):
             slider.setRange(0, 100)
             slider.setValue(int(bright) if bright is not None else (100 if is_on else 0))
             pct = QLabel(f"{slider.value()}%")
-            pct.setFixedWidth(36)
+            pct.setFixedWidth(38)
             pct.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            pct.setStyleSheet(f"color: {MUTED}; font-size: 11px; font-weight: 700;")
+            pct.setStyleSheet("color: #A3E635; font-family: Consolas, monospace; font-size: 11px; font-weight: 700; background: transparent;")
 
             slider.valueChanged.connect(lambda val, p=pct: p.setText(f"{val}%"))
 
-            def on_release(s=slider, tbtn=toggle, st=state, target_id=lid):
+            def on_release(s=slider, tbtn=toggle, d=dot, st=state, target_id=lid):
                 val = s.value()
                 st["on"] = val > 0
+                d.setStyleSheet(f"color: {'#A3E635' if st['on'] else '#4B5563'}; font-size: 9px; background: transparent;")
                 self._style_toggle(tbtn, st["on"])
                 self._run_light_cmd(f"id:{target_id}", "on" if val > 0 else "off", brightness=val)
 
@@ -236,14 +247,16 @@ class HomeDialog(QDialog):
         if is_on:
             btn.setText(t("ON", "PÄÄLLÄ"))
             btn.setStyleSheet(
-                f"QPushButton {{ background: #1c2e16; color: {LIME}; border: 1px solid {LIME}; "
-                f"border-radius: 6px; padding: 3px 8px; font-weight: 800; font-size: 11px; }}"
+                "QPushButton { background: #172013; color: #A3E635; border: 1px solid rgba(163, 230, 53, 0.55); "
+                "border-radius: 7px; padding: 3px 8px; font-weight: 800; font-size: 11px; }"
+                "QPushButton:hover { background: #202E1A; border-color: #A3E635; }"
             )
         else:
             btn.setText(t("OFF", "POIS"))
             btn.setStyleSheet(
-                f"QPushButton {{ background: #1a1d24; color: {MUTED}; border: 1px solid {BORDER}; "
-                f"border-radius: 6px; padding: 3px 8px; font-weight: 700; font-size: 11px; }}"
+                "QPushButton { background: #181C25; color: #8B919D; border: 1px solid #262C3A; "
+                "border-radius: 7px; padding: 3px 8px; font-weight: 700; font-size: 11px; }"
+                "QPushButton:hover { background: #1F2532; color: #F1F3F5; }"
             )
 
     def _run_light_cmd(self, target: str, action: str, brightness: int | None = None):

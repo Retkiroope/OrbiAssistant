@@ -1,4 +1,4 @@
-"""IKEA TRÅDFRI gateway control for Orbi (via pure-JS node-tradfri-client helper in jarvis/tradfri/).
+"""IKEA TRÅDFRI gateway control for Orbi (via pure-JS node-tradfri-client helper in orbi/tradfri/).
 Stores the pre-shared key (PSK) in Windows Credential Manager (keystore.py); only IP + identity live in config.json.
 """
 import json

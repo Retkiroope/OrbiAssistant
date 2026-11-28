@@ -44,7 +44,7 @@ def error_reason(name: str, e: Exception) -> str:
     if "usage limit" in msg or "limit reached" in msg or "hit your limit" in msg or "out of extra usage" in msg:
         return t(f"{name}: your plan's usage limit is reached for now", f"{name}: tilauksesi käyttöraja on täynnä toistaiseksi")
     if "authentication" in msg or "api key" in msg or "api_key" in msg or " 401" in msg:
-        if name in ("OpenCode", "Antigravity", "Claude Pro"):      # these use no key of Jarvis's: show the real error
+        if name in ("OpenCode", "Antigravity", "Claude Pro"):      # these use no key of Orbi's: show the real error
             return t(f"{name} was refused access", f"{name} sai pääsyn evätyksi") + f" ({str(e)[:120]})"
         return t(f"{name}'s API key was rejected", f"{name}-avain hylättiin")
     if "credit balance" in msg or "insufficient balance" in msg or "billing" in msg or " 402" in msg:

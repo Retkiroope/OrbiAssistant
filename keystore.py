@@ -1,8 +1,8 @@
 """API key storage in Windows Credential Manager (not in a plain-text file).
 
 The key is saved as a generic credential "Jarvis/ANTHROPIC_API_KEY" for your Windows account: Windows encrypts it
-with your login, it stays on this PC (not synced by OneDrive like the Jarvis folder) and you can see or delete it in
-Control Panel > Credential Manager > Windows Credentials. It is never put in Jarvis's environment, so apps that Jarvis
+with your login, it stays on this PC (not synced by OneDrive like the Orbi folder) and you can see or delete it in
+Control Panel > Credential Manager > Windows Credentials. It is never put in Orbi's environment, so apps that Orbi
 opens don't inherit it. (Like any saved password it can still be read by programs running as you.)
 An old key found in .env is moved here on start and its line is removed from .env.
 """
@@ -17,7 +17,7 @@ PREFIX = edition.TAG + "/" if edition.SIMPLE else "Orbi/"
 CRED_TYPE_GENERIC = 1
 CRED_PERSIST_LOCAL_MACHINE = 2
 
-if os.name == "nt":                 # Credential Manager is Windows only (the shared Jarvis on a Mac needs no keys)
+if os.name == "nt":                 # Credential Manager is Windows only (the shared Orbi on a Mac needs no keys)
     from ctypes import wintypes as wt
 
     class _CREDENTIAL(ctypes.Structure):
@@ -100,6 +100,6 @@ def migrate_env(env_file: Path, names) -> list:
         keep.append(line)
     if moved or len(keep) != len(lines):
         if moved:
-            keep.append("# API keys are kept in Windows Credential Manager now (Jarvis > ⋮ > Claude API key).")
+            keep.append("# API keys are kept in Windows Credential Manager now (Orbi > ⋮ > Claude API key).")
         env_file.write_text("\n".join(keep).strip() + "\n", encoding="utf-8")
     return moved

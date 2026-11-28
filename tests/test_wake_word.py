@@ -1,4 +1,4 @@
-# Wake word "Jarvis" (wake_word.py + win_talk wake parts): when a command ends, the window flow after the wake
+# Wake word "Orbi" (wake_word.py + win_talk wake parts): when a command ends, the window flow after the wake
 # word (beep, listening, hands-free send, "nothing heard"), the mic pause rule, and that the public build skips it.
 import os
 import sys
@@ -36,13 +36,14 @@ class EndOfSpeechTest(unittest.TestCase):
         self.assertEqual(wake_word.threshold({"wake_sensitivity": "high"}), 0.3)
         self.assertEqual(wake_word.threshold({"wake_sensitivity": "junk"}), 0.5)
 
-    def test_public_build_skips_it(self):
+    def test_public_build_ships_it(self):
+        """User, 28 Nov: the public Orbi ships the "Hey Orbi" wake word (off by default, Settings > VOICE)."""
         sys.path.insert(0, str(_setup.HERE / "public"))
         try:
             import build_public
         finally:
             sys.path.pop(0)
-        self.assertIn("wake_word.py", build_public.SKIP_CODE)
+        self.assertNotIn("wake_word.py", build_public.SKIP_CODE)
 
 
 try:

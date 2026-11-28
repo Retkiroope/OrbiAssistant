@@ -20,7 +20,12 @@ from brain_smart import IDLE_RESET_SECONDS, build_system, tag
 API = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 DEFAULT_MODEL = "gemini-3.8-flash"     # newest + best free-tier model (ai.google.dev/pricing, Nov 2026)
 # Gemini API models (Google AI Studio key). id, name, description
-MODELS = [("gemini-3.8-flash", "Gemini 3.8 Flash API", "Google AI Studio API model. Fast, lightweight, free tier (or paid token pricing).")]
+# More free-key models the user tested in the phone app (28 Nov); ids from ai.google.dev/gemini-api/docs/models.
+MODELS = [("gemini-3.8-flash", "Gemini 3.8 Flash API", "Google AI Studio API model. Fast, lightweight, free tier (or paid token pricing)."),
+          ("gemini-3.6-flash", "Gemini 3.6 Flash API", "Previous Flash model. Free tier, its own daily limit."),
+          ("gemini-3-flash-preview", "Gemini 3 Flash API", "Gemini 3 Flash (preview). Free tier, its own daily limit."),
+          ("gemini-3.5-flash-lite", "Gemini 3.5 Flash Lite API", "Lightest and fastest, highest free daily limit."),
+          ("gemini-3.1-flash-lite", "Gemini 3.1 Flash Lite API", "Older Flash Lite. Free tier, its own daily limit.")]
 TIMEOUT = 90
 MAX_ROUNDS = 10
 
@@ -52,7 +57,7 @@ def project_prompt(cfg: dict, folders: list) -> str:
         return edition.rules(dict(cfg, shell_access=False))     # Gemini API has no shell of its own
     from brain_claude_pro import PROJECT_PROMPT, SHELL_LINE
     held = [f"  - in {f}: " + locks.describe(l) + "\n" for f in folders for l in locks.active(f)
-            if l.get("by") != locks.JARVIS]
+            if not locks.mine(l)]
     text = PROJECT_PROMPT.format(now=time.strftime("%Y-%m-%d %H:%M"),
                                  folders="\n".join(f"  - {f}" for f in folders) or "  (none yet)",
                                  locked=("- LOCKED RIGHT NOW (don't change these apps):\n" + "".join(held)) if held else "")

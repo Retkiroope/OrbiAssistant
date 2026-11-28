@@ -123,7 +123,7 @@ def find_opencode(cfg: dict | None = None) -> str | None:
     return None
 
 
-# Shared Jarvis with shell off: OpenCode's own shell is denied (same as the other AIs there). OpenCode reads extra config from this env var.
+# Shared Orbi with shell off: OpenCode's own shell is denied (same as the other AIs there). OpenCode reads extra config from this env var.
 NO_SHELL = {"permission": {"bash": "deny"}}
 
 
@@ -202,7 +202,7 @@ SHELL_LINE_OC = ("\n\nSHELL: your shell is orbi_run_command (PowerShell). OpenCo
                  "it another way: continue with the rest or tell the user.")
 
 
-def jarvis_config(cfg: dict, model: str) -> dict:
+def orbi_config(cfg: dict, model: str) -> dict:
     """25 Nov: OpenCode got no Orbi rules and no Orbi PC tools, so models (Nemotron...) only talked.
     Now: the shared Orbi system prompt as an instructions file + orbi_mcp as a remote MCP server."""
     prompt = build_system(cfg, "opencode:" + model, vision=False) + TOOLS_LINE
@@ -217,6 +217,9 @@ def jarvis_config(cfg: dict, model: str) -> dict:
             "mcp": {orbi_mcp.SERVER_NAME: {"type": "remote", "url": server["url"],
                                              "headers": server.get("headers", {}), "enabled": True,
                                              "timeout": 600000}}}     # run_command may wait for the user / a long job
+
+
+jarvis_config = orbi_config     # old name (before the 28 Nov rename)
 
 
 def tool_call(part: dict) -> tuple[str, dict]:
@@ -653,7 +656,7 @@ class OpenCodeBrain:
         if self._seed_history and not self.session_id:
             prompt_parts.append("(Previous conversation context for continuity:")
             for m in self._seed_history[-10:]:
-                role = "User" if m.get("role") == "user" else "Jarvis"
+                role = "User" if m.get("role") == "user" else "Orbi"
                 prompt_parts.append(f"{role}: {m.get('text', '')}")
             prompt_parts.append("End of previous context.)\n")
             self._seed_history = []
@@ -663,7 +666,7 @@ class OpenCodeBrain:
     def respond(self, text: str, spoken: bool = False, raw: bool = False) -> str:
         model = self.current_model()
         chain = [model] + [m for m in FALLBACK.get(model, []) if m != model]
-        if self.cfg.get("fallback_model"):      # the user picked one fallback in Settings: Jarvis uses that one
+        if self.cfg.get("fallback_model"):      # the user picked one fallback in Settings: Orbi uses that one
             chain = [model]
         last_err = None
 
@@ -727,7 +730,7 @@ class OpenCodeBrain:
                 full_prompt = "(Orbi: shell commands are now OFF.)\n" + full_prompt
         self._last_shell_mode = cur_mode
         cmd = self._command(full_prompt, model, folders)
-        extra = jarvis_config(self.cfg, model)
+        extra = orbi_config(self.cfg, model)
         extra["permission"] = folder_permission(folders)       # hard block outside the trusted folders
         orbi_mcp.on_tool = self.on_tool
         watch = Watch(folders + [WORK], "OpenCode", getattr(self, "on_warn", None),
@@ -827,7 +830,7 @@ class OpenCodeBrain:
                             break
                     allowed = True
                     if t_name.startswith(orbi_mcp.SERVER_NAME + "_"):
-                        pass            # Jarvis's own PC tools: they run inside Jarvis with its own checks
+                        pass            # Orbi's own PC tools: they run inside Orbi with its own checks
                     elif any(s in t_name.lower() for s in ("run", "bash", "shell", "cmd", "exec")):
                         cmd = t_params.get("command") or t_params.get("CommandLine") or ""
                         allowed = watch.command(str(cmd)) and watch.workdir(str(t_params.get("workdir") or ""))

@@ -1,5 +1,5 @@
-# theme.py - Jarvis's look. The shared look of all apps lives in
-# AHK\shared\ui_theme.py; only Jarvis's own extra rules go here.
+# theme.py - Orbi's look. The shared look of all apps lives in
+# AHK\shared\ui_theme.py; only Orbi's own extra rules go here.
 import os
 import sys
 

@@ -123,7 +123,7 @@ class LiveVoiceTest(unittest.TestCase):
         v.say("hello")
 
 
-class CleanForSpeech(unittest.TestCase):   # added by Jarvis 24 Nov, NOT run yet
+class CleanForSpeech(unittest.TestCase):   # added by Orbi 24 Nov, NOT run yet
     def test_markdown_gone(self):
         self.assertEqual(voice.clean_for_speech("## Done\n**Voice** is `on` now."), "Done\nVoice is on now.")
 
@@ -136,7 +136,7 @@ class CleanForSpeech(unittest.TestCase):   # added by Jarvis 24 Nov, NOT run yet
 
     def test_paths_shortened(self):
         self.assertEqual(voice.clean_for_speech(r"Changed C:\Users\timih\AHK\jarvis\app.py."), "Changed app.py.")
-        self.assertEqual(voice.clean_for_speech("Changed jarvis/voice.py and more."), "Changed voice.py and more.")
+        self.assertEqual(voice.clean_for_speech("Changed orbi/voice.py and more."), "Changed voice.py and more.")
         self.assertEqual(voice.clean_for_speech("yes and/or no"), "yes and/or no")
 
     def test_snake_case_and_links(self):

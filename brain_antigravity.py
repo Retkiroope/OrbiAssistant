@@ -99,7 +99,7 @@ FALLBACK = {
 }
 
 BUSY_RE = re.compile(r"no capacity|\b503\b|resource[_ ]exhausted|overloaded|\bunavailable\b|third-party quota reached", re.I)
-BUSY_LIMIT = 3        # "no capacity" retries inside one answer before Jarvis moves to the next model (24 Nov:
+BUSY_LIMIT = 3        # "no capacity" retries inside one answer before Orbi moves to the next model (24 Nov:
                       # 7 of 10 minutes went to Google's 503 retry waits)
 RESUME = ("(Orbi: the previous model was busy, so you now run on another model. Continue the user's request "
           "from where it stopped; files already changed stay changed, check them first.)")
@@ -132,7 +132,7 @@ def auth_status(cfg: dict | None = None) -> tuple:
     return True, lang.t("Antigravity: installed", "Antigravity: asennettu")
 
 
-# Shared Jarvis (edition.SIMPLE): no projects, only the Documents folder; shell per Settings. Rules: edition.rules().
+# Shared Orbi (edition.SIMPLE): no projects, only the Documents folder; shell per Settings. Rules: edition.rules().
 
 
 def write_timing(model: str, request: str, timing: dict, total: float, status: str) -> None:
@@ -358,7 +358,7 @@ class AntigravityBrain:
         else:
             folders = project_folders(self.cfg)
             held = [f"  - in {f}: " + locks.describe(l) + "\n" for f in folders for l in locks.active(f)
-                    if l.get("by") != locks.JARVIS]
+                    if not locks.mine(l)]
             locked = ("- LOCKED RIGHT NOW (don't change these apps):\n" + "".join(held)) if held else ""
             if needs_project_rules(text, folders):
                 project_text = rules_prompt(PROJECT_PROMPT.format(
@@ -587,7 +587,7 @@ class AntigravityBrain:
                         shown = ("web_search" if "web" in name or "url" in name else
                                  "edit_file" if any(h in name for h in EDIT_HINTS) else
                                  "read_file" if any(h in name for h in ("view", "file", "dir", "grep", "find")) else None)
-                        if self.on_tool and shown and continue_shown:   # Jarvis's own tools report themselves
+                        if self.on_tool and shown and continue_shown:   # Orbi's own tools report themselves
                             self.on_tool(shown)
                     for f in _changed_files(s):
                         if f not in changed:

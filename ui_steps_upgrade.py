@@ -280,6 +280,16 @@ def install_steps_visual_upgrade(steps_popup_cls, activity_drawer_cls) -> None:
     def upgraded_sync(self):
         if not theme.modern():
             return
+        inner_w = self.scroll.widget()
+        if inner_w is not None:
+            inner_w.setUpdatesEnabled(False)
+        try:
+            _upgraded_sync_body(self)
+        finally:
+            if inner_w is not None:
+                inner_w.setUpdatesEnabled(True)
+
+    def _upgraded_sync_body(self):
         while self.lay.count() > 1:
             item = self.lay.takeAt(0)
             if item.widget():
@@ -518,8 +528,8 @@ def install_steps_visual_upgrade(steps_popup_cls, activity_drawer_cls) -> None:
             self.toggle_btn.setText(f"●  Live Steps ({n}{skip_note})  {arrow}")
 
     def upgraded_toggle(self):
-        if not theme.modern() or motion.REDUCED_MOTION:
-            return orig_toggle(self)
+        if not theme.modern() or motion.REDUCED_MOTION or getattr(self, "instant", False):
+            return orig_toggle(self)     # instant: the voice popup resizes around the list right away
         self.expanded = not self.expanded
         self._sync_scroll_height()
         self._refresh_toggle_text()

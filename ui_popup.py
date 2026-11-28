@@ -82,6 +82,7 @@ class VoicePopup(QWidget):
         v.addLayout(row)
         # Live Steps dropdown only in the minimized popup (user can open main window for full side panel)
         self.steps = ActivityDrawer(show_pop_btn=False)
+        self.steps.instant = True        # no open/close animation: the popup must fit it at once
         self.steps.toggle_btn.clicked.connect(lambda: QTimer.singleShot(0, self._regrow_any))
         self.steps.setVisible(False)
         v.addWidget(self.steps)

@@ -1,14 +1,14 @@
-# pause_key.py - "Open key": one key that starts Jarvis (Jarvis Settings → OPEN JARVIS KEY).
+# pause_key.py - "Open key": one key that starts Orbi (Orbi Settings → OPEN ORBI KEY).
 #
 # A tiny background helper (PauseKey.pyw, no window) watches one keyboard key: cfg "open_key"
 # (a Windows VK code, default 0x13 = Pause/Break, next to Scroll Lock). The user can change it in
 # Settings; the helper re-reads jarvis\config.json every 2 s, so a new key works at once.
-# One press = start Jarvis minimized on the taskbar.
-# If Jarvis is already running, nothing happens (the game stays in front).
-# The helper runs on its own, so it works even when Jarvis is closed.
+# One press = start Orbi minimized on the taskbar.
+# If Orbi is already running, nothing happens (the game stays in front).
+# The helper runs on its own, so it works even when Orbi is closed.
 #
 # On  = cfg "pause_key": true, the helper is running and has its own Startup shortcut
-#       ("Jarvis Pause key.lnk"), so the key also works right after a Windows login.
+#       ("Orbi Pause key.lnk"), so the key also works right after a Windows login.
 # Off = the helper is told to quit and the shortcut is deleted. The Pause key works normally again.
 #
 # This replaces Game Multitool's old PLAY/PAUSE KEY helper (media_key\MediaKey.pyw): the Razer
@@ -22,14 +22,14 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "PauseKey.pyw")
-JARVIS = os.path.join(HERE, "Orbi.pyw")
+ORBI_PYW = os.path.join(HERE, "Orbi.pyw")
 LOG = os.path.join(HERE, "pause_key_log.txt")
 import edition       # noqa: E402  the free edition has its own names (no clash when both are installed)
 LINK = f"{edition.STARTUP_NAME} Pause key.lnk"
 
 MUTEX = f"Local\\{edition.TAG}.PauseKey.Running"
 QUIT_EVENT = f"Local\\{edition.TAG}.PauseKey.Quit"
-JARVIS_MUTEX = f"Local\\{edition.TAG}.App.Running"
+ORBI_MUTEX = f"Local\\{edition.TAG}.App.Running"
 VK_PAUSE = 0x13
 DEFAULT_VK = VK_PAUSE
 CONFIG = os.path.join(HERE, "config.json")
@@ -86,7 +86,7 @@ _cfg_cache = {"mtime": None, "vk": DEFAULT_VK}
 
 
 def config_vk():
-    """Open key from jarvis/config.json, re-read only when the file changed."""
+    """Open key from orbi/config.json, re-read only when the file changed."""
     try:
         m = os.path.getmtime(CONFIG)
         if m != _cfg_cache["mtime"]:
@@ -158,7 +158,7 @@ def set_event(name):
     return False
 
 
-# ------------------------------------------------------------------ control (used by Jarvis)
+# ------------------------------------------------------------------ control (used by Orbi)
 def running():
     return mutex_exists(MUTEX)
 
@@ -251,17 +251,17 @@ def remove_old_helper():
     return done
 
 
-# ------------------------------------------------------------------ open Jarvis
-def open_jarvis():
+# ------------------------------------------------------------------ open Orbi
+def open_orbi():
     """Start Orbi minimized, unless it is already running."""
-    if mutex_exists(JARVIS_MUTEX):
+    if mutex_exists(ORBI_MUTEX):
         log("key -> Orbi already running")
         return
-    if not os.path.exists(JARVIS):
-        log(f"key -> NOT FOUND {JARVIS}")
+    if not os.path.exists(ORBI_PYW):
+        log(f"key -> NOT FOUND {ORBI_PYW}")
         return
     try:
-        subprocess.Popen([pythonw(), JARVIS, "--minimized"], cwd=HERE,
+        subprocess.Popen([pythonw(), ORBI_PYW, "--minimized"], cwd=HERE,
                          creationflags=getattr(subprocess, "DETACHED_PROCESS", 0x8))
         log("key -> started Orbi minimized")
     except Exception as e:
@@ -316,7 +316,7 @@ def main():
 
     def worker():
         while jobs.get() is not None:
-            open_jarvis()
+            open_orbi()
     threading.Thread(target=worker, daemon=True).start()
 
     def hook(code, wparam, lparam):
@@ -327,7 +327,7 @@ def main():
                     if wparam in (WM_KEYDOWN, WM_SYSKEYDOWN):
                         if key.down():
                             jobs.put(1)
-                        return 1                             # swallow: the key only opens Jarvis
+                        return 1                             # swallow: the key only opens Orbi
                     if wparam in (WM_KEYUP, WM_SYSKEYUP):
                         key.up()
                         return 1
@@ -358,3 +358,8 @@ def main():
     log("stopped")
     if mutex:
         kernel32.CloseHandle(ctypes.c_void_p(mutex))
+
+
+# old names (before the 28 Nov rename), kept one release for other code
+open_jarvis = open_orbi
+JARVIS_MUTEX = ORBI_MUTEX

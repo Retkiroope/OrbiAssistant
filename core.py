@@ -16,15 +16,16 @@ from lang import t
 HERE = Path(__file__).parent
 CONFIG = HERE / "config.json"
 
-MODES = ("claude_pro", "claude", "gemini", "antigravity", "opencode")
+MODES = ("claude_pro", "claude", "gemini", "openrouter", "antigravity", "opencode")
 DEFAULT_MODE = "claude_pro"     # used when no AI was picked yet (your subscription, no credits)
-KEY_NAMES = {"claude": "ANTHROPIC_API_KEY", "gemini": "GEMINI_API_KEY"}   # claude_pro needs no key
-NAMES = {"claude": "Claude API", "claude_pro": "Claude Pro", "gemini": "Gemini API", "antigravity": "Antigravity", "opencode": "OpenCode", "local": "Orbi Tools"}
+KEY_NAMES = {"claude": "ANTHROPIC_API_KEY", "gemini": "GEMINI_API_KEY",
+             "openrouter": "OPENROUTER_API_KEY"}   # claude_pro needs no key
+NAMES = {"claude": "Claude API", "claude_pro": "Claude Pro", "gemini": "Gemini API", "openrouter": "OpenRouter", "antigravity": "Antigravity", "opencode": "OpenCode", "local": "Orbi Tools"}
 # who answers when the chosen AI fails: free / cheap ones first
 # Claude Pro has no automatic backup: if it fails you switch the AI yourself (no surprise credit use).
-BACKUPS = {"claude": ("claude_pro",), "claude_pro": (), "gemini": (), "antigravity": (), "opencode": (), "local": ()}   # never switches to a paid API by itself
+BACKUPS = {"claude": ("claude_pro",), "claude_pro": (), "gemini": (), "openrouter": (), "antigravity": (), "opencode": (), "local": ()}   # never switches to a paid API by itself
 import edition                  # noqa: E402
-if edition.SHARED:              # shared Jarvis: starts on Antigravity's free models (edition.py)
+if edition.SHARED:              # shared Orbi: starts on Antigravity's free models (edition.py)
     DEFAULT_MODE = "antigravity"
 
 
@@ -35,9 +36,10 @@ def allowed_modes(cfg: dict | None = None) -> tuple:
 CLAUDE_WORDS = r"\bapi[ -]?(mode|tila|tilaan)\b|\b(claude|klood|kloodi)[ -]?(mode|tila|tilaan)\b|\b(use|käytä) clauded?a?\b"
 ANTIGRAVITY_WORDS = r"\b(use|käytä) (anti[ -]?gravity|antigravityä|antigravitya)\b|\banti[ -]?gravity[ -]?(mode|tila|tilaan)\b"
 GEMINI_WORDS = r"\b(use|käytä) gemini(a|ä)?\b|\bgemini[ -]?(mode|tila|tilaan)\b"
+OPENROUTER_WORDS = r"\b(use|käytä) (open ?router|openrouteria?)\b|\bopen ?router[ -]?(mode|tila|tilaan)\b"
 PRO_WORDS = r"\b(claude|klood|kloodi)?[ -]?pro[ -]?(mode|tila|tilaan)\b|\b(use|käytä) (claude )?pro\b"
 OPENCODE_WORDS = r"\b(use|käytä) opencode(a|ä)?\b|\bopencode[ -]?(mode|tila|tilaan)\b"
-EXIT_WORDS = r"^(goodbye|bye|exit|quit|shut down jarvis|turn yourself off|hei hei|heippa|näkemiin|sulje jarvis|sammuta jarvis)\b"
+EXIT_WORDS = r"^(goodbye|bye|exit|quit|shut down orbi|shut down jarvis|turn yourself off|hei hei|heippa|näkemiin|sulje orbi|sammuta orbi|sulje jarvis|sammuta jarvis)\b"
 TO_FINNISH = r"\b(speak finnish|switch to finnish|puhu suomea)\b"
 TO_ENGLISH = r"\b(speak english|switch to english|puhu englantia)\b"
 NEW_CHAT = r"^(new conversation|new chat|start over|uusi keskustelu|aloita alusta)\b"
@@ -50,10 +52,15 @@ def load_config() -> dict:
     global _cfg_cache
     try:
         cfg = json.loads(Path(CONFIG).read_text(encoding="utf-8"))
+    except FileNotFoundError:       # first start (or config.json was deleted): start with defaults
+        cfg = {}
     except ValueError:              # broken file (cut short): start from the last good copy instead of crashing
         bak = Path(CONFIG).with_name(Path(CONFIG).name + ".bak")
         print(f"  (config.json is broken; using {bak.name})")
-        cfg = json.loads(bak.read_text(encoding="utf-8"))
+        try:
+            cfg = json.loads(bak.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            cfg = {}
     if cfg.get("brain") != "local" and cfg.get("brain") not in allowed_modes(cfg):   # the AI you picked last time stays (user, 24 Nov); else Claude Pro
         cfg["brain"] = DEFAULT_MODE if DEFAULT_MODE in allowed_modes(cfg) else "antigravity"
     cfg.pop("work_mode", None)                 # the old work-mode switch is gone: Claude Pro always can do projects
@@ -110,7 +117,7 @@ def api_key(mode: str = "claude") -> str:
         value = keystore.load(name)
     except Exception:
         value = ""
-    if edition.SIMPLE:              # Free / Plus: only keys saved in Jarvis itself (no system-wide env key)
+    if edition.SIMPLE:              # Free / Plus: only keys saved in Orbi itself (no system-wide env key)
         return value
     return value or os.environ.get(name, "")
 
@@ -154,6 +161,12 @@ def check_key(mode: str, model: str) -> tuple[bool, str]:
             return False, t("Gemini: no API key yet (⚙ Settings > Gemini API key)", "Gemini: API-avainta ei ole vielä (⚙ Asetukset > Gemini API -avain)")
         import brain_gemini
         return brain_gemini.check(api_key(mode), model)
+    if mode == "openrouter":
+        if not has_key(mode):
+            return False, t("OpenRouter: no API key yet (⚙ Settings > OpenRouter API key)",
+                            "OpenRouter: API-avainta ei ole vielä (⚙ Asetukset > OpenRouter API -avain)")
+        import brain_openrouter
+        return brain_openrouter.check(api_key(mode), model)
     if not has_key(mode):
         return False, t(f"{name}: no API key yet (⚙ Settings > Claude API key)", f"{name}: API-avainta ei ole vielä (⚙ Asetukset > Claude API -avain)")
     try:
@@ -294,7 +307,7 @@ class Assistant:
         lang.CFG = cfg
         self.brains = {}            # "claude_pro" / "claude" -> brain object, created on first use
         start = cfg.get("startup_brain")
-        if start != "local" and start not in allowed_modes(cfg):     # e.g. a paid AI while the shared Jarvis is on "Free models"
+        if start != "local" and start not in allowed_modes(cfg):     # e.g. a paid AI while the shared Orbi is on "Free models"
             start = None
         self.mode = start or cfg.get("brain", "antigravity")
         self.last_used_mode = self.mode
@@ -325,6 +338,9 @@ class Assistant:
             elif mode == "gemini":
                 from brain_gemini import GeminiBrain
                 self.brains[mode] = GeminiBrain(self.cfg)
+            elif mode == "openrouter":
+                from brain_openrouter import OpenRouterBrain
+                self.brains[mode] = OpenRouterBrain(self.cfg)
             elif mode == "antigravity":
                 from brain_antigravity import AntigravityBrain
                 self.brains[mode] = AntigravityBrain(self.cfg)
@@ -338,11 +354,26 @@ class Assistant:
                 self.brains[mode].messages = [dict(m) for m in self.seed]
         b = self.brains[mode]
         b.on_tool, b.on_usage = self.on_tool, self.on_usage
+        if mode in ("claude", "gemini", "openrouter"):      # API AIs only report tool names: show them as steps too
+            b.on_tool = self._api_tool
         b.on_warn, b.on_step = self.on_warn, self.on_step
         b.on_step_event = self.on_step_event
         b.on_confirm = self.on_confirm
         b.on_text = self.on_text if mode in LIVE_TEXT else None
         return b
+
+    def _api_tool(self, name: str) -> None:
+        """An API AI (Claude API / Gemini / OpenRouter) runs a tool: tell the window, and show it as a live step."""
+        if self.on_step_event:
+            import steps as step_text
+            try:
+                desc = step_text.describe(name, None) or name
+            except Exception:
+                desc = name
+            self._api_steps = True
+            self.on_step_event({"type": "start", "name": name, "desc": desc, "cmd": "", "time": time.time()})
+        if self.on_tool:
+            self.on_tool(name)
 
     def current_model(self, mode: str | None = None) -> str:
         mode = mode or self.mode
@@ -362,6 +393,10 @@ class Assistant:
             from brain_gemini import DEFAULT_MODEL, MODELS
             m = self.cfg.get("gemini_model")
             return m if m in [x[0] for x in MODELS] else DEFAULT_MODEL
+        if mode == "openrouter":
+            from brain_openrouter import DEFAULT_MODEL, MODELS
+            m = self.cfg.get("openrouter_model")
+            return "openrouter:" + (m if m in [x[0] for x in MODELS] else DEFAULT_MODEL)
         return self.cfg.get("claude_model", "claude-opus-5-5")
 
     def missing_key_text(self, mode: str) -> str:
@@ -383,6 +418,11 @@ class Assistant:
                      "⚙ Settings (top right) > Gemini API key.",
                      "Gemini-avainta ei ole vielä - hae ilmainen avain aistudio.google.com (Get API key) ja lisää se "
                      "⚙ Asetuksista (oikea yläkulma) > Gemini API -avain.")
+        if mode == "openrouter":
+            return t("No OpenRouter key yet - get a free one at openrouter.ai (Keys > Create key), then add it in "
+                     "⚙ Settings (top right) > OpenRouter API key.",
+                     "OpenRouter-avainta ei ole vielä - hae ilmainen avain openrouter.ai (Keys > Create key) ja lisää se "
+                     "⚙ Asetuksista (oikea yläkulma) > OpenRouter API -avain.")
         return t(f"No {NAMES[mode]} key yet - add it in ⚙ Settings (top right) > Claude API key.",
                  f"{NAMES[mode]}-avainta ei ole vielä - lisää se ⚙ Asetuksista (oikea yläkulma) > Claude API -avain.")
 
@@ -559,6 +599,8 @@ class Assistant:
                 return self.set_mode("opencode")
             if re.search(GEMINI_WORDS, low) and "gemini" in allowed_modes(self.cfg):
                 return self.set_mode("gemini")
+            if re.search(OPENROUTER_WORDS, low) and "openrouter" in allowed_modes(self.cfg):
+                return self.set_mode("openrouter")
             if re.search(NEW_CHAT, low):
                 self.new_chat()
                 return t("New chat started.", "Uusi keskustelu aloitettu.")
@@ -585,6 +627,9 @@ class Assistant:
             try:
                 b = self.brain(mode)
                 reply = self._respond_with_wait(mode, text, spoken=spoken)
+                if getattr(self, "_api_steps", False) and self.on_step_event:
+                    self._api_steps = False
+                    self.on_step_event({"type": "done", "name": "", "desc": "Completed", "duration": 0.0})
                 self.last_used_mode = mode
                 self.last_answer_by = b.last_model or self.cfg.get(f"{mode}_model")
                 if problems:

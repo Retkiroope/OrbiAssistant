@@ -10,7 +10,7 @@ import edition       # full or free edition: different Windows names, so both ca
 try:
     import ctypes
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(edition.APP_ID)
-    # held while Jarvis runs: Game Multitool's Jarvis card checks it to show RUNNING
+    # held while Orbi runs: Game Multitool's Orbi card checks it to show RUNNING
     _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
     _k32.CreateMutexW.restype = ctypes.c_void_p
     _mutex = _k32.CreateMutexW(None, False, f"Local\\{edition.TAG}.App.Running")

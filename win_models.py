@@ -1,4 +1,4 @@
-"""JarvisWindow part: the AI / model menu and switching AIs and models (split out of win_menus.py, 25 Nov).
+"""OrbiWindow part: the AI / model menu and switching AIs and models (split out of win_menus.py, 25 Nov).
 """
 import threading
 
@@ -11,7 +11,7 @@ from lang import t
 
 
 class ModelMenuMixin:
-    """JarvisWindow part: the AI / model menu and switching AIs and models (split out of win_menus.py, 25 Nov)."""
+    """OrbiWindow part: the AI / model menu and switching AIs and models (split out of win_menus.py, 25 Nov)."""
 
     def _fill_mode_menu(self):
         import os
@@ -69,12 +69,29 @@ class ModelMenuMixin:
         if core.has_key("gemini") or self.assistant.mode == "gemini":
             self.mode_menu.addSeparator()
             add_header(t("GOOGLE AI STUDIO (FREE KEY)", "GOOGLE AI STUDIO (ILMAINEN AVAIN)"))
+            from brain_gemini import MODELS as GEM_MODELS
             is_gem = self.assistant.mode == "gemini"
-            act = self.mode_menu.addAction(("● " if is_gem else "   ") + t("Gemini 3.8 Flash API", "Gemini 3.8 Flash API"))
-            act.setToolTip(model_tooltip("gemini"))
-            act.triggered.connect(lambda: self._choose_mode("gemini"))
+            gem_cur = self.assistant.current_model("gemini")
+            for g_id, g_name, g_desc in GEM_MODELS:      # 28 Nov: every free-key model the phone app has
+                act = self.mode_menu.addAction(("● " if is_gem and g_id == gem_cur else "   ") + g_name)
+                act.setToolTip(model_tooltip(g_id) or g_desc)
+                act.triggered.connect(lambda _=False, mid=g_id: self._set_gemini_model(mid))
 
-        if edition.free_only(self.cfg):    # shared Jarvis, "Free models": Antigravity + OpenCode + Gemini API only
+        # 2c. OpenRouter (free auto-router, free key; user, 28 Nov). Always listed: picking it without a key opens
+        # the setup steps (paste key).
+        if "openrouter" in core.allowed_modes(self.cfg):
+            self.mode_menu.addSeparator()
+            add_header(t("OPENROUTER (FREE KEY)", "OPENROUTER (ILMAINEN AVAIN)"))
+            from brain_openrouter import MODELS as OR_MODELS
+            or_act = self.assistant.mode == "openrouter"
+            or_cur = self.assistant.current_model("openrouter")
+            for r_id, r_name, r_desc in OR_MODELS:
+                is_sel = or_act and or_cur == "openrouter:" + r_id
+                act = self.mode_menu.addAction(("● " if is_sel else "   ") + r_name)
+                act.setToolTip(model_tooltip("openrouter:" + r_id) or r_desc)
+                act.triggered.connect(lambda _=False, mid=r_id: self._set_openrouter_model(mid))
+
+        if edition.free_only(self.cfg):    # shared Orbi, "Free models": Antigravity + OpenCode + Gemini API only
             self.mode_menu.addSeparator()
             act = self.mode_menu.addAction(t("⚙  Set up an AI (steps)...", "⚙  Ota tekoäly käyttöön (ohjeet)..."))
             act.triggered.connect(self._open_ai_setup)
@@ -208,6 +225,46 @@ class ModelMenuMixin:
             return
         from brain_smart import model_label
         name = model_label("opencode:" + model_id)
+        self.chat.add("note", t(f"Now using {name}.", f"Nyt käytössä {name}."))
+
+    def _set_gemini_model(self, model_id):
+        if self.busy:                   # changing the model resets the AI: not in the middle of an answer
+            self.chat.add("note", t("Wait until Orbi has answered, then change the AI.",
+                                    "Odota, että Orbi on vastannut, ja vaihda sitten tekoäly."))
+            return
+        if self.cfg.get("gemini_model") != model_id:
+            self.cfg["gemini_model"] = model_id
+            save_config(self.cfg)
+            brain = self.assistant.brains.get("gemini")
+            if brain:
+                brain.reset()
+        was = self.assistant.mode
+        self._choose_mode("gemini")
+        self._refresh_mode()
+        if self.assistant.mode != "gemini":      # not set up (helper closed): don't say "Now using"
+            return
+        if was == "gemini":                       # same AI, other model: check it is there for this key
+            threading.Thread(target=self._check_keys, args=(("gemini",),), daemon=True).start()
+        from brain_smart import model_label
+        self.chat.add("note", t(f"Now using {model_label(model_id)}.", f"Nyt käytössä {model_label(model_id)}."))
+
+    def _set_openrouter_model(self, model_id):
+        if self.busy:                   # changing the model resets the AI: not in the middle of an answer
+            self.chat.add("note", t("Wait until Orbi has answered, then change the AI.",
+                                    "Odota, että Orbi on vastannut, ja vaihda sitten tekoäly."))
+            return
+        if self.cfg.get("openrouter_model") != model_id:
+            self.cfg["openrouter_model"] = model_id
+            save_config(self.cfg)
+            brain = self.assistant.brains.get("openrouter")
+            if brain:
+                brain.reset()
+        self._choose_mode("openrouter")
+        self._refresh_mode()
+        if self.assistant.mode != "openrouter":      # not set up (helper closed): don't say "Now using"
+            return
+        from brain_smart import model_label
+        name = model_label("openrouter:" + model_id)
         self.chat.add("note", t(f"Now using {name}.", f"Nyt käytössä {name}."))
 
     def _set_claude_api_model(self, model_id):

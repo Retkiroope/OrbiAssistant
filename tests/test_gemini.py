@@ -1,4 +1,4 @@
-# Gemini brain (brain_gemini.py): free Google key, Jarvis's PC tools by function calling. No network used.
+# Gemini brain (brain_gemini.py): free Google key, Orbi's PC tools by function calling. No network used.
 import unittest
 from unittest import mock
 import _setup  # noqa: F401
@@ -95,7 +95,7 @@ class Gemini(unittest.TestCase):
         self.assertIn("claim_app", first)                              # refused before the claim
         self.assertIn("x = 2", (root / "App" / "a.py").read_text(encoding="utf-8"))
         self.assertIn("UNTESTED", (root / "HANDOFF.md").read_text(encoding="utf-8"))   # auto log
-        self.assertFalse((root / "WORKING_NOW.json").exists() and "Jarvis" in (root / "WORKING_NOW.json").read_text())
+        self.assertFalse((root / "WORKING_NOW.json").exists() and "Orbi" in (root / "WORKING_NOW.json").read_text())
         system = sent[0]["systemInstruction"]["parts"][0]["text"]
         self.assertIn("list_files, read_file, search_files, edit_file and write_file", system)
         self.assertIn("Gemini (via Orbi)", system)
@@ -112,7 +112,8 @@ class Gemini(unittest.TestCase):
             self.assertEqual(today["gemini-3.8-flash"]["requests"], 2)
             self.assertEqual(today["gemini-3.8-flash"]["input"], 150)
             self.assertIn("limited_at", today["gemini-3.8-flash"])        # a 429 isn't counted as a request
-            self.assertEqual(list(today), ["gemini-3.8-flash"])           # only current free models are shown
+            self.assertEqual(list(today), list(usage.GEMINI_FREE))        # only current free models are shown
+            self.assertEqual(today["gemini-3.5-flash-lite"]["requests"], 0)
             usage.reset()                                    # money reset keeps the free-limit counter
             self.assertEqual(usage.gemini_today()["gemini-3.8-flash"]["requests"], 2)
         # Pacific day: 07:00 UTC is still the day before in California (UTC-8)
@@ -132,9 +133,21 @@ class Gemini(unittest.TestCase):
             self.assertIn("limited_at", usage.gemini_today()["gemini-3.8-flash"])
         self.assertIn("free limit", core.error_reason("Gemini", cm.exception))
 
+    def test_phone_app_models_are_offered(self):
+        ids = [m[0] for m in g.MODELS]
+        self.assertEqual(ids[0], g.DEFAULT_MODEL)
+        for mid in ("gemini-3.6-flash", "gemini-3-flash-preview", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"):
+            self.assertIn(mid, ids)
+            b, _ = self.brain([])
+            b.cfg = {"gemini_model": mid}
+            self.assertEqual(b.model, mid)                              # a picked model is really used
+            import brain_smart
+            self.assertTrue(brain_smart.model_label(mid).startswith("Gemini "), mid)
+        self.assertNotIn("gemini-3.1-flash-lite-preview", ids)          # shut down by Google
+
     def test_old_saved_model_falls_back_to_the_current_one(self):
         b, _ = self.brain([])
-        b.cfg = {"gemini_model": "gemini-3.1-flash-lite"}
+        b.cfg = {"gemini_model": "gemini-3.1-flash-lite-preview"}     # shut down by Google
         self.assertEqual(b.model, g.DEFAULT_MODEL)
 
 

@@ -1,0 +1,244 @@
+// The one door between the UI and Orbi's Python engine (orbi_engine.py).
+//
+// In the Orbi window (pywebview / WebView2) every call goes to Python: window.pywebview.api.<name>(...).
+// Anywhere else (Google AI Studio preview, `npm run dev` in a normal browser) a small fake engine answers,
+// so the UI can be designed without Python. Change the UI freely, but keep these names and shapes:
+// they must match the Api class in orbi_web.py and the events listed at the top of orbi_engine.py.
+
+import type { LangCode, OrbState } from './types';
+
+export interface ModelOption { id: string; name: string }
+export interface ModeOption { id: string; name: string; ready: boolean; models: ModelOption[] }
+
+export interface EngineInfo {
+  mode: string;
+  modeName: string;
+  modes: ModeOption[];
+  model: string;
+  modelLabel: string;
+  lang: LangCode;
+  muted: boolean;
+  talkKey: string;
+  busy: boolean;
+  state: OrbState;
+  voiceAvailable: boolean;
+  mic?: string;
+}
+
+export interface EngineMessage { role: 'user' | 'jarvis' | 'note' | 'warn'; text: string; thinking?: string; model?: string; modelLabel?: string; ts: string }
+export interface ChatSummary { id: string; title: string; started: string; count: number }
+export interface StepEvent { type: 'start' | 'done' | 'skipped' | 'error' | string; name?: string; desc?: string; cmd?: string; duration?: number; time?: number }
+
+export interface QuickItem { id: string; label: string; cmd: string; accent: 'neutral' | 'lime' | 'amber' | 'cyan'; trigger?: string }
+export interface TimerInfo { label: string; remaining: number; is_action?: boolean }
+export interface KeyStatus { name: string; has: boolean; masked: string }
+export interface Settings {
+  review_speech: boolean; read_typed_replies: boolean; start_minimized: boolean; reopen_last_chat: boolean;
+  shell_access: boolean; smart_model_suggest: boolean; speed: number; permission_mode: string;
+  free_only: boolean; shared_edition: boolean; shell_on: boolean; always_allow: string[];
+  keys: Record<string, KeyStatus>; talkKey: string; mic: string; version: string;
+}
+export interface Light { id: string | number; name: string; type?: string; on: boolean; brightness?: number | null }
+export interface Home { ok: boolean; paired?: boolean; error?: string; lights?: Light[]; groups?: Light[] }
+// usage: free-form numbers from usage.py, shown as they come
+export type Usage = Record<string, any>;
+
+export type EngineEvent =
+  | { type: 'state'; state: OrbState; status: string }
+  | ({ type: 'message' } & EngineMessage)
+  | { type: 'step'; event: StepEvent }
+  | { type: 'draft'; text: string }
+  | { type: 'submit_draft' }
+  | { type: 'confirm'; id: string; question: string; folder: string; canAlways: boolean }
+  | ({ type: 'info' } & EngineInfo)
+  | { type: 'timer'; kind: string; data: string; timers?: TimerInfo[] }
+  | { type: 'usage' }
+  | { type: 'ui_action'; action: unknown }
+  | { type: 'quit' };
+
+export interface Engine {
+  start(): Promise<EngineInfo & { messages: EngineMessage[]; timers?: TimerInfo[]; quick?: QuickItem[] }>;
+  info(): Promise<EngineInfo>;
+  send(text: string, spoken?: boolean): Promise<boolean>;
+  stop(): Promise<boolean>;
+  new_chat(): Promise<boolean>;
+  list_chats(limit?: number): Promise<ChatSummary[]>;
+  open_chat(id: string): Promise<EngineMessage[]>;
+  delete_chat(id: string): Promise<boolean>;
+  set_mode(mode: string): Promise<string>;
+  set_model(mode: string, modelId: string): Promise<string>;
+  set_language(code: string): Promise<string>;
+  set_muted(muted: boolean): Promise<boolean>;
+  talk_start(): Promise<boolean>;
+  talk_stop(): Promise<boolean>;
+  drop_draft(): Promise<boolean>;
+  answer_confirm(id: string, ok: boolean, addTrusted?: boolean): Promise<boolean>;
+  get_settings(): Promise<Settings>;
+  set_setting(key: string, value: unknown): Promise<Settings>;
+  set_key(mode: string, value: string): Promise<Record<string, KeyStatus>>;
+  capture_key(): Promise<string>;
+  quick_items(): Promise<QuickItem[]>;
+  save_quick_items(items: QuickItem[]): Promise<QuickItem[]>;
+  usage(): Promise<Usage>;
+  home_lights(): Promise<Home>;
+  home_control(action: string, target?: string, brightness?: number | null): Promise<string>;
+  timers(): Promise<TimerInfo[]>;
+  window(what: 'on_top' | 'size' | 'minimize', value?: unknown): Promise<boolean>;
+  log?(text: string): Promise<boolean>;
+}
+
+type Listener = (e: EngineEvent) => void;
+const listeners = new Set<Listener>();
+
+export function onEvent(fn: Listener): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+function dispatch(e: EngineEvent) {
+  listeners.forEach((fn) => {
+    try { fn(e); } catch (err) { console.error(err); }
+  });
+}
+
+declare global {
+  interface Window {
+    pywebview?: { api: Engine };
+    __orbi?: { receive: (e: EngineEvent) => void };
+  }
+}
+// Python calls this with every event
+window.__orbi = { receive: dispatch };
+
+// ------------------------------------------------------------------ fake engine (AI Studio / browser preview)
+function nowTs() {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+const fakeQuick: QuickItem[] = [
+  { id: 'q1', label: '−10', cmd: 'volume down', accent: 'neutral' }, { id: 'q2', label: '+10', cmd: 'volume up', accent: 'neutral' },
+  { id: 'q3', label: '⏯ Play', cmd: 'play pause', accent: 'lime' }, { id: 'q4', label: '☀ Lights', cmd: 'toggle lights', accent: 'amber' },
+  { id: 'q5', label: '+ 5m', cmd: 'timer 5 minutes', accent: 'neutral' },
+];
+const fakeSettings: Settings = {
+  review_speech: true, read_typed_replies: false, start_minimized: false, reopen_last_chat: true, shell_access: false, smart_model_suggest: true,
+  speed: 5, permission_mode: 'ask_once', free_only: false, shared_edition: false, shell_on: true, always_allow: [],
+  keys: { claude: { name: 'Claude API', has: false, masked: '' }, gemini: { name: 'Gemini API', has: true, masked: 'AIzaSyC…x9Qk' }, openrouter: { name: 'OpenRouter', has: false, masked: '' } },
+  talkKey: 'Right Ctrl', mic: 'Preview microphone', version: '1.4.0',
+};
+
+function makeFake(): Engine {
+  const later = (ms: number, fn: () => void) => window.setTimeout(fn, ms);
+  const info: EngineInfo = {
+    mode: 'claude_pro', modeName: 'Claude Pro',
+    modes: [
+      { id: 'local', name: 'Orbi Tools', ready: true, models: [] },
+      { id: 'claude_pro', name: 'Claude Pro', ready: true, models: [{ id: 'default', name: 'Default' }, { id: 'claude-opus-5-5', name: 'Opus 5.5' }, { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5' }] },
+      { id: 'claude', name: 'Claude API', ready: false, models: [{ id: 'claude-haiku-5-5', name: 'Haiku 5.5' }] },
+      { id: 'gemini', name: 'Gemini API', ready: true, models: [{ id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash' }] },
+    ],
+    model: 'default', modelLabel: 'Opus 5.5 (Claude Code)', lang: 'en', muted: false, talkKey: 'Right Ctrl',
+    busy: false, state: 'idle', voiceAvailable: true,
+  };
+  const chats: ChatSummary[] = [
+    { id: 'demo1', title: '27.11 18:02  ·  Turn the lights to 40%', started: '', count: 4 },
+    { id: 'demo2', title: '26.11 09:15  ·  What is on my calendar', started: '', count: 2 },
+  ];
+  let timer = 0;
+  const emitInfo = () => dispatch({ type: 'info', ...info });
+  return {
+    async start() {
+      return { ...info, messages: [{ role: 'note', text: 'Preview mode: this is a fake engine. In the Orbi window the real Python engine answers.', ts: nowTs() }] };
+    },
+    async info() { return { ...info }; },
+    async send(text) {
+      dispatch({ type: 'message', role: 'user', text, ts: nowTs() });
+      info.busy = true;
+      dispatch({ type: 'state', state: 'thinking', status: info.modelLabel });
+      const steps = ['Reading the request', 'Running a tool'];
+      steps.forEach((desc, i) => later(300 + i * 500, () => dispatch({ type: 'step', event: { type: 'start', desc, time: Date.now() / 1000 } })));
+      timer = later(1500, () => {
+        dispatch({ type: 'step', event: { type: 'done', desc: 'Completed', duration: 1.2 } });
+        dispatch({ type: 'message', role: 'jarvis', text: `You said: **${text}**\n\nThis is a preview answer.`, model: 'pro:' + info.model, modelLabel: info.modelLabel, ts: nowTs() });
+        dispatch({ type: 'state', state: 'speaking', status: '' });
+        later(900, () => { info.busy = false; dispatch({ type: 'state', state: 'idle', status: '' }); });
+      });
+      return true;
+    },
+    async stop() { window.clearTimeout(timer); info.busy = false; dispatch({ type: 'state', state: 'idle', status: 'Stopped.' }); return true; },
+    async new_chat() { return true; },
+    async list_chats() { return chats; },
+    async open_chat(id) { return [{ role: 'user', text: `Opened chat ${id}`, ts: '18:02' }, { role: 'jarvis', text: 'Done.', modelLabel: 'Opus 5.5', ts: '18:02' }]; },
+    async delete_chat(id) { const i = chats.findIndex((c) => c.id === id); if (i >= 0) chats.splice(i, 1); return true; },
+    async set_mode(mode) {
+      const m = info.modes.find((x) => x.id === mode);
+      if (m) { info.mode = m.id; info.modeName = m.name; info.modelLabel = m.models[0]?.name ?? m.name; info.model = m.models[0]?.id ?? ''; }
+      emitInfo();
+      return `Now using ${info.modeName}.`;
+    },
+    async set_model(mode, modelId) {
+      const m = info.modes.find((x) => x.id === mode);
+      const mm = m?.models.find((x) => x.id === modelId);
+      if (m) { info.mode = m.id; info.modeName = m.name; }
+      if (mm) { info.model = mm.id; info.modelLabel = mm.name; }
+      emitInfo();
+      return `Now using ${info.modelLabel}.`;
+    },
+    async set_language(code) { info.lang = code.startsWith('fi') ? 'fi' : 'en'; emitInfo(); return ''; },
+    async set_muted(muted) { info.muted = muted; emitInfo(); return true; },
+    async talk_start() { dispatch({ type: 'state', state: 'listening', status: '' }); return true; },
+    async talk_stop() {
+      dispatch({ type: 'state', state: 'thinking', status: 'Understanding...' });
+      later(600, () => { dispatch({ type: 'state', state: 'idle', status: 'Check the text, then Enter' }); dispatch({ type: 'draft', text: 'turn the lights off' }); });
+      return true;
+    },
+    async drop_draft() { return true; },
+    async answer_confirm() { return true; },
+    async get_settings() { return fakeSettings; },
+    async set_setting(key, value) { (fakeSettings as unknown as Record<string, unknown>)[key] = value; return fakeSettings; },
+    async set_key(mode, value) { fakeSettings.keys[mode] = { name: fakeSettings.keys[mode]?.name ?? mode, has: !!value, masked: value ? 'AIza…xYz1' : '' }; return fakeSettings.keys; },
+    async capture_key() { return 'Right Ctrl'; },
+    async quick_items() { return fakeQuick; },
+    async save_quick_items(items) { fakeQuick.splice(0, fakeQuick.length, ...items); return fakeQuick; },
+    async usage() { return { claude: { today: { usd: 0.12, input: 12000, output: 3400 }, month: { usd: 1.4 }, all: { usd: 8.2 } }, pro: { windows: { five_hour: { used: 0.32 } } }, gemini: {} }; },
+    async home_lights() { return { ok: true, paired: true, lights: [{ id: 1, name: 'Desk lamp', on: true, brightness: 60 }, { id: 2, name: 'Ceiling', on: false, brightness: 0 }], groups: [{ id: 'g1', name: 'Living room', on: true }] }; },
+    async home_control() { return 'ok'; },
+    async timers() { return []; },
+    async window() { return true; },
+  };
+}
+
+// ------------------------------------------------------------------ pick the real or the fake engine
+let fake: Engine | null = null;
+
+function waitForPywebview(ms: number): Promise<boolean> {
+  if (window.pywebview?.api) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const done = (ok: boolean) => { window.removeEventListener('pywebviewready', onReady); resolve(ok); };
+    const onReady = () => done(true);
+    window.addEventListener('pywebviewready', onReady);
+    window.setTimeout(() => done(!!window.pywebview?.api), ms);
+  });
+}
+
+let ready: Promise<Engine> | null = null;
+
+export function getEngine(): Promise<Engine> {
+  if (!ready) {
+    // inside the Orbi window window.pywebview exists at once and its api arrives a moment later
+    // orbi_web.py opens the page as index.html#orbi: then wait for Python as long as it takes to start
+    const inApp = !!window.pywebview || location.hash.includes('orbi');
+    ready = waitForPywebview(inApp ? 30000 : 1200).then((ok) => {
+      if (ok && window.pywebview) return window.pywebview.api;
+      if (inApp) throw new Error('Orbi engine did not start (window.pywebview.api missing). See error.txt.');
+      fake = makeFake();
+      return fake;
+    });
+  }
+  return ready;
+}
+
+export function isPreview(): boolean {
+  return fake !== null;
+}

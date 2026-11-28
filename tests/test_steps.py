@@ -1,4 +1,4 @@
-# steps.py: the real step in Jarvis's status line while Claude Pro / Antigravity work (user, 24 Nov).
+# steps.py: the real step in Orbi's status line while Claude Pro / Antigravity work (user, 24 Nov).
 import unittest
 import _setup  # noqa: F401
 import lang
@@ -14,7 +14,7 @@ class Steps(unittest.TestCase):
 
     def test_claude_code_tools(self):
         self.assertEqual(steps.describe("Read", {"file_path": r"C:\AHK\jarvis\app.py"}), "Reading app.py")
-        self.assertEqual(steps.describe("Edit", {"file_path": "C:/AHK/jarvis/core.py"}), "Editing core.py")
+        self.assertEqual(steps.describe("Edit", {"file_path": "C:/AHK/orbi/core.py"}), "Editing core.py")
         self.assertEqual(steps.describe("Bash", {"command": "python -m unittest"}), "Running automated tests  (python -m unittest)")
         self.assertEqual(steps.describe("WebSearch", {"query": "weather Helsinki"}), "Searching the web: weather Helsinki")
         self.assertEqual(steps.describe("WebFetch", {"url": "https://ai.google.dev/pricing"}), "Reading web page ai.google.dev")
@@ -24,7 +24,7 @@ class Steps(unittest.TestCase):
         self.assertEqual(steps.describe("view_file", {"AbsolutePath": r"C:\AHK\HANDOFF.md"}), "Reading HANDOFF.md")
         self.assertEqual(steps.describe("run_command", {"CommandLine": "x" * 100})[:12], "Running: xxx")
         self.assertTrue(steps.describe("run_command", {"CommandLine": "x" * 100}).endswith("…"))
-        self.assertIsNone(steps.describe("call_mcp_tool", {}))       # Jarvis's own tools have their own status
+        self.assertIsNone(steps.describe("call_mcp_tool", {}))       # Orbi's own tools have their own status
         self.assertIsNone(steps.describe("mcp__orbi__open_app", {}))
 
     def test_describe_step_unwraps_mcp_and_skips_empty(self):

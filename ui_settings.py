@@ -77,6 +77,21 @@ class SettingsDialog(QDialog):
                 self._refresh_all_accounts(silent=True)
         return super().eventFilter(obj, ev)
 
+    def refresh(self):
+        """Reopened from the side panel cache: update anything that may have changed meanwhile."""
+        if hasattr(self, "folders_box"):
+            try:
+                self._fill_folders()
+            except Exception:
+                pass
+        if hasattr(self, "apps_box"):
+            try:
+                self._fill_apps()
+            except Exception:
+                pass
+        if hasattr(self, "_ag_acct_lbl") or hasattr(self, "_claude_acct_lbl"):
+            self._refresh_all_accounts(silent=True)
+
     # ---------------------------------------------------------------- building blocks
     def _card(self, title):
         head = QLabel(title)
@@ -149,7 +164,7 @@ class SettingsDialog(QDialog):
             bool(self.cfg.get("start_minimized", False)), self._set_start_minimized)
 
         self.capturing = False
-        if sys.platform == "darwin":        # the open-key helper is Windows only (the shared Jarvis on a Mac)
+        if sys.platform == "darwin":        # the open-key helper is Windows only (the shared Orbi on a Mac)
             self._after_open_key()
             return
         v = self._card(t("OPEN ORBI KEY", "ORBIN AVAUSNÄPPÄIN"))
@@ -195,7 +210,7 @@ class SettingsDialog(QDialog):
         if sys.platform != "darwin":
             self._wake_rows(v)
 
-        v = self._card(t("AI MODELS", "TEKOÄLYMALLIT"))     # Free / All models (both Jarvises, user 25 Nov)
+        v = self._card(t("AI MODELS", "TEKOÄLYMALLIT"))     # Free / All models (both Orbi editions, user 25 Nov)
         self._model_set_row(v)
         self.suggest_sw = self._switch_row(
             v, t("Suggest better model for task", "Ehdota parempaa mallia tehtävään"),
@@ -204,7 +219,7 @@ class SettingsDialog(QDialog):
             bool(self.cfg.get("smart_model_suggest", True)),
             lambda on: (self.cfg.__setitem__("smart_model_suggest", bool(on)), save_config(self.cfg)),
         )
-        if edition.SHARED:          # shell switch: only the shared Jarvis (the own one always has full shell)
+        if edition.SHARED:          # shell switch: only the shared Orbi (the own one always has full shell)
             self._shell_row(v)
 
         v = self._card(t("AI WORK", "TEKOÄLYN TYÖ"))
@@ -214,7 +229,7 @@ class SettingsDialog(QDialog):
 
         self._accounts_card()
 
-        free = edition.free_only(self.cfg)      # shared Jarvis on "Free models": startup model only, no keys / folders
+        free = edition.free_only(self.cfg)      # shared Orbi on "Free models": startup model only, no keys / folders
         # Startup AI Model & API Keys
         v = self._card(t("STARTUP AI MODEL", "KÄYNNISTYSMALLI") if free else
                        t("STARTUP AI MODEL & API KEYS", "KÄYNNISTYSMALLI & API-AVAIMET"))
@@ -246,10 +261,14 @@ class SettingsDialog(QDialog):
                          t("For Gemini API mode. Free key from aistudio.google.com.",
                            "Gemini API -tilaan. Ilmainen avain: aistudio.google.com."),
                          t("Change", "Vaihda"), lambda: self.win._open_key_dialog("gemini"))
+        self._button_row(v, t("OpenRouter API key (free)", "OpenRouter API -avain (ilmainen)"),
+                         t("For OpenRouter Auto Free. Free key from openrouter.ai > Keys.",
+                           "OpenRouter Auto Free -malliin. Ilmainen avain: openrouter.ai > Keys."),
+                         t("Change", "Vaihda"), lambda: self.win._open_key_dialog("openrouter"))
 
         self._button_row(v, t("Set up an AI", "Ota tekoäly käyttöön"),
-                         t("Cost, steps and keys for Claude Pro, Claude API, Gemini and OpenCode.",
-                           "Hinta, ohjeet ja avaimet: Claude Pro, Claude API, Gemini ja OpenCode."),
+                         t("Cost, steps and keys for Claude Pro, Claude API, Gemini, OpenRouter and OpenCode.",
+                           "Hinta, ohjeet ja avaimet: Claude Pro, Claude API, Gemini, OpenRouter ja OpenCode."),
                          t("Open", "Avaa"), lambda: __import__("ai_setup").choose(self.win))
 
         self.folders_box = self._card(t("TRUSTED FOLDERS", "LUOTETUT KANSIOT"))
@@ -272,10 +291,11 @@ class SettingsDialog(QDialog):
             options.append((f"antigravity:{m_id}", m_name))
         for m_id, m_name, _ in opc_models:
             options.append((f"opencode:{m_id}", m_name))
-        if not edition.free_only(self.cfg):     # "Free models": only Antigravity + OpenCode
+        options.append(("gemini", "Gemini API"))                # free key: in "Free models" too
+        options.append(("openrouter", "OpenRouter Auto Free"))  # free key (28 Nov)
+        if not edition.free_only(self.cfg):     # "Free models": no Claude
             for m_id, m_name in pro_models:
                 options.append((f"claude_pro:{m_id}", m_name))
-            options.append(("gemini", "Gemini API"))
             options.append(("claude", "Claude API"))
 
         import re
@@ -593,9 +613,9 @@ class SettingsDialog(QDialog):
         row.setSpacing(8)
         row.addLayout(self._text(
             t("Which AIs", "Mitkä tekoälyt"),
-            t("Free models: Antigravity and OpenCode, no cost. All models: also Claude Pro, Claude API and Gemini API "
+            t("Free models: Antigravity, OpenCode, Gemini API and OpenRouter, no cost. All models: also Claude Pro and Claude API "
               "(some cost money; Orbi shows the steps when you pick one). Orbi never switches to a paid AI by itself.",
-              "Ilmaiset mallit: Antigravity ja OpenCode, ei maksa. Kaikki mallit: myös Claude Pro, Claude API ja Gemini API "
+              "Ilmaiset mallit: Antigravity, OpenCode, Gemini API ja OpenRouter, ei maksa. Kaikki mallit: myös Claude Pro ja Claude API "
               "(osa maksaa; Orbi näyttää ohjeet, kun valitset sellaisen). Orbi ei koskaan vaihda maksulliseen itse.")), 1)
         box = QComboBox()
         box.addItem(t("Free models", "Ilmaiset mallit"), "free")
@@ -1199,7 +1219,7 @@ class SettingsDialog(QDialog):
             name.setStyleSheet(f"color: {TEXT}; font-size: 12px;")
             name.setToolTip(str(folder))
             row.addWidget(name, 1)
-            if str(folder).lower() == docs:     # shared Jarvis: Documents is always trusted
+            if str(folder).lower() == docs:     # shared Orbi: Documents is always trusted
                 fixed = QLabel(t("always", "aina"))
                 fixed.setStyleSheet(f"color: {MUTED}; font-size: 12px;")
                 row.addWidget(fixed)
@@ -1426,7 +1446,7 @@ class SettingsDialog(QDialog):
 
 
 class DevSettingsDialog(SettingsDialog):
-    """Developer-only settings shown in the left side panel when clicking the DEV badge."""
+    """Developer-only settings opened from the DEV badge (same right side panel as Settings)."""
 
     def _build(self):
         self._tradfri_card()

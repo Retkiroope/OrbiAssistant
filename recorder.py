@@ -31,7 +31,7 @@ def _sr():
     return sr or None
 
 
-MAC = sys.platform == "darwin"      # The shared Jarvis on a Mac: sounddevice (its wheel brings PortAudio, PyAudio needs Homebrew)
+MAC = sys.platform == "darwin"      # The shared Orbi on a Mac: sounddevice (its wheel brings PortAudio, PyAudio needs Homebrew)
 if MAC:
     try:
         import sounddevice as sd

@@ -119,9 +119,9 @@ RULE = ("\nFOLDERS: you may use only the trusted folders above. If the user asks
         "touch the folder before the user allows it.")
 
 
-# ---------------------------------------------------------------- public Jarvis: Jarvis's own read tools
-# With the shell off, Antigravity said it had no tool to list a folder (25 Nov test), so the public Jarvis gives the
-# CLI AIs Jarvis's own read-only file tools (file_tools.py) through its MCP server, limited to the trusted folders
+# ---------------------------------------------------------------- public Orbi: Orbi's own read tools
+# With the shell off, Antigravity said it had no tool to list a folder (25 Nov test), so the public Orbi gives the
+# CLI AIs Orbi's own read-only file tools (file_tools.py) through its MCP server, limited to the trusted folders
 # (+ the ones allowed once). Changing files still uses the AI's own write tools (and watch.py checks them).
 READ_TOOLS = ("list_files", "read_file", "search_files")
 

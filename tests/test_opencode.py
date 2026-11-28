@@ -64,7 +64,7 @@ class TestOpenCode(unittest.TestCase):
         self.assertNotIn("can't be reached", why.lower())
 
     def test_tool_event_parsed(self):
-        """25 Nov: OpenCode 1.19 sends part.tool + part.state.input; Jarvis read tool_name/parameters and saw nothing."""
+        """25 Nov: OpenCode 1.19 sends part.tool + part.state.input; Orbi read tool_name/parameters and saw nothing."""
         part = {"type": "tool", "tool": "write",
                 "state": {"status": "completed", "input": {"filePath": r"C:\x\a.txt", "content": "hi"}}}
         name, params = brain_opencode.tool_call(part)
@@ -74,12 +74,12 @@ class TestOpenCode(unittest.TestCase):
                          ("bash", {"command": "dir"}))
 
     def test_jarvis_tools_and_rules_given(self):
-        """25 Nov: OpenCode had no Jarvis PC tools and no rules, so models only talked."""
+        """25 Nov: OpenCode had no Orbi PC tools and no rules, so models only talked."""
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(brain_opencode, "RULES_FILE", Path(tmp) / "rules.md"), \
                 mock.patch.object(brain_opencode.orbi_mcp, "start", return_value={"mcpServers": {"orbi": {
                     "type": "http", "url": "http://127.0.0.1:1/mcp", "headers": {"Authorization": "Bearer t"}}}}):
-            extra = brain_opencode.jarvis_config({}, "opencode/nemotron-3.5-lightning-free")
+            extra = brain_opencode.orbi_config({}, "opencode/nemotron-3.5-lightning-free")
             rules = (Path(tmp) / "rules.md").read_text(encoding="utf-8")
             env = brain_opencode.run_env("opencode/nemotron-3.5-lightning-free", extra)
         oc = json.loads(env["OPENCODE_CONFIG_CONTENT"])

@@ -1,4 +1,4 @@
-# The Jarvis window without showing it (Qt "offscreen"): last chat reopens, voice drafts add up, tap-a-word
+# The Orbi window without showing it (Qt "offscreen"): last chat reopens, voice drafts add up, tap-a-word
 # choices, learned fixes, mute button, voice popup. Nothing is sent to an AI and no real file is written.
 import json
 import os
@@ -10,6 +10,46 @@ from unittest import mock
 import _setup
 
 REAL_THREAD = threading.Thread
+
+
+def _plain(text: str) -> str:
+    """A label's visible text (the Modern look shows answers as rich text)."""
+    from PySide6.QtGui import QTextDocumentFragment
+    return QTextDocumentFragment.fromHtml(text).toPlainText().strip() if text.lstrip().startswith("<") else text
+
+
+def _popup_header(popup) -> str:
+    """The popup's header text: brand + model (the Modern look shows the model in a chip next to the brand)."""
+    chip = getattr(popup, "_model_chip", None)
+    return popup.title.text() + (" " + chip.text() if chip is not None and not chip.isHidden() else "")
+
+
+def _settle(chat, timeout: float = 2.0):
+    """Process events until the chat's deferred bubble refit (45 ms timer) has run and its size is stable."""
+    import time
+    end = time.monotonic() + timeout
+    last = None
+    while time.monotonic() < end:
+        QT.processEvents()
+        now = (chat.viewport().width(), chat._refit_timer.isActive(), chat._last_avail)
+        if now == last and not now[1] and chat._last_avail == chat._avail():
+            return
+        last = now
+        time.sleep(0.02)
+
+
+def _narrowest(win) -> int:
+    """The window's narrowest width (the 560 px of old is below the Modern top bar's minimum)."""
+    return max(560, win.minimumSizeHint().width())
+
+
+def _wait_panel_closed(side, timeout: float = 3.0):
+    """The Modern side panel slides shut (~240 ms) and only then drops its page: let the slide finish."""
+    import time
+    end = time.monotonic() + timeout
+    while (side.page is not None or side._anim is not None) and time.monotonic() < end:
+        QT.processEvents()
+        time.sleep(0.01)
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 _setup.stub_hardware()
@@ -70,7 +110,7 @@ class Window(unittest.TestCase):
         chats.FILE.write_text(json.dumps([{"id": "c1", "started": "2026-11-24T08:00:00", "title": "old",
                                            "msgs": [{"role": "user", "text": "What is 2+2?"},
                                                     {"role": "jarvis", "text": "4.", "model": "pro:default"}]}]))
-        self.w = j.JarvisWindow()
+        self.w = j.OrbiWindow()
         self.w.cfg["reopen_last_chat"] = True
         self.w.cfg["voice_muted"] = False
         self.w.voice.muted = False
@@ -164,7 +204,7 @@ class Window(unittest.TestCase):
         self.assertEqual(p.geometry().bottom(), bottom)
 
     def test_long_spoken_answer_also_says_only_the_summary(self):
-        self.w.assistant.handle = lambda text, spoken=False: "**Done.**\nChanged `jarvis/app.py`.\nVOICE: I fixed it."
+        self.w.assistant.handle = lambda text, spoken=False: "**Done.**\nChanged `orbi/app.py`.\nVOICE: I fixed it."
         self.w.assistant.last_answer_by = "pro:default"
         said = []
         self.w.voice.say = said.append
@@ -175,22 +215,22 @@ class Window(unittest.TestCase):
         self.assertIsNotNone(self.w.popup.edit.suggest)
 
     def test_bubbles_follow_the_window_width(self):
-        self.w.resize(900, 800)
+        self.w.resize(_narrowest(self.w) + 400, 800)   # Modern top bar sets the narrowest width
         QT.processEvents()
         self.w.chat.add("user", "word " * 120)
-        self.w.resize(560, 800)
-        QT.processEvents()
-        QT.processEvents()
+        self.w.resize(_narrowest(self.w), 800)
+        _settle(self.w.chat)                    # let the layout and a deferred 45 ms bubble refit finish
         view = self.w.chat.viewport().width()
-        self.assertTrue(all(lbl.maximumWidth() <= view for lbl, _ in self.w.chat.bubbles))
+        self.assertTrue(all(lbl.maximumWidth() <= view for lbl, _ in self.w.chat.bubbles),
+                        [(lbl.maximumWidth(), view) for lbl, _ in self.w.chat.bubbles])
 
     def test_long_chat_defers_refit_on_resize_and_snaps_after_pause(self):
-        self.w.resize(900, 800)
+        self.w.resize(_narrowest(self.w) + 400, 800)
         QT.processEvents()
         for i in range(14):
             self.w.chat.add("user", f"Msg {i}: " + ("longword " * 20), save=False)
         QT.processEvents()
-        self.w.resize(560, 800)
+        self.w.resize(_narrowest(self.w), 800)
         QT.processEvents()
         self.assertFalse(self.w.chat.widgetResizable())
         self.assertTrue(self.w.chat._refit_timer.isActive())
@@ -201,13 +241,20 @@ class Window(unittest.TestCase):
         self.assertTrue(all(lbl.maximumWidth() <= view for lbl, _ in self.w.chat.bubbles))
 
     def test_short_window_gets_a_smaller_orb(self):
+        # 28 Nov visual upgrade: the hero strip's orb keeps one stable size (small enough for a short window);
+        # the Compact button makes it smaller on demand
         self.w.resize(620, 700)
         QT.processEvents()
         small = self.w.orb.width()
         self.w.resize(620, 1200)
         QT.processEvents()
-        self.assertLess(small, self.w.orb.width())
+        self.assertEqual(small, self.w.orb.width())
         self.assertGreaterEqual(small, 72)
+        self.assertLessEqual(small, 120)                        # far below the old 184 px orb
+        self.w._compact_orb_btn.click()
+        self.assertLess(self.w.orb.width(), small)
+        self.w._compact_orb_btn.click()
+        self.assertEqual(self.w.orb.width(), small)
 
     def test_minimized_while_working_shows_status_popup(self):
         self.w.busy = True
@@ -229,19 +276,19 @@ class Window(unittest.TestCase):
         self.assertEqual(self.w.popup.mode, "answer")
         self.assertTrue(self.w.popup.isVisible())
         self.assertTrue(self.w.popup.answer.isVisible())
-        self.assertEqual(self.w.popup.answer.text(), "2.")
-        self.assertIn("Gemini 4 Hydrogen Low", self.w.popup.title.text())
+        self.assertEqual(_plain(self.w.popup.answer.text()), "2.")     # Modern popup shows rich text (28 Nov)
+        self.assertIn("Gemini 4 Hydrogen Low", _popup_header(self.w.popup))   # Modern: model in its own chip
         # Local / Orbi Tools reply (_show with empty model) also shows on the popup
         self.w.popup.mode = "thinking"
         self.w._show("2", "")
         QT.processEvents()
         self.assertEqual(self.w.popup.mode, "answer")
-        self.assertEqual(self.w.popup.answer.text(), "2")
-        self.assertIn("Orbi", self.w.popup.title.text())
+        self.assertEqual(_plain(self.w.popup.answer.text()), "2")
+        self.assertIn("orbi", _popup_header(self.w.popup).lower())
         # Next AI turn immediately switches header back from Orbi Tools to the active AI model and grows for steps
         self.w._set_state("thinking", "Thinking...")
         QT.processEvents()
-        self.assertNotIn("Orbi Tools", self.w.popup.title.text())
+        self.assertNotIn("Orbi Tools", _popup_header(self.w.popup))
         h_before = self.w.popup.height()
         self.w.bridge.step_event.emit({"type": "start", "desc": "Reading app.py"})
         QT.processEvents()
@@ -262,7 +309,7 @@ class Window(unittest.TestCase):
         self.w.assistant.on_tool("mouse_action")
         self.assertTrue(self.w._turn_used_orbi_tools)
         self.w._set_state("thinking", "Working...")
-        self.assertIn("+ OrbiTools", self.w.popup.title.text())
+        self.assertIn("+ OrbiTools", _popup_header(self.w.popup))
         self.w.chat.add("jarvis", "Done", "ag:gemini-4-hydrogen|+orbitools")
         self.assertTrue(any("+ OrbiTools" in l.text() for l in self.w.chat.findChildren(j.QLabel)))
 
@@ -286,6 +333,7 @@ class Window(unittest.TestCase):
             self.assertEqual(self.w.side.key, "settings")
             self.assertIsInstance(self.w.side.page, j.SettingsDialog)
             self.w.side.close_panel()
+            _wait_panel_closed(self.w.side)                 # the panel slides shut, then drops its page
             self.assertIsNone(self.w.side.page)
             d = j.SettingsDialog(self.w)
             self.assertFalse(d.open_sw.isChecked())
@@ -320,7 +368,7 @@ class Window(unittest.TestCase):
                 self.assertFalse(page.isWindow())             # a part of the Orbi window
                 self.assertTrue(self.w.side.isVisible())
         page.accept()                                         # Done / Close closes the panel
-        QT.processEvents()
+        _wait_panel_closed(self.w.side)                       # it slides shut, then drops its page
         self.assertIsNone(self.w.side.page)
         self.w.activity_drawer.handle_event({"type": "start", "desc": "List files", "cmd": "dir"})
         self.w.activity_drawer.pop_btn.click()
@@ -329,6 +377,7 @@ class Window(unittest.TestCase):
         self.assertIsNotNone(self.w.activity_drawer._panel_view)
         self.assertIsNone(self.w.activity_drawer._popup)      # no own window while Orbi is open
         self.w.side.close_panel()
+        _wait_panel_closed(self.w.side)
         self.assertIsNone(self.w.activity_drawer._panel_view)
 
     def test_minimized_popup_has_dropdown_steps_only(self):
@@ -418,6 +467,28 @@ class Window(unittest.TestCase):
             self.assertEqual(self.w.cfg["antigravity_model"], "claude-sonnet-4-6")
             d.close()
 
+    def test_openrouter_and_phone_gemini_models_in_menu(self):
+        """User, 28 Nov: OpenRouter Auto Free + the Gemini models the phone app has, also on "Free models"."""
+        import core
+        self.w.cfg["model_set"] = "free"
+        with mock.patch.object(core, "has_key", lambda m: m != "openrouter"):   # no OpenRouter key yet
+            self.w._fill_mode_menu()
+        texts = [a.text().strip(" ●") for a in self.w.mode_menu.actions()]
+        self.assertIn("OpenRouter Auto Free", texts)          # listed without a key: picking it shows the steps
+        for name in ("Gemini 3.8 Flash API", "Gemini 3.6 Flash API", "Gemini 3 Flash API",
+                     "Gemini 3.5 Flash Lite API", "Gemini 3.1 Flash Lite API"):
+            self.assertIn(name, texts)
+        with mock.patch.object(core, "has_key", return_value=True):
+            self.w._set_gemini_model("gemini-3.5-flash-lite")
+            self.assertEqual(self.w.assistant.mode, "gemini")
+            self.assertEqual(self.w.assistant.current_model(), "gemini-3.5-flash-lite")
+            self.assertIn("Gemini 3.5 Flash Lite", self.w.mode_btn.text())
+            self.w._set_openrouter_model("openrouter/free")
+            self.assertEqual(self.w.assistant.mode, "openrouter")
+            self.assertIn("OpenRouter Auto Free", self.w.mode_btn.text())
+            self.w._fill_mode_menu()
+            self.assertIn("● OpenRouter Auto Free", [a.text() for a in self.w.mode_menu.actions()])
+
     def test_chats_window_lists_opens_and_deletes(self):
         import ui_chats
         d = ui_chats.ChatsDialog(self.w)
@@ -494,10 +565,12 @@ class Window(unittest.TestCase):
     def test_dev_badge_shown_in_dev_only(self):
         self.assertTrue(any(w.text() == "DEV" for w in self.w.findChildren(j.QPushButton)))
         self.w.dev_btn.click()
-        self.assertEqual(self.w.left_side.key, "dev")
-        self.assertTrue(self.w.left_side.isVisible())
-        self.w.left_side.close_panel()
-        self.assertIsNone(self.w.left_side.key)
+        self.assertEqual(self.w.side.key, "dev")
+        self.assertTrue(self.w.side.isVisible())
+        import orbi_motion as motion
+        with mock.patch.object(motion, "REDUCED_MOTION", True):     # close instantly (no slide wait)
+            self.w.side.close_panel()
+        self.assertIsNone(self.w.side.key)
         with mock.patch.object(edition, "SIMPLE", True):
             d2 = j.SettingsDialog(self.w)
             try:
@@ -534,10 +607,12 @@ class Window(unittest.TestCase):
     def test_dev_badge_shown_in_dev_only(self):
         self.assertTrue(any(w.text() == "DEV" for w in self.w.findChildren(j.QPushButton)))
         self.w.dev_btn.click()
-        self.assertEqual(self.w.left_side.key, "dev")
-        self.assertTrue(self.w.left_side.isVisible())
-        self.w.left_side.close_panel()
-        self.assertIsNone(self.w.left_side.key)
+        self.assertEqual(self.w.side.key, "dev")
+        self.assertTrue(self.w.side.isVisible())
+        import orbi_motion as motion
+        with mock.patch.object(motion, "REDUCED_MOTION", True):     # close instantly (no slide wait)
+            self.w.side.close_panel()
+        self.assertIsNone(self.w.side.key)
 
     def test_picking_an_ai_that_isnt_set_up_shows_the_helper(self):
         import ai_setup
@@ -547,7 +622,7 @@ class Window(unittest.TestCase):
                 mock.patch.object(ai_setup, "open_for", return_value=False) as helper:
             self.w._choose_mode("gemini")
         helper.assert_called_once()
-        self.assertEqual(self.w.assistant.mode, "antigravity")        # not set up: Jarvis keeps the old AI
+        self.assertEqual(self.w.assistant.mode, "antigravity")        # not set up: Orbi keeps the old AI
 
     def test_antigravity_subscription_models_in_menu(self):
         from brain_smart import model_label

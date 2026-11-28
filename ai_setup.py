@@ -81,6 +81,18 @@ def guide(mode: str) -> dict | None:
                       t("Press Paste key here and paste it. It is kept in Windows Credential Manager, not in a file.",
                         "Paina tässä Liitä avain ja liitä se. Se on Windowsin Credential Managerissa, ei tiedostossa.")],
             "link": "https://aistudio.google.com/apikey", "install": False, "key": True},
+        "openrouter": {
+            "name": t("OpenRouter Auto Free", "OpenRouter Auto Free"),
+            "cost": t("Free. OpenRouter picks a free model for each answer. Free models have a daily request limit, "
+                      "and some may log your chats.",
+                      "Ilmainen. OpenRouter valitsee ilmaisen mallin joka vastaukseen. Ilmaisilla malleilla on "
+                      "päiväkohtainen pyyntöraja, ja osa voi tallentaa keskustelusi."),
+            "steps": [t("Open openrouter.ai and sign in (Google works).", "Avaa openrouter.ai ja kirjaudu (Google käy)."),
+                      t("Keys: press Create key and copy it (it starts with sk-or-).",
+                        "Keys: paina Create key ja kopioi avain (alkaa sk-or-)."),
+                      t("Press Paste key here and paste it. It is kept in Windows Credential Manager, not in a file.",
+                        "Paina tässä Liitä avain ja liitä se. Se on Windowsin Credential Managerissa, ei tiedostossa.")],
+            "link": "https://openrouter.ai/settings/keys", "install": False, "key": True},
         "opencode": {
             "name": t("OpenCode (free models)", "OpenCode (ilmaiset mallit)"),
             "cost": t("Free. Uses free models (DeepSeek, GLM, MiMo). No account and no key needed.",
@@ -234,9 +246,9 @@ class ChooseDialog(QDialog):
         head = QLabel(t("SET UP AN AI", "OTA TEKOÄLY KÄYTTÖÖN"))
         head.setObjectName("title")
         v.addWidget(head)
-        for mode in ("antigravity", "opencode", "gemini", "claude_pro", "claude"):
+        for mode in ("antigravity", "opencode", "gemini", "openrouter", "claude_pro", "claude"):
             if mode not in core.allowed_modes(getattr(parent, "cfg", None)):
-                continue                # shared Jarvis on "Free models": only the free AIs
+                continue                # shared Orbi on "Free models": only the free AIs
             g = guide(mode)
             ok = core.has_key(mode)
             b = QPushButton(("✓  " if ok else "○  ") + g["name"])

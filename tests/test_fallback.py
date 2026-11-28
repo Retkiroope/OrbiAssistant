@@ -1,4 +1,4 @@
-# Fallback model (Settings > AI work): when the chosen model fails, Jarvis uses the user's fallback once.
+# Fallback model (Settings > AI work): when the chosen model fails, Orbi uses the user's fallback once.
 # Free / subscription models only, never a paid API (user's rule).
 import unittest
 from unittest import mock

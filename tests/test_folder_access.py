@@ -1,5 +1,5 @@
-# "Can Jarvis use this folder?" (folder_access.py, user 25 Nov): the AI asks instead of refusing; Allow once /
-# Allow & add to trusted / Block; Jarvis then continues the request with the folder open.
+# "Can Orbi use this folder?" (folder_access.py, user 25 Nov): the AI asks instead of refusing; Allow once /
+# Allow & add to trusted / Block; Orbi then continues the request with the folder open.
 import unittest
 from unittest import mock
 
@@ -98,7 +98,7 @@ class FolderAccess(unittest.TestCase):
         rules = perm["external_directory"]
         self.assertEqual(rules["*"], "deny")
         self.assertEqual(rules[str(self.trusted).replace("\\", "/") + "/*"], "allow")
-        with mock.patch.object(bo.edition, "shell_on", lambda cfg=None: False):     # public Jarvis, shell off
+        with mock.patch.object(bo.edition, "shell_on", lambda cfg=None: False):     # public Orbi, shell off
             env = bo.run_env("m", {"permission": perm})
         merged = json.loads(env["OPENCODE_CONFIG_CONTENT"])["permission"]
         self.assertEqual(merged["bash"], "deny")                     # merged, not replaced

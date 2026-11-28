@@ -270,7 +270,7 @@ class ClaudeProBrain:
         for folder in project_folders(self.cfg):
             cmd += ["--add-dir", str(folder)]
         if self.on_text and _supports(self.exe, "--include-partial-messages"):
-            cmd += ["--include-partial-messages"]   # text arrives while Claude writes (Jarvis speaks along)
+            cmd += ["--include-partial-messages"]   # text arrives while Claude writes (Orbi speaks along)
         if model and model != "default":
             cmd += ["--model", model]
         cmd += ["--resume", self.session_id] if self.started else ["--session-id", self.session_id]
@@ -282,7 +282,7 @@ class ClaudeProBrain:
         self.last_used = time.time()
         if not self.session_id:
             self.session_id = str(uuid.uuid4())
-        self.request = text                 # the user's words, for Jarvis's own HANDOFF entries
+        self.request = text                 # the user's words, for Orbi's own HANDOFF entries
         try:
             for attempt in range(2):
                 try:
@@ -321,7 +321,7 @@ class ClaudeProBrain:
                                   f"missing. Then continue the user's request.)", spoken, raw=True)
             return reply
         finally:
-            for f in ([] if edition.SIMPLE else project_folders(self.cfg)):     # this answer is finished: Jarvis no longer works on any app
+            for f in ([] if edition.SIMPLE else project_folders(self.cfg)):     # this answer is finished: Orbi no longer works on any app
                 try:
                     locks.release(f)
                 except Exception as e:
@@ -368,10 +368,10 @@ class ClaudeProBrain:
         system_file = WORK / "system_prompt.txt"
         folders = project_folders(self.cfg)
         held = [f"  - in {f}: " + locks.describe(l) + "\n" for f in folders for l in locks.active(f)
-                if l.get("by") != locks.JARVIS]
+                if not locks.mine(l)]
         locked = ("- LOCKED RIGHT NOW (don't change these apps):\n" + "".join(held)) if held else ""
         self.folders_added = []
-        if edition.SIMPLE:          # shared Jarvis: Documents only, no projects, shell per Settings
+        if edition.SIMPLE:          # shared Orbi: Documents only, no projects, shell per Settings
             prompt = build_system(self.cfg, label_model) + edition.rules(self.cfg)
             orbi_mcp.EXTRA.pop("ask_project_folder", None)
             orbi_mcp.EXTRA.pop("claim_app", None)

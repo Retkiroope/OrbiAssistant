@@ -48,7 +48,8 @@ class Thinking(unittest.TestCase):
         self.assertFalse(body.isVisibleTo(c))          # closed by default
         btn.click()
         self.assertTrue(body.isVisibleTo(c))
-        labels = [w.text() for w in c.findChildren(type(body))]
+        from PySide6.QtGui import QTextDocumentFragment     # Modern look shows answers as rich text (28 Nov upgrade)
+        labels = [QTextDocumentFragment.fromHtml(w.text()).toPlainText().strip() for w in c.findChildren(type(body))]
         self.assertIn("All good.", labels)
         self.assertFalse(any(thinking.OPEN in x for x in labels))
 

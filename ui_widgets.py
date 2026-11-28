@@ -38,7 +38,7 @@ def fit_to_window(dlg, win) -> None:
 
 
 # ---------------------------------------------------------------- keys
-MAC = sys.platform == "darwin"          # The shared Jarvis on a Mac: keys read with Quartz (mac_keys.py)
+MAC = sys.platform == "darwin"          # The shared Orbi on a Mac: keys read with Quartz (mac_keys.py)
 user32 = None if MAC else ctypes.windll.user32
 SKIP_CAPTURE = {0x01, 0x02, 0x10, 0x11, 0x12, 0x1B}   # left/right click, generic shift/ctrl/alt, Esc
 NAMES = {0x04: "Middle Click", 0x05: "Mouse 4", 0x06: "Mouse 5", 0x08: "Backspace", 0x09: "Tab",
@@ -573,7 +573,7 @@ class ChatInput(QPlainTextEdit):
         self.textChanged.connect(self._underline)
         self.suggest = None         # word -> [other words]; set by the window (speech drafts only)
         self.unsure = set()         # heard words with other guesses: dotted blue underline, tap for choices
-        self.fixed = set()          # words Jarvis fixed by itself (learned): green underline, tap to undo
+        self.fixed = set()          # words Orbi fixed by itself (learned): green underline, tap to undo
         self._fit()
 
     def clear_marks(self):
@@ -664,7 +664,10 @@ class ChatInput(QPlainTextEdit):
 
     def _fit(self):
         lines = max(1, min(self.max_lines, self.document().size().height()))
-        self.setFixedHeight(int(lines * QFontMetrics(self.font()).lineSpacing() + 26))
+        # border + padding come from the look's stylesheet (Modern has more): measure them, + text margins + 2 px slack
+        m = self.contentsMargins()
+        chrome = max(26, m.top() + m.bottom() + int(2 * self.document().documentMargin()) + 2)
+        self.setFixedHeight(int(lines * QFontMetrics(self.font()).lineSpacing() + chrome))
 
     def resizeEvent(self, e):       # wrapping changes with the width: re-count the lines
         super().resizeEvent(e)

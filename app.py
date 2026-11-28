@@ -1,7 +1,7 @@
 """Orbi window: animated orb, chat log, typing box and hold-to-talk key.
 
 Split 24 Nov so Claude reads only the part it needs:
-  app.py        JarvisWindow (__init__, _build) + run()
+  app.py        OrbiWindow (__init__, _build) + run()
   win_menus.py  header buttons, menus, chats, settings actions, window events
   win_talk.py   state, talk key, recording, drafts, sending, answers, speech
   ui_widgets.py keys, Orb, Chat, ChatInput     ui_popup.py  VoicePopup
@@ -55,13 +55,13 @@ class Bridge(QObject):
     phone_stop = Signal()
     phone_new_chat = Signal()
     quit = Signal()
-    wake = Signal()                 # wake word "Jarvis" heard (wake_word.py thread -> UI)
+    wake = Signal()                 # wake word "Orbi" heard (wake_word.py thread -> UI)
     ui_action = Signal(str)         # instant local UI commands ("settings", "chats", "usage", ...)
     timer_event = Signal(str, str)  # timer start / done / update (skills.py thread -> TimerPopup)
 
 
 # ---------------------------------------------------------------- main window
-class JarvisWindow(MenusMixin, TalkMixin, QWidget):
+class OrbiWindow(MenusMixin, TalkMixin, QWidget):
     def __init__(self):
         super().__init__()
         self.cfg = load_config()
@@ -72,7 +72,7 @@ class JarvisWindow(MenusMixin, TalkMixin, QWidget):
         self.bridge.draft.connect(self._show_draft)
         self.speech_draft = False       # True while the text box holds recognised speech
         self.heard_base = None          # what the recognizer wrote (before your fixes), to learn your word fixes
-        self.heard_auto = []            # [(heard, right)] fixes Jarvis made itself in this draft
+        self.heard_auto = []            # [(heard, right)] fixes Orbi made itself in this draft
         self.heard_alts = {}            # heard word -> Google's other guesses
         self.bridge.confirm.connect(self._ask_confirm)
         self.bridge.pick_folder.connect(self._pick_folder_ui)
@@ -88,7 +88,7 @@ class JarvisWindow(MenusMixin, TalkMixin, QWidget):
         self.bridge.wake.connect(self._on_wake)
         self.bridge.ui_action.connect(self._handle_ui_action)
 
-        if self.cfg.get("pause_key"):    # open key (default Pause) opens Jarvis: make sure its helper runs (user, 24 Nov)
+        if self.cfg.get("pause_key"):    # open key (default Pause) opens Orbi: make sure its helper runs (user, 24 Nov)
             try:
                 import pause_key
                 pause_key.start()
@@ -116,7 +116,7 @@ class JarvisWindow(MenusMixin, TalkMixin, QWidget):
 
         self.state = "idle"
         self.busy = False
-        self._prompt_queue = []         # [(text, spoken)] queued while Jarvis is busy
+        self._prompt_queue = []         # [(text, spoken)] queued while Orbi is busy
         self._cancelled_turn = False    # True right after Stop was pressed so worker doesn't show an error
         self.talk_vk = int(self.cfg.get("talk_key", 0xA3))
         self.key_was_down = False
@@ -124,14 +124,20 @@ class JarvisWindow(MenusMixin, TalkMixin, QWidget):
         self.capture_snapshot = set()
         self.mouse_talking = False
         self.wake = None                # wake_word.WakeListener while the wake word is on
-        self.wake_talking = None        # EndOfSpeech while recording a command after "Jarvis"
+        self.wake_talking = None        # EndOfSpeech while recording a command after "Orbi"
         self._wake_cmd = False
         self.remote = None              # remote_server.RemoteServer (personal Beta feature)
 
+        self.setObjectName("mainWindow")
         self.setWindowTitle("Orbi")
         icon = HERE / "icon.ico"
         if icon.exists():
             self.setWindowIcon(QIcon(str(icon)))
+        try:
+            import orbi_motion as _orbi_motion
+            _orbi_motion.configure_from_cfg(self.cfg)
+        except Exception:
+            pass
         self.setStyleSheet(STYLE)
         self.setWindowFlag(Qt.WindowStaysOnTopHint, bool(self.cfg.get("always_on_top", False)))
         self._build()
@@ -175,7 +181,7 @@ class JarvisWindow(MenusMixin, TalkMixin, QWidget):
         self.bridge.step_event.connect(_on_step_event)
         self.activity_drawer.mirrors.append(self.popup.steps)            # Live Steps in the minimized popup too
         self.key_status = {}            # mode -> (ok, text), from the free key check
-        # free check of the AI Jarvis starts with only; another one is checked when you pick it
+        # free check of the AI Orbi starts with only; another one is checked when you pick it
         threading.Thread(target=self._check_keys, args=((self.assistant.mode,),), daemon=True).start()
         import os as _os
         if self.cfg.get("wake_word") and _os.environ.get("QT_QPA_PLATFORM") != "offscreen":
@@ -266,7 +272,12 @@ class JarvisWindow(MenusMixin, TalkMixin, QWidget):
         self.more_btn.setCursor(Qt.PointingHandCursor)
         self.more_btn.clicked.connect(self._open_settings)
         self.clock = QLabel("--:--")
-        self.clock.setObjectName("title")
+        self.clock.setObjectName("clockLabel" if modern else "title")
+        if modern:
+            try:
+                head.addWidget(app_badge("orbi", 18))
+            except Exception:
+                pass
         title = QLabel("ORBI")
         title.setObjectName("title")
         head.addWidget(title)
@@ -366,15 +377,21 @@ class JarvisWindow(MenusMixin, TalkMixin, QWidget):
         self.activity_drawer.on_open_steps = self._open_steps      # pop-out button: steps in the side panel
         root.addWidget(self.activity_drawer)
         try:  # ORBI_VISUAL_UPGRADE: Quick PC Commands & Timers Bar
+            import re as _re
             from ui_quick_bar import QuickCommandsBar
-            self.quick_bar = QuickCommandsBar()
+            self.quick_bar = QuickCommandsBar(self.cfg)
+
             def _orbi_quick_cmd(cmd: str):
-                if cmd == 'timer 5 minutes':
-                    self.quick_bar.add_timer('5m timer', 300)
-                elif cmd == 'timer 15 minutes':
-                    self.quick_bar.add_timer('15m timer', 900)
+                m_t = _re.search(r"\btimer\s+(\d+)\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hour|hours)?\b", cmd, _re.I)
+                if m_t:
+                    val = int(m_t.group(1))
+                    unit = (m_t.group(2) or "m").lower()
+                    secs = val * 3600 if unit.startswith("h") else (val if unit.startswith("s") else val * 60)
+                    lbl = f"{val}{'h' if unit.startswith('h') else ('s' if unit.startswith('s') else 'm')} timer"
+                    self.quick_bar.add_timer(lbl, secs)
                 if hasattr(self, '_start_prompt') and not getattr(self, 'busy', False):
                     self._start_prompt(cmd, False)
+
             self.quick_bar.command_triggered.connect(_orbi_quick_cmd)
             root.addWidget(self.quick_bar)
         except Exception as _qe:
@@ -399,7 +416,7 @@ class JarvisWindow(MenusMixin, TalkMixin, QWidget):
         self.input = ChatInput(self._send_typed)
         self.input.textChanged.connect(self._input_changed)
         self.input.suggest = self._suggest_word
-        self.popup.edit.suggest = self._suggest_word   # word suggestions in the minimized popup too (Jarvis, 24 Nov)
+        self.popup.edit.suggest = self._suggest_word   # word suggestions in the minimized popup too (Orbi, 24 Nov)
         self.send_btn = send = QPushButton()
         send.setObjectName("primary")
         send.setCursor(Qt.PointingHandCursor)
@@ -516,6 +533,8 @@ class JarvisWindow(MenusMixin, TalkMixin, QWidget):
         super().closeEvent(event)
 
 
+JarvisWindow = OrbiWindow      # old name (before the 28 Nov rename), kept one release for other code
+
 
 def run():
     import sys
@@ -527,29 +546,40 @@ def run():
 
     splash = None
     if not minimized:
-        pm = QPixmap(300, 150)
-        pm.fill(QColor("#131720"))
+        from PySide6.QtCore import QPointF
+        from PySide6.QtGui import QPen
+        pm = QPixmap(300, 160)
+        pm.fill(QColor("#0F1115"))
         p = QPainter(pm)
         p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(QColor("#2d3748"))
-        p.drawRect(0, 0, 299, 149)
-        p.setPen(QColor("#a3e635"))
+        p.setPen(QColor("#222734"))
+        p.drawRoundedRect(1, 1, 298, 158, 14, 14)
+        # Signature lime + cyan mini Orbi ring emblem
+        c_pt = QPointF(150.0, 56.0)
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor("#A3E635"), 5.5, Qt.SolidLine, Qt.RoundCap))
+        p.drawEllipse(c_pt, 20.0, 20.0)
+        p.setPen(QPen(QColor("#22AFC4"), 2.0, Qt.SolidLine, Qt.RoundCap))
+        p.drawEllipse(c_pt, 14.0, 14.0)
+        p.setPen(QColor("#F1F3F5"))
         f = p.font()
-        f.setPointSize(16)
+        f.setPointSize(14)
         f.setBold(True)
+        f.setLetterSpacing(QFont.AbsoluteSpacing, 2.0)
         p.setFont(f)
-        p.drawText(0, 45, 300, 30, Qt.AlignCenter, "ORBI")
-        p.setPen(QColor("#94a3b8"))
-        f.setPointSize(10)
+        p.drawText(0, 92, 300, 26, Qt.AlignCenter, "ORBI")
+        p.setPen(QColor("#959BA6"))
+        f.setPointSize(9)
         f.setBold(False)
+        f.setLetterSpacing(QFont.AbsoluteSpacing, 0.0)
         p.setFont(f)
-        p.drawText(0, 85, 300, 25, Qt.AlignCenter, t("Starting...", "Käynnistetään..."))
+        p.drawText(0, 120, 300, 22, Qt.AlignCenter, t("Starting...", "Käynnistetään..."))
         p.end()
         splash = QSplashScreen(pm, Qt.WindowStaysOnTopHint | Qt.FramelessWindowHint)
         splash.show()
         app.processEvents()
 
-    w = JarvisWindow()
+    w = OrbiWindow()
     if splash:
         splash.finish(w)
 

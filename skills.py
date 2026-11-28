@@ -14,7 +14,7 @@ from pathlib import Path
 
 from lang import t
 
-MAC = sys.platform == "darwin"      # The shared Jarvis on a Mac: the same tools with macOS commands
+MAC = sys.platform == "darwin"      # The shared Orbi on a Mac: the same tools with macOS commands
 HERE = Path(__file__).parent
 MEMORY_FILE = HERE / "memory.json"
 
