@@ -29,7 +29,7 @@ DIST = HERE / "dist"
 CODE = ("*.py", "*.pyw")
 SKIP_CODE = {"diag.py",
              # home devices (IKEA lights, Home window) & beta phone remote stay in the user's own Orbi
-             "tradfri_lights.py", "ui_home.py", "remote_server.py"}
+             "tradfri_lights.py", "ui_home.py", "remote_server.py", "remote_server_sse.py"}
 # words that must never be in the family zip (user's own paths and data)
 PRIVATE = re.compile(r"timih|OneDrive\\\\Desktop\\\\AHK|HyperX", re.I)
 # keys / secrets that must never be in any zip (Claude key, Google key, other API keys)
@@ -54,6 +54,17 @@ def copy_app(out: Path, mac: bool) -> Path:
         for f in JARVIS.glob(pattern):
             if f.name not in SKIP_CODE:
                 shutil.copy2(f, dst / f.name)
+    eng_src = JARVIS / "engine"
+    if eng_src.is_dir():
+        eng_dst = dst / "engine"
+        eng_dst.mkdir()
+        for f in eng_src.glob("*.py"):
+            if f.name not in SKIP_CODE:
+                shutil.copy2(f, eng_dst / f.name)
+    web_dist = JARVIS / "web" / "dist"
+    if not (web_dist / "index.html").is_file():
+        raise FileNotFoundError(f"Built WebView2 UI missing: {web_dist / 'index.html'}")
+    shutil.copytree(web_dist, dst / "web" / "dist")
     shutil.copy2(JARVIS / "icon.ico", dst / "icon.ico")
     (dst / "PUBLIC_EDITION.txt").write_text("The public Jarvis (Free / All models switch). See edition.py.\n",
                                             encoding="utf-8")
@@ -69,7 +80,8 @@ def copy_app(out: Path, mac: bool) -> Path:
         shutil.copy2(HERE / "requirements_public.txt", dst / "requirements.txt")
     (dst / "config.json").write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
     (dst / "memory.json").write_text("[]", encoding="utf-8")
-    shutil.copytree(SHARED, app / "shared", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    if SHARED.is_dir():
+        shutil.copytree(SHARED, app / "shared", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     return app
 
 

@@ -9,7 +9,8 @@ import _setup
 
 SHARED_CHECK = r"""
 import sys, json, os
-sys.path.insert(0, ".")
+sys.path.insert(0, os.path.abspath("engine"))
+sys.path.insert(1, ".")
 import ctypes
 from unittest import mock
 if not hasattr(ctypes, "windll"):
@@ -61,10 +62,8 @@ assert "Antigravity" in core.error_reason("Antigravity", RuntimeError("Antigravi
 import startup, pause_key
 assert edition.NAME == "Orbi" and startup.NAME == "Orbi (public).lnk" and edition.APP_ID == "Orbi.Public"
 assert "Orbi.Public." in pause_key.MUTEX and "Orbi.Public." in pause_key.ORBI_MUTEX and pause_key.LINK == "Orbi (public) Pause key.lnk"
-import ai_setup
-for m in ("claude_pro", "claude", "gemini", "opencode", "antigravity"):
-    g = ai_setup.guide(m)
-    assert g["cost"] and g["steps"] and g["link"].startswith("https://"), m
+import orbi_engine
+assert orbi_engine.Engine(lambda e: None, cfg=cfg).get_settings()["shared_edition"] is True
 import keystore
 assert keystore.PREFIX == "Orbi.Public/", keystore.PREFIX            # never the full Orbi's keys
 os.environ["ANTHROPIC_API_KEY"] = "from-the-system"
@@ -75,16 +74,18 @@ print("SHARED OK")
 
 def _copy(marker: str, config: str):
     top = _setup.temp_dir()
-    shutil.copytree(_setup.HERE.parent / "shared", top / "shared")     # the look (theme.py looks for it)
+    if (_setup.HERE.parent / "shared").is_dir():
+        shutil.copytree(_setup.HERE.parent / "shared", top / "shared")     # optional look
     d = top / "jarvis"
     d.mkdir()
+    (d / "engine").mkdir()
     import importlib.util
     spec = importlib.util.spec_from_file_location("build_public", _setup.HERE / "public" / "build_public.py")
     bf = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(bf)
-    for f in _setup.HERE.glob("*.py"):
+    for f in (_setup.HERE / "engine").glob("*.py"):
         if f.name not in bf.SKIP_CODE:             # like the real build: no TV / lights / Home / phone files
-            shutil.copy2(f, d / f.name)
+            shutil.copy2(f, d / "engine" / f.name)
     (d / marker).write_text("x", encoding="utf-8")
     (d / "config.json").write_text(config, encoding="utf-8")
     return d
@@ -114,7 +115,7 @@ class FreeEdition(unittest.TestCase):
     def test_old_markers_are_shared_too(self):
         for marker in ("SHARED_EDITION.txt", "FREE_EDITION.txt", "PLUS_EDITION.txt"):     # update over an older package
             d = _copy(marker, "{}")
-            r = subprocess.run([sys.executable, "-c", "import edition; print(edition.SHARED, edition.NAME)"],
+            r = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, 'engine'); import edition; print(edition.SHARED, edition.NAME)"],
                                cwd=d, capture_output=True, text=True, timeout=60)
             self.assertIn("True Orbi", r.stdout, r.stderr[-800:])
 

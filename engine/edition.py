@@ -29,7 +29,7 @@ PLUS = SHARED           # old name: "the shareable edition"
 # name, it's just Orbi, the public version"). Hidden ids say "Public" so they never clash with the user's own
 # full Jarvis on the same PC. Older "Jarvis Free" installs are moved over by the installer.
 NAME = "Orbi"                                           # shortcut / app name people see (Desktop, Start menu)
-VERSION = "1.4.0"                                       # user-facing app version (Store MSIX: 1.4.0.0)
+VERSION = "1.5.0"                                       # user-facing app version (Store MSIX: 1.4.0.0)
 OLD_NAME = "Jarvis Free"                                # shortcut names of older shared packages (removed on update)
 # Startup + Pause key shortcuts: the full Orbi already uses "Orbi.lnk" there, so the shared one needs its own
 STARTUP_NAME = "Orbi (public)" if SHARED else "Orbi"

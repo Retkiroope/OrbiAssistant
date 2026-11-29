@@ -1,3 +1,4 @@
+pywebview
 anthropic
 SpeechRecognition
 PyAudio

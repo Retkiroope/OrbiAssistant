@@ -93,7 +93,9 @@ Run "copy files to $InstallDir" {
     }
     $sh = Join-Path $InstallDir "shared"
     if (Test-Path $sh) { Remove-Item $sh -Recurse -Force }
-    Copy-Item (Join-Path $Files "shared") $sh -Recurse -Force
+    if (Test-Path (Join-Path $Files "shared")) {
+        Copy-Item (Join-Path $Files "shared") $sh -Recurse -Force
+    }
     $ins = Join-Path $InstallDir "installer"
     if (Test-Path $ins) { Remove-Item $ins -Recurse -Force }
     Copy-Item $Here $ins -Recurse -Force
@@ -130,9 +132,9 @@ if ($SkipPackages) { Say "ohitettu" "skipped" }
 else {
     $pyExe = if (Test-Path $Py) { $Py } else { "python" }
     if ($SkipVoice) {
-        & $pyExe -c "import PySide6, psutil, pycaw, comtypes, PIL, requests, anthropic" 2>$null
+        & $pyExe -c "import webview, psutil, pycaw, comtypes, PIL, requests, anthropic" 2>$null
     } else {
-        & $pyExe -c "import PySide6, speech_recognition, pyaudio, edge_tts, pygame, pyttsx3, psutil, pycaw, comtypes, PIL, requests, anthropic" 2>$null
+        & $pyExe -c "import webview, speech_recognition, pyaudio, edge_tts, pygame, pyttsx3, psutil, pycaw, comtypes, PIL, requests, anthropic" 2>$null
     }
     $have = ($LASTEXITCODE -eq 0)
 }
@@ -142,7 +144,7 @@ elseif (-not $SkipPackages) {
     Run "pip install packages" {
         & $pyExe -m pip install --upgrade pip --disable-pip-version-check -q 2>&1 | Out-Null
         if ($SkipVoice) {
-            & $pyExe -m pip install PySide6 psutil pycaw comtypes pillow requests anthropic --disable-pip-version-check -q 2>&1 | Out-Host
+            & $pyExe -m pip install pywebview psutil pycaw comtypes pillow requests anthropic --disable-pip-version-check -q 2>&1 | Out-Host
         } else {
             & $pyExe -m pip install -r (Join-Path $dst "requirements.txt") --disable-pip-version-check -q 2>&1 | Out-Host
         }
