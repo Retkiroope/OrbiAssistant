@@ -1540,7 +1540,7 @@ export function App() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-[460px] max-h-[540px] flex flex-col bg-[#12141A] border rounded-[12px] overflow-hidden shadow-2xl orbi-fade-in transition-colors ${
+            className={`w-full max-w-[460px] max-h-[540px] flex flex-col bg-[#0A0B0E] border rounded-[12px] shadow-2xl orbi-fade-in transition-colors ${
               orbState === 'thinking'
                 ? 'border-[#D99416]'
                 : orbState === 'speaking'
@@ -1553,31 +1553,32 @@ export function App() {
             }`}
           >
             <div className="flex-1 min-h-0 flex flex-col px-3 py-2.5 gap-2">
-              <div className="flex items-center gap-2 shrink-0">
-                <OrbiOrb
-                  state={orbState}
-                  size={22}
-                  audioLevel={audioLevel}
-                  reducedMotion={config.reducedMotion}
-                  glowIntensity={config.orbGlowIntensity}
-                  tooltip={tr(lang, 'Hold to talk', 'Pidä pohjassa ja puhu')}
-                  onPress={startListening}
-                  onRelease={stopListening}
-                />
-                <span className={`text-[13px] font-bold tracking-tight shrink-0 ${heroTitleColor}`}>
-                  {heroTitleText}
-                </span>
-                <span className="text-[#2B3140] text-[12px] shrink-0">·</span>
-                <span className="text-[11.5px] font-medium text-[#969EAE] truncate flex-1 min-w-0">
-                  {currentModelMeta.shortLabel}
-                </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <OrbiOrb
+                    state={orbState}
+                    size={24}
+                    audioLevel={audioLevel}
+                    reducedMotion={config.reducedMotion}
+                    glowIntensity={config.orbGlowIntensity}
+                    tooltip={tr(lang, 'Hold to talk', 'Pidä pohjassa ja puhu')}
+                    onPress={startListening}
+                    onRelease={stopListening}
+                  />
+                  <span className={`text-[13.5px] font-extrabold tracking-tight truncate ${heroTitleColor}`}>
+                    {heroTitleText}
+                  </span>
+                </div>
+
+                <div className="flex-1 min-w-[6px]" />
+
                 <button
                   type="button"
                   onClick={() => updateConfig({ voiceMuted: !config.voiceMuted })}
-                  className={`w-[26px] h-[26px] rounded-[8px] border flex items-center justify-center cursor-pointer shrink-0 ${
+                  className={`w-[30px] h-[28px] rounded-[11px] border flex items-center justify-center cursor-pointer shrink-0 transition-colors ${
                     config.voiceMuted
                       ? 'bg-[#2C1218] border-[#FF5A6E]/50 text-[#FF5A6E]'
-                      : 'bg-[#191C24] border-[#262B38] text-[#969EAE] hover:text-[#F1F3F7]'
+                      : 'bg-[#191C24] border-[#2B3140] text-[#38BDF8] hover:border-[#38BDF8]/60'
                   }`}
                 >
                   {config.voiceMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
@@ -1585,7 +1586,7 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => setCompactPopup(false)}
-                  className="h-[26px] px-2.5 rounded-[8px] bg-[#191C24] border border-[#262B38] hover:border-[#B8FF00]/70 hover:text-[#B8FF00] text-[11px] font-semibold text-[#CFD5E2] cursor-pointer whitespace-nowrap shrink-0"
+                  className="h-[28px] px-2.5 rounded-[11px] bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00]/55 hover:text-[#B8FF00] text-[11.5px] font-bold text-[#969EAE] cursor-pointer whitespace-nowrap shrink-0 transition-colors"
                 >
                   {tr(lang, 'Open Full', 'Avaa')}
                 </button>
@@ -1593,7 +1594,7 @@ export function App() {
                   type="button"
                   onClick={() => setCompactPopup(false)}
                   title={tr(lang, 'Close popup (×)', 'Sulje popup')}
-                  className="w-[26px] h-[26px] rounded-[8px] bg-[#191C24] border border-[#262B38] hover:border-[#FF5A6E]/70 hover:text-[#FF5A6E] text-[13px] font-semibold text-[#969EAE] flex items-center justify-center cursor-pointer shrink-0"
+                  className="w-[28px] h-[28px] rounded-[11px] bg-[#191C24] border border-[#2B3140] hover:border-[#FF5A6E]/70 hover:text-[#FF5A6E] text-[13px] font-bold text-[#969EAE] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
                 >
                   ×
                 </button>
@@ -1607,17 +1608,17 @@ export function App() {
                 return (
                   <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-2 pr-0.5">
                     {lastUsr && (
-                      <div className="self-end max-w-[88%] bg-[#1D2808]/90 border border-[#B8FF00]/30 rounded-[12px] rounded-br-[4px] px-3 py-1.5 text-[13px] text-[#F1F3F7]">
+                      <div className="self-end max-w-[88%] bg-[#1D2808] border border-[#B8FF00]/38 rounded-[18px] rounded-br-[5px] px-3.5 py-1.5 text-[13px] text-[#F1F3F7]">
                         {lastUsr.text}
                       </div>
                     )}
                     <InlineSteps lang={lang} state={orbState} status={statusSub} steps={liveSteps} busy={busy} compact />
                     {lastAns && (
-                      <div className="bg-[#181B23] border border-[#242936] rounded-[12px] px-3 py-2.5 flex flex-col gap-1.5">
+                      <div className="bg-[#12141A] border border-[#1E222D] rounded-[18px] rounded-bl-[5px] px-3.5 py-2.5 flex flex-col gap-1.5">
                         <div className="text-[13.5px] text-[#F1F3F7] whitespace-pre-wrap leading-[1.55] break-words">
                           {lastAns.text}
                         </div>
-                        <div className="flex items-center justify-between pt-1 border-t border-[#222733]">
+                        <div className="flex items-center justify-between pt-1 border-t border-[#1E222D]">
                           <span className="text-[10.5px] text-[#646C7C]">{lastAns.model || 'Orbi'}</span>
                           <button
                             type="button"
@@ -1646,7 +1647,7 @@ export function App() {
                                 setPopupSaved(false);
                                 handleNewChat();
                               }}
-                              className="h-[22px] px-2.5 rounded-[7px] bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00] text-[10.5px] font-semibold text-[#F1F3F7] cursor-pointer whitespace-nowrap shrink-0"
+                              className="h-[24px] px-2.5 rounded-full bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00] text-[10.5px] font-semibold text-[#F1F3F7] cursor-pointer whitespace-nowrap shrink-0"
                             >
                               {tr(lang, 'New', 'Uusi')}
                             </button>
@@ -1656,7 +1657,7 @@ export function App() {
                             <button
                               type="button"
                               onClick={() => setPopupSaved(true)}
-                              className="h-[22px] px-2.5 rounded-[7px] bg-[#1D2808] border border-[#B8FF00]/45 hover:border-[#B8FF00] text-[11px] font-semibold text-[#B8FF00] cursor-pointer whitespace-nowrap shrink-0"
+                              className="h-[24px] px-2.5 rounded-full bg-[#1D2808] border border-[#B8FF00]/45 hover:border-[#B8FF00] text-[11px] font-semibold text-[#B8FF00] cursor-pointer whitespace-nowrap shrink-0"
                             >
                               {tr(lang, 'Save chat', 'Tallenna chat')}
                             </button>
@@ -1671,7 +1672,8 @@ export function App() {
                 );
               })()}
 
-              <div className="flex items-end gap-1.5 shrink-0">
+              {/* Unified Composer Card — exact same visuals & object order as main app */}
+              <div className="bg-[#12141A] border border-[#2B3140] focus-within:border-[#B8FF00]/65 rounded-[18px] px-3 pt-2 pb-2 flex flex-col gap-1.5 shrink-0 transition-colors">
                 <textarea
                   rows={1}
                   value={inputText}
@@ -1683,37 +1685,101 @@ export function App() {
                     }
                   }}
                   placeholder={tr(lang, 'Message Orbi…', 'Viesti Orbille…')}
-                  className="flex-1 min-w-0 min-h-[34px] max-h-20 resize-none bg-[#181B23] border border-[#262B38] focus:border-[#B8FF00]/75 rounded-[10px] px-3 py-1.5 text-[13px] text-[#F1F3F7] placeholder-[#646C7C] outline-none leading-snug"
+                  className="w-full min-h-[28px] max-h-24 resize-none bg-transparent px-1 py-0.5 text-[13.5px] text-[#F1F3F7] placeholder-[#646C7C] outline-none leading-snug"
                 />
-                <button
-                  type="button"
-                  onClick={() => (orbState === 'listening' ? stopListening() : startListening())}
-                  className={`h-[34px] w-[34px] rounded-[10px] border flex items-center justify-center cursor-pointer shrink-0 ${
-                    orbState === 'listening'
-                      ? 'bg-[#B8FF00] border-[#B8FF00] text-[#0A0B0E]'
-                      : 'bg-[#181B23] border-[#262B38] text-[#B8FF00] hover:border-[#B8FF00]'
-                  }`}
-                >
-                  <Mic className="w-4 h-4" />
-                </button>
-                {busy ? (
+
+                <div className="flex items-center gap-1.5">
+                  <div className="relative min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setModelMenuOpen((v) => !v)}
+                      title={tr(lang, 'Switch AI model', 'Vaihda tekoälymalli')}
+                      className="h-[30px] px-2.5 rounded-full bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00]/60 text-[12px] font-bold text-[#F1F3F7] flex items-center gap-1.5 max-w-[260px] cursor-pointer transition-colors"
+                    >
+                      <span className={`text-[8px] shrink-0 ${modelDotColor}`}>●</span>
+                      <span className="truncate">{currentModelMeta.shortLabel}</span>
+                      <span className="text-[10px] text-[#969EAE] shrink-0">▾</span>
+                    </button>
+
+                    {modelMenuOpen && (
+                      <div className="absolute left-0 bottom-full mb-2 w-[270px] max-h-[220px] overflow-y-auto bg-[#12141A] border border-[#2B3140] rounded-[14px] p-1.5 shadow-2xl z-50 orbi-fade-in">
+                        <div className="px-2.5 py-1 text-[10px] font-bold tracking-wider text-[#646C7C]">
+                          {tr(lang, 'GOOGLE GEMINI (LIVE API)', 'GOOGLE GEMINI (LIVE API)')}
+                        </div>
+                        {ORBI_MODELS.filter((m) => m.group === 'gemini').map((m) => {
+                          const sel = config.mode === m.id;
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => {
+                                updateConfig({ mode: m.id });
+                                setModelMenuOpen(false);
+                              }}
+                              className="w-full text-left px-2.5 py-1.5 rounded-[9px] hover:bg-[#191C24] flex items-center gap-2 text-[12px] cursor-pointer"
+                            >
+                              <span className={`w-3 text-[10px] ${sel ? 'text-[#B8FF00]' : 'text-transparent'}`}>●</span>
+                              <span className={sel ? 'text-[#B8FF00] font-bold' : 'text-[#F1F3F7]'}>{m.label}</span>
+                            </button>
+                          );
+                        })}
+                        <div className="my-1 border-t border-[#1E222D]" />
+                        <div className="px-2.5 py-1 text-[10px] font-bold tracking-wider text-[#646C7C]">
+                          {tr(lang, 'ORBI TOOLS (BUILT-IN, NO AI)', 'ORBI TOOLS (PAIKALLINEN)')}
+                        </div>
+                        {ORBI_MODELS.filter((m) => m.group === 'local').map((m) => {
+                          const sel = config.mode === m.id;
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => {
+                                updateConfig({ mode: m.id });
+                                setModelMenuOpen(false);
+                              }}
+                              className="w-full text-left px-2.5 py-1.5 rounded-[9px] hover:bg-[#191C24] flex items-center gap-2 text-[12px] cursor-pointer"
+                            >
+                              <span className={`w-3 text-[10px] ${sel ? 'text-[#B8FF00]' : 'text-transparent'}`}>●</span>
+                              <span className={sel ? 'text-[#B8FF00] font-bold' : 'text-[#F1F3F7]'}>{m.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex-1" />
+
                   <button
                     type="button"
-                    onClick={handleCancel}
-                    className="h-[34px] w-[34px] rounded-[10px] bg-[#2C1218] border border-[#FF5A6E] text-[#FF5A6E] flex items-center justify-center cursor-pointer shrink-0"
+                    onClick={() => (orbState === 'listening' ? stopListening() : startListening())}
+                    className={`h-[32px] w-[32px] rounded-full border flex items-center justify-center cursor-pointer shrink-0 transition-colors ${
+                      orbState === 'listening'
+                        ? 'bg-[#B8FF00] border-[#B8FF00] text-[#0A0B0E]'
+                        : 'bg-[#191C24] border-[#2B3140] text-[#F1F3F7] hover:border-[#B8FF00] hover:text-[#B8FF00]'
+                    }`}
                   >
-                    <Square className="w-3.5 h-3.5 fill-current" />
+                    <Mic className="w-4 h-4" />
                   </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => submitPrompt(inputText, false)}
-                    disabled={!inputText.trim()}
-                    className="h-[34px] w-[34px] rounded-[10px] bg-[#B8FF00] hover:bg-[#C9FF3A] disabled:bg-[#181B23] disabled:text-[#646C7C] disabled:border disabled:border-[#262B38] text-[#0A0B0E] flex items-center justify-center cursor-pointer shrink-0"
-                  >
-                    <ArrowUp className="w-4 h-4 stroke-[2.5]" />
-                  </button>
-                )}
+                  {busy ? (
+                    <button
+                      type="button"
+                      onClick={handleCancel}
+                      className="h-[32px] w-[32px] rounded-full bg-[#2C1218] border border-[#FF5A6E] text-[#FF5A6E] flex items-center justify-center cursor-pointer shrink-0"
+                    >
+                      <Square className="w-3.5 h-3.5 fill-current" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => submitPrompt(inputText, false)}
+                      disabled={!inputText.trim()}
+                      className="h-[32px] w-[32px] rounded-full bg-[#B8FF00] hover:bg-[#C9FF3A] disabled:bg-[#191C24] disabled:text-[#646C7C] disabled:border disabled:border-[#2B3140] text-[#0A0B0E] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                    >
+                      <ArrowUp className="w-4 h-4 stroke-[2.5]" />
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           </div>

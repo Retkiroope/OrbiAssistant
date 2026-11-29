@@ -43,7 +43,6 @@ def _start_native_splash():
     def _run_splash():
         try:
             import ctypes
-            import time
             from ctypes import wintypes
             import clr
             clr.AddReference("System.Windows.Forms")
@@ -63,7 +62,7 @@ def _start_native_splash():
             if dc:
                 user32.ReleaseDC(0, dc)
             scale = max(1.0, (dpi or 96) / 96.0)
-            w_px, h_px = int(316 * scale), int(196 * scale)
+            w_px, h_px = int(300 * scale), int(176 * scale)
 
             class _SplashForm(WinForms.Form):
                 pass
@@ -73,7 +72,7 @@ def _start_native_splash():
             form.StartPosition = WinForms.FormStartPosition.Manual
             form.ShowInTaskbar = False
             form.TopMost = True
-            form.BackColor = Drawing.Color.FromArgb(18, 20, 26)
+            form.BackColor = Drawing.Color.FromArgb(14, 16, 21)
             form.Size = Drawing.Size(w_px, h_px)
             # Enable DoubleBuffered protected property to prevent flicker
             try:
@@ -93,9 +92,7 @@ def _start_native_splash():
                 cy = rect.top + (rect.bottom - rect.top - h_px) // 2
                 form.Location = Drawing.Point(int(cx), int(cy))
 
-            t0 = time.perf_counter()
-
-            # Prebuild fonts & brushes
+            # Prebuild fonts & layout once (static splash — zero timer / zero GIL lag during boot)
             title_font = Drawing.Font("Segoe UI", float(14.5), Drawing.FontStyle.Bold)
             msg_font = Drawing.Font("Segoe UI", float(9.5), Drawing.FontStyle.Regular)
             sf = Drawing.StringFormat()
@@ -105,10 +102,15 @@ def _start_native_splash():
             def _on_handle_created(_s, _e):
                 try:
                     hwnd = int(form.Handle.ToInt64())
-                    diam = max(4, int(22 * scale) * 2)
-                    rgn = gdi32.CreateRoundRectRgn(0, 0, w_px + 1, h_px + 1, diam, diam)
-                    if rgn and not user32.SetWindowRgn(hwnd, rgn, True):
-                        gdi32.DeleteObject(rgn)
+                    build = getattr(sys.getwindowsversion(), "build", 0)
+                    dwmapi = ctypes.WinDLL("dwmapi")
+                    dark = ctypes.c_int(1)
+                    dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(dark), ctypes.sizeof(dark))
+                    if build >= 22000:
+                        pref = ctypes.c_int(2)          # DWMWCP_ROUND: crisp GPU-antialiased corners
+                        dwmapi.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(pref), ctypes.sizeof(pref))
+                        border = ctypes.c_uint32(0x0040312B)  # #2B3140 in BGR COLORREF
+                        dwmapi.DwmSetWindowAttribute(hwnd, 34, ctypes.byref(border), ctypes.sizeof(border))
                 except Exception:
                     pass
 
@@ -116,100 +118,50 @@ def _start_native_splash():
                 g = e.Graphics
                 g.SmoothingMode = Drawing2D.SmoothingMode.AntiAlias
                 g.TextRenderingHint = Drawing.Text.TextRenderingHint.ClearTypeGridFit
-                g.Clear(Drawing.Color.FromArgb(18, 20, 26))
+                g.Clear(Drawing.Color.FromArgb(14, 16, 21))
 
-                elapsed = time.perf_counter() - t0
-                # Outer crisp border
-                pen_border = Drawing.Pen(Drawing.Color.FromArgb(34, 40, 54), float(1.5 * scale))
-                r_bg = Drawing.RectangleF(float(scale), float(scale), float(w_px - 2 * scale), float(h_px - 2 * scale))
-                rad = float(20 * scale)
-                path = Drawing2D.GraphicsPath()
-                path.AddArc(r_bg.X, r_bg.Y, rad, rad, 180, 90)
-                path.AddArc(r_bg.Right - rad, r_bg.Y, rad, rad, 270, 90)
-                path.AddArc(r_bg.Right - rad, r_bg.Bottom - rad, rad, rad, 0, 90)
-                path.AddArc(r_bg.X, r_bg.Bottom - rad, rad, rad, 90, 90)
-                path.CloseFigure()
-                g.DrawPath(pen_border, path)
-                path.Dispose()
-                pen_border.Dispose()
-
-                # Glowing Orbi ring (matches Orbi desktop icon & OrbiOrb)
+                # Crisp static glowing Orbi orb (matches app icon & main OrbiOrb)
                 cx = w_px * 0.5
-                cy = 58.0 * scale
+                cy = 60.0 * scale
                 orb_r = 22.0 * scale
 
-                # Subtle outer lime halo
-                for mult, alpha in ((1.85, 22), (1.42, 42)):
+                for mult, alpha in ((1.9, 18), (1.45, 36)):
                     hr = orb_r * mult
                     br = Drawing.SolidBrush(Drawing.Color.FromArgb(alpha, 184, 255, 0))
                     g.FillEllipse(br, float(cx - hr), float(cy - hr), float(hr * 2), float(hr * 2))
                     br.Dispose()
 
-                # Hollow obsidian center
-                core_r = orb_r - 3.5 * scale
-                br_core = Drawing.SolidBrush(Drawing.Color.FromArgb(10, 11, 14))
-                g.FillEllipse(br_core, float(cx - core_r), float(cy - core_r), float(core_r * 2), float(core_r * 2))
-                br_core.Dispose()
+                # Outer lime ring
+                pen_ring = Drawing.Pen(Drawing.Color.FromArgb(235, 184, 255, 0), float(2.6 * scale))
+                g.DrawEllipse(pen_ring, float(cx - orb_r), float(cy - orb_r), float(orb_r * 2), float(orb_r * 2))
+                pen_ring.Dispose()
 
-                # Base dim lime ring
-                pen_track_ring = Drawing.Pen(Drawing.Color.FromArgb(95, 184, 255, 0), float(5.0 * scale))
-                g.DrawEllipse(pen_track_ring, float(cx - orb_r), float(cy - orb_r), float(orb_r * 2), float(orb_r * 2))
-                pen_track_ring.Dispose()
-
-                # Spinning bright lime arc + counter cyan accent
-                ang = (elapsed * 220.0) % 360.0
-                pen_lime = Drawing.Pen(Drawing.Color.FromArgb(245, 184, 255, 0), float(5.5 * scale))
-                pen_lime.StartCap = Drawing2D.LineCap.Round
-                pen_lime.EndCap = Drawing2D.LineCap.Round
-                g.DrawArc(pen_lime, float(cx - orb_r), float(cy - orb_r), float(orb_r * 2), float(orb_r * 2), float(ang), 140.0)
-                pen_lime.Dispose()
-
-                inner_r = orb_r - 5.2 * scale
-                pen_cyan = Drawing.Pen(Drawing.Color.FromArgb(185, 56, 189, 248), float(2.0 * scale))
-                pen_cyan.StartCap = Drawing2D.LineCap.Round
-                pen_cyan.EndCap = Drawing2D.LineCap.Round
-                g.DrawArc(pen_cyan, float(cx - inner_r), float(cy - inner_r), float(inner_r * 2), float(inner_r * 2), float(-ang * 1.2), 105.0)
-                pen_cyan.Dispose()
+                # Luminous lime core inside dark ring gap (layered brushes — 100% pythonnet-safe)
+                core_r = orb_r * 0.64
+                for mult, rgba in (
+                    (1.0, (255, 142, 218, 0)),
+                    (0.84, (255, 184, 255, 0)),
+                    (0.56, (255, 226, 255, 130)),
+                ):
+                    cr = core_r * mult
+                    off = core_r * (1.0 - mult) * 0.28
+                    br = Drawing.SolidBrush(Drawing.Color.FromArgb(*rgba))
+                    g.FillEllipse(br, float(cx - cr - off), float(cy - cr - off), float(cr * 2), float(cr * 2))
+                    br.Dispose()
 
                 # ORBI title + subtitle
                 br_txt = Drawing.SolidBrush(Drawing.Color.FromArgb(241, 243, 247))
-                g.DrawString("ORBI", title_font, br_txt, Drawing.RectangleF(0.0, float(96 * scale), float(w_px), float(26 * scale)), sf)
+                g.DrawString("ORBI", title_font, br_txt, Drawing.RectangleF(0.0, float(102 * scale), float(w_px), float(26 * scale)), sf)
                 br_txt.Dispose()
 
                 br_sub = Drawing.SolidBrush(Drawing.Color.FromArgb(150, 158, 174))
-                g.DrawString("Starting…", msg_font, br_sub, Drawing.RectangleF(0.0, float(124 * scale), float(w_px), float(20 * scale)), sf)
+                g.DrawString("Starting…", msg_font, br_sub, Drawing.RectangleF(0.0, float(130 * scale), float(w_px), float(20 * scale)), sf)
                 br_sub.Dispose()
-
-                # Animated progress track & bar
-                tx = 32.0 * scale
-                tw = w_px - 64.0 * scale
-                ty = 158.0 * scale
-                th = max(3.0, 3.5 * scale)
-                br_tr = Drawing.SolidBrush(Drawing.Color.FromArgb(25, 28, 36))
-                g.FillRectangle(br_tr, float(tx), float(ty), float(tw), float(th))
-                br_tr.Dispose()
-
-                bar_w = tw * 0.40
-                phase = (elapsed * 0.95) % 1.0
-                bx = tx - bar_w + phase * (tw + bar_w)
-                x0 = max(tx, bx)
-                x1 = min(tx + tw, bx + bar_w)
-                if x1 > x0:
-                    br_bar = Drawing.SolidBrush(Drawing.Color.FromArgb(184, 255, 0))
-                    g.FillRectangle(br_bar, float(x0), float(ty), float(x1 - x0), float(th))
-                    br_bar.Dispose()
 
             form.HandleCreated += _on_handle_created
             form.Paint += _on_paint
 
-            timer = WinForms.Timer()
-            timer.Interval = 33
-            timer.Tick += lambda _s, _e: form.Invalidate()
-            timer.Start()
-
             def _on_closed(_s, _e):
-                timer.Stop()
-                timer.Dispose()
                 title_font.Dispose()
                 msg_font.Dispose()
                 sf.Dispose()
@@ -673,7 +625,7 @@ def run() -> None:
 
             pad = int(12 * scale)
             work_h = max(int(200 * scale), int(work.bottom - work.top))
-            min_h = int(94 * scale)
+            min_h = int(128 * scale)
             max_h = max(min_h, min(int(560 * scale), work_h - pad * 2))
             new_h = max(min_h, min(max_h, int(round(height_css * scale))))
             if abs(new_h - cur_h) < max(2, int(2 * scale)):
@@ -819,9 +771,9 @@ def run() -> None:
             url_popup = pathlib.Path(DIST).as_uri() + "#orbi-popup"
             pw_win = webview.create_window(
                 "Orbi", url_popup, js_api=Api(engine, window_box, is_popup=True),
-                width=460, height=104, min_size=(340, 92),
+                width=460, height=144, min_size=(340, 128),
                 frameless=True, easy_drag=False, on_top=True, resizable=True, hidden=True, shadow=True,
-                background_color="#12141A", text_select=True,
+                background_color="#0A0B0E", text_select=True,
             )
             window_box["popup_w"] = pw_win
 
@@ -888,7 +840,7 @@ def run() -> None:
                             rect = wintypes.RECT()
                             if user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(rect), 0):
                                 pw_px = int(460 * scale)
-                                ph_px = int(104 * scale)
+                                ph_px = int(144 * scale)
                                 tx = rect.left + (rect.right - rect.left - pw_px) // 2
                                 ty = max(rect.top + 16, rect.bottom - ph_px - 24)
                                 user32.SetWindowPos(hwnd, -1, int(tx), int(ty), pw_px, ph_px, 0x0010 | 0x0040)
