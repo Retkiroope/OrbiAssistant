@@ -150,6 +150,50 @@ class Gemini(unittest.TestCase):
         b.cfg = {"gemini_model": "gemini-3.1-flash-lite-preview"}     # shut down by Google
         self.assertEqual(b.model, g.DEFAULT_MODEL)
 
+    def test_check_key_uses_model_string_and_ssl_context(self):
+        import io
+        import ssl
+        import orbi_engine
+
+        class _OkResp(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        seen = {}
+
+        def fake_urlopen(req, timeout=None, context=None):
+            seen["url"] = req.full_url
+            seen["key"] = req.get_header("X-goog-api-key")
+            seen["context"] = context
+            return _OkResp(b"{}")
+
+        import lang
+        prev_lang_cfg = dict(lang.CFG)
+        cfg = {"brain": "antigravity", "gemini_model": "gemini-3.8-flash", "language": "fi-FI"}
+        try:
+            a = core.Assistant(cfg)
+            eng = orbi_engine.Engine(lambda e: None, cfg=cfg, assistant=a, recorder=False, voice=False)
+            with mock.patch.object(core, "api_key", return_value="  AIza-test-key \n"), \
+                 mock.patch.object(g.urllib.request, "urlopen", side_effect=fake_urlopen):
+                res = eng.check_key("gemini")
+            self.assertTrue(res["ok"], res)
+            self.assertEqual(seen["url"], "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash")
+            self.assertEqual(seen["key"], "AIza-test-key")
+            self.assertIsInstance(seen["context"], ssl.SSLContext)
+
+            # Defensive check: even if a caller passes a config dict directly, URL stays a valid model id
+            seen.clear()
+            with mock.patch.object(core, "api_key", return_value="AIza-test-key"), \
+                 mock.patch.object(g.urllib.request, "urlopen", side_effect=fake_urlopen):
+                ok, _ = core.check_key("gemini", cfg)
+            self.assertTrue(ok)
+            self.assertEqual(seen["url"], "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash")
+        finally:
+            lang.CFG = prev_lang_cfg
+
 
 if __name__ == "__main__":
     unittest.main()

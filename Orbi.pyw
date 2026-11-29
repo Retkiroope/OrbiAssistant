@@ -15,6 +15,15 @@ if ENGINE not in sys.path:
 if ROOT not in sys.path:
     sys.path.insert(1, ROOT)
 
+# macOS uv/standalone Python builds often lack default CA certs for urllib/ssl.
+if not os.path.isfile(os.environ.get("SSL_CERT_FILE", "")):
+    try:
+        import certifi
+        os.environ["SSL_CERT_FILE"] = certifi.where()
+    except Exception:
+        if os.path.isfile("/etc/ssl/cert.pem"):
+            os.environ["SSL_CERT_FILE"] = "/etc/ssl/cert.pem"
+
 import edition
 
 try:

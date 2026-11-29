@@ -719,7 +719,8 @@ class Engine:
 
     def check_key(self, mode: str) -> dict:
         try:
-            ok, text = core.check_key(mode, self.cfg)
+            model = self.assistant.current_model(mode) if hasattr(self.assistant, "current_model") else ""
+            ok, text = core.check_key(mode, model)
             return {"ok": bool(ok), "text": str(text)}
         except Exception as e:
             return {"ok": False, "text": str(e)}

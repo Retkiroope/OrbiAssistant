@@ -143,13 +143,15 @@ def has_key(mode: str) -> bool:
 from ai_errors import (error_reason, is_transient_busy)  # noqa: F401,E402 (moved 25 Nov, still importable here)
 
 
-def check_key(mode: str, model: str) -> tuple[bool, str]:
+def check_key(mode: str, model: str | dict = "") -> tuple[bool, str]:
     """Free check: Claude Pro = Claude Code signed in, Claude API = key lists the model. No tokens used, nothing billed.
     Returns (ok, short text for the user)."""
+    cfg = model if isinstance(model, dict) else _cfg_cache
+    model_id = "" if isinstance(model, dict) else str(model or "").strip()
     if mode == "local":
         import local_ai
-        if local_ai.is_enabled(_cfg_cache):
-            st = local_ai.status(_cfg_cache, fresh=True)
+        if local_ai.is_enabled(cfg):
+            st = local_ai.status(cfg, fresh=True)
             if st["model_ready"]:
                 return True, t(f"Local AI ready ({st['model']}).", f"Paikallinen AI valmis ({st['model']}).")
             if st["installed"]:
@@ -159,32 +161,38 @@ def check_key(mode: str, model: str) -> tuple[bool, str]:
     name = NAMES[mode]
     if mode == "claude_pro":
         from brain_claude_pro import auth_status
-        return auth_status(_cfg_cache)
+        return auth_status(cfg)
     if mode == "antigravity":
         from brain_antigravity import auth_status as agy_status
-        return agy_status(_cfg_cache)
+        return agy_status(cfg)
     if mode == "opencode":
         from brain_opencode import auth_status as opc_status
-        return opc_status(_cfg_cache)
+        return opc_status(cfg)
     if mode == "gemini":
         if not has_key(mode):
             return False, t("Gemini: no API key yet (⚙ Settings > Gemini API key)", "Gemini: API-avainta ei ole vielä (⚙ Asetukset > Gemini API -avain)")
         import brain_gemini
-        return brain_gemini.check(api_key(mode), model)
+        valid = {x[0] for x in brain_gemini.MODELS}
+        g_model = model_id or str(cfg.get("gemini_model") or "")
+        if g_model not in valid:
+            g_model = brain_gemini.DEFAULT_MODEL
+        return brain_gemini.check(api_key(mode), g_model)
     if mode == "openrouter":
         if not has_key(mode):
             return False, t("OpenRouter: no API key yet (⚙ Settings > OpenRouter API key)",
                             "OpenRouter: API-avainta ei ole vielä (⚙ Asetukset > OpenRouter API -avain)")
         import brain_openrouter
-        return brain_openrouter.check(api_key(mode), model)
+        o_model = model_id.removeprefix("openrouter:") or str(cfg.get("openrouter_model") or brain_openrouter.DEFAULT_MODEL)
+        return brain_openrouter.check(api_key(mode), o_model)
     if not has_key(mode):
         return False, t(f"{name}: no API key yet (⚙ Settings > Claude API key)", f"{name}: API-avainta ei ole vielä (⚙ Asetukset > Claude API -avain)")
+    c_model = model_id or str(cfg.get("claude_model") or "claude-opus-5-5")
     try:
         import anthropic
         try:
-            anthropic.Anthropic(api_key=api_key(mode)).models.retrieve(model)
+            anthropic.Anthropic(api_key=api_key(mode)).models.retrieve(c_model)
         except anthropic.NotFoundError:
-            return False, t(f"{name}: key OK, but model {model} isn't available", f"{name}: avain OK, mutta mallia {model} ei ole saatavilla")
+            return False, t(f"{name}: key OK, but model {c_model} isn't available", f"{name}: avain OK, mutta mallia {c_model} ei ole saatavilla")
         return True, t(f"{name}: key OK", f"{name}: avain OK")
     except Exception as e:
         return False, error_reason(name, e)

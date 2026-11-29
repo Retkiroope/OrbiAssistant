@@ -7,8 +7,11 @@ like the Claude API key. Free tier: no Google Search grounding, so web questions
 in the browser instead. No shell: it can't run programs or tests, so its project changes are UNTESTED.
 """
 import json
+import os
+import ssl
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 import file_tools
@@ -32,6 +35,18 @@ MAX_ROUNDS = 10
 
 class GeminiError(RuntimeError):
     pass
+
+
+def _ssl_context():
+    """Return an SSLContext backed by certifi or macOS /etc/ssl/cert.pem (fixes uv standalone Python on Mac)."""
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        pass
+    if os.path.isfile("/etc/ssl/cert.pem"):
+        return ssl.create_default_context(cafile="/etc/ssl/cert.pem")
+    return ssl.create_default_context()
 
 
 def _clean_schema(schema):
@@ -140,11 +155,11 @@ class GeminiBrain:
 
     def _post(self, body: dict) -> dict:
         req = urllib.request.Request(API.format(model=self.model), data=json.dumps(body).encode("utf-8"),
-                                     headers={"Content-Type": "application/json", "x-goog-api-key": self.key},
+                                     headers={"Content-Type": "application/json", "x-goog-api-key": (self.key or "").strip()},
                                      method="POST")
         import usage
         try:
-            with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+            with urllib.request.urlopen(req, timeout=TIMEOUT, context=_ssl_context()) as r:
                 data = json.loads(r.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
             try:
@@ -252,17 +267,25 @@ class GeminiBrain:
                 print(f"  (couldn't release lock in {f}: {e})")
 
 
-def check(key: str, model: str) -> tuple:
+def check(key: str, model: str = DEFAULT_MODEL) -> tuple:
     """Free check (no tokens): does the key see the model? Returns (ok, text)."""
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}"
-    req = urllib.request.Request(url, headers={"x-goog-api-key": key})
+    clean_key = (key or "").strip()
+    clean_model = (model if isinstance(model, str) else "").strip() or DEFAULT_MODEL
+    if clean_model.startswith("models/"):
+        clean_model = clean_model[len("models/"):]
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{urllib.parse.quote(clean_model, safe='')}"
+    req = urllib.request.Request(url, headers={"x-goog-api-key": clean_key})
     try:
-        with urllib.request.urlopen(req, timeout=20):
+        with urllib.request.urlopen(req, timeout=20, context=_ssl_context()):
             return True, lang.t("Gemini: key OK", "Gemini: avain OK")
     except urllib.error.HTTPError as e:
         if e.code == 404:
-            return False, lang.t(f"Gemini: key OK, but model {model} isn't available",
-                                 f"Gemini: avain OK, mutta mallia {model} ei ole saatavilla")
+            return False, lang.t(f"Gemini: key OK, but model {clean_model} isn't available",
+                                 f"Gemini: avain OK, mutta mallia {clean_model} ei ole saatavilla")
+        if e.code == 429:
+            return True, lang.t("Gemini: key OK (rate-limited right now)",
+                                "Gemini: avain OK (rajoitettu juuri nyt)")
         return False, lang.t("Gemini's API key was rejected", "Gemini-avain hylättiin")
-    except Exception:
+    except Exception as e:
+        print(f"  [gemini check] {type(e).__name__}: {e}")
         return False, lang.t("Gemini can't be reached", "Gemini-palveluun ei saada yhteyttä")

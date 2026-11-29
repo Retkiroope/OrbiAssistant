@@ -15,7 +15,7 @@ import urllib.request
 import file_tools
 import lang
 import skills
-from brain_gemini import GeminiBrain, _project_tools, project_prompt as _gemini_project_prompt
+from brain_gemini import GeminiBrain, _project_tools, _ssl_context, project_prompt as _gemini_project_prompt
 from brain_smart import IDLE_RESET_SECONDS, build_system, tag
 
 API = "https://openrouter.ai/api/v1/chat/completions"
@@ -108,9 +108,9 @@ class OpenRouterBrain(GeminiBrain):
     def _post(self, body: dict) -> dict:
         req = urllib.request.Request(API, data=json.dumps(body).encode("utf-8"), method="POST",
                                      headers={"Content-Type": "application/json",
-                                              "Authorization": f"Bearer {self.key}", **HEADERS})
+                                              "Authorization": f"Bearer {(self.key or '').strip()}", **HEADERS})
         try:
-            with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+            with urllib.request.urlopen(req, timeout=TIMEOUT, context=_ssl_context()) as r:
                 data = json.loads(r.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
             try:
@@ -193,13 +193,14 @@ def model_name(model_id: str) -> str:
 
 def check(key: str, model: str = DEFAULT_MODEL) -> tuple:
     """Free check (no tokens): is the key valid? Returns (ok, text)."""
-    req = urllib.request.Request(KEY_URL, headers={"Authorization": f"Bearer {key}", **HEADERS})
+    req = urllib.request.Request(KEY_URL, headers={"Authorization": f"Bearer {(key or '').strip()}", **HEADERS})
     try:
-        with urllib.request.urlopen(req, timeout=20):
+        with urllib.request.urlopen(req, timeout=20, context=_ssl_context()):
             return True, lang.t("OpenRouter: key OK", "OpenRouter: avain OK")
     except urllib.error.HTTPError as e:
         if e.code in (401, 403):
             return False, lang.t("OpenRouter's API key was rejected", "OpenRouter-avain hylättiin")
         return False, lang.t(f"OpenRouter: check failed ({e.code})", f"OpenRouter: tarkistus epäonnistui ({e.code})")
-    except Exception:
+    except Exception as e:
+        print(f"  [openrouter check] {type(e).__name__}: {e}")
         return False, lang.t("OpenRouter can't be reached", "OpenRouter-palveluun ei saada yhteyttä")
