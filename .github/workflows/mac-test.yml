@@ -32,15 +32,19 @@ jobs:
       - name: Verify pywebview Cocoa/WebKit and engine imports on macOS
         run: |
           python - <<'PY'
-          import os, sys
-          sys.path.insert(0, os.path.abspath("engine"))
-          import webview, edition, keystore, mac_keys, recorder, skills, startup, orbi_engine, orbi_web
-          assert sys.platform == "darwin"
-          assert keystore.available() is True
-          assert os.path.isfile("web/dist/index.html")
-          eng = orbi_engine.Engine(lambda e: None)
-          assert eng.get_settings()["version"] == edition.VERSION
-          print("MAC ENGINE & PYWEBVIEW OK:", edition.VERSION, webview.__version__)
+          import importlib.metadata, os, sys, traceback
+          try:
+              sys.path.insert(0, os.path.abspath("engine"))
+              import webview, edition, keystore, mac_keys, recorder, skills, startup, orbi_engine, orbi_web
+              assert sys.platform == "darwin"
+              assert keystore.available() is True
+              assert os.path.isfile("web/dist/index.html")
+              eng = orbi_engine.Engine(lambda e: None)
+              assert eng.get_settings()["version"] == edition.VERSION
+              print("MAC ENGINE & PYWEBVIEW OK:", edition.VERSION, importlib.metadata.version("pywebview"))
+          except Exception as e:
+              print("::error::" + traceback.format_exc().replace("\n", "%0A"))
+              raise
           PY
 
       - name: Run unit tests on macOS
