@@ -18,14 +18,24 @@ if ROOT not in sys.path:
 import edition
 
 try:
-    import ctypes
-    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(edition.APP_ID)
-    _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    _k32.CreateMutexW.restype = ctypes.c_void_p
-    _mutex = _k32.CreateMutexW(None, False, f"Local\\{edition.TAG}.App.Running")
-    if ctypes.get_last_error() == 183:      # ERROR_ALREADY_EXISTS: Orbi is already open
-        ctypes.windll.user32.MessageBoxW(None, "Orbi is already running.", "Orbi", 0x40)
-        sys.exit(0)
+    if os.name == "nt":
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(edition.APP_ID)
+        _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        _k32.CreateMutexW.restype = ctypes.c_void_p
+        _mutex = _k32.CreateMutexW(None, False, f"Local\\{edition.TAG}.App.Running")
+        if ctypes.get_last_error() == 183:      # ERROR_ALREADY_EXISTS: Orbi is already open
+            ctypes.windll.user32.MessageBoxW(None, "Orbi is already running.", "Orbi", 0x40)
+            sys.exit(0)
+    elif sys.platform == "darwin":
+        import fcntl
+        _lock_fh = open(f"/tmp/{edition.TAG}.App.Running.lock", "w", encoding="utf-8")
+        try:
+            fcntl.flock(_lock_fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            import subprocess
+            subprocess.run(["osascript", "-e", 'display alert "Orbi" message "Orbi is already running."'], check=False)
+            sys.exit(0)
 except SystemExit:
     raise
 except Exception:
@@ -40,7 +50,11 @@ except Exception:
     if sys.stderr is not None:
         traceback.print_exc()
     try:
-        import ctypes
-        ctypes.windll.user32.MessageBoxW(None, "Orbi crashed.\nDetails were saved to error.txt.", "Orbi", 0x10)
+        if os.name == "nt":
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(None, "Orbi crashed.\nDetails were saved to error.txt.", "Orbi", 0x10)
+        elif sys.platform == "darwin":
+            import subprocess
+            subprocess.run(["osascript", "-e", 'display alert "Orbi" message "Orbi crashed. Details were saved to error.txt."'], check=False)
     except Exception:
         pass

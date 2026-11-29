@@ -41,7 +41,7 @@ run() { if [ $DRY = 1 ]; then say "${Y}(kuivaharjoitus) $*${N}"; else "$@"; fi; 
 clear 2>/dev/null
 echo ""
 echo "  ${Y}==============================================${N}"
-echo "  ${Y}      JARVIS FREE  -  poisto  /  uninstall${N}"
+echo "  ${Y}      JARVIS  -  poisto  /  uninstall${N}"
 echo "  ${Y}==============================================${N}"
 [ $DRY = 1 ] && say "${Y}KUIVAHARJOITUS: mitään ei poisteta.${N}" "DRY RUN: nothing is removed."
 

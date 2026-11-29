@@ -464,8 +464,13 @@ def _missing(what: str) -> None:
     text = what
     print(text)
     try:
-        import ctypes
-        ctypes.windll.user32.MessageBoxW(None, text, "Orbi", 0x30)
+        if os.name == "nt":
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(None, text, "Orbi", 0x30)
+        elif sys.platform == "darwin":
+            import subprocess
+            safe = text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ")
+            subprocess.run(["osascript", "-e", f'display alert "Orbi" message "{safe}"'], check=False)
     except Exception:
         pass
 
@@ -582,7 +587,14 @@ def run() -> None:
 
     def _set_popup_height(win, height_css: int) -> None:
         """Smoothly rescale popup height (growing upward from bottom edge so the input bar stays anchored)."""
-        if os.name != "nt" or win is None:
+        if win is None:
+            return
+        if os.name != "nt":
+            try:
+                h_clamped = max(128, min(640, int(height_css)))
+                win.resize(max(340, int(getattr(win, "width", 460) or 460)), h_clamped)
+            except Exception as e:
+                log(f"mac popup resize failed: {e}")
             return
 
         def _do(form):
@@ -664,9 +676,25 @@ def run() -> None:
         _ui_call(win, _do, async_call=True)
 
     def _set_on_top(win, on_top: bool) -> None:
+        if win is None:
+            return
+        if os.name != "nt":
+            try:
+                win.on_top = bool(on_top)
+            except Exception as e:
+                log(f"set_on_top failed: {e}")
+            return
         _ui_call(win, lambda f: setattr(f, "TopMost", bool(on_top)), async_call=True)
 
     def _set_size(win, width: int, height: int) -> None:
+        if win is None:
+            return
+        if os.name != "nt":
+            try:
+                win.resize(int(width), int(height))
+            except Exception as e:
+                log(f"set_size failed: {e}")
+            return
         def _do(form):
             import ctypes
             hwnd = int(form.Handle.ToInt64())
@@ -774,7 +802,7 @@ def run() -> None:
             pw_win = webview.create_window(
                 "Orbi", url_popup, js_api=Api(engine, window_box, is_popup=True),
                 width=460, height=144, min_size=(340, 128),
-                frameless=True, easy_drag=False, on_top=True, resizable=True, hidden=True, shadow=True,
+                frameless=True, easy_drag=(os.name != "nt"), on_top=True, resizable=True, hidden=True, shadow=True,
                 background_color="#0A0B0E", text_select=True,
             )
             window_box["popup_w"] = pw_win
@@ -858,8 +886,15 @@ def run() -> None:
                     else:
                         form.Show()
 
-                _ui_call(pw_win, _show_popup, async_call=True)
-                _style_popup_frame(pw_win)
+                if os.name == "nt":
+                    _ui_call(pw_win, _show_popup, async_call=True)
+                    _style_popup_frame(pw_win)
+                else:
+                    try:
+                        pw_win.on_top = True
+                        pw_win.show()
+                    except Exception as e:
+                        log(f"popup show failed: {e}")
                 emit_queue.put({"type": "popup", "active": True})
 
             if popup_ready.is_set():
@@ -870,7 +905,13 @@ def run() -> None:
             window_box["is_compact"] = False
             pw_win = window_box.get("popup_w")
             if pw_win is not None:
-                _ui_call(pw_win, lambda f: f.Hide(), async_call=True)
+                if os.name == "nt":
+                    _ui_call(pw_win, lambda f: f.Hide(), async_call=True)
+                else:
+                    try:
+                        pw_win.hide()
+                    except Exception:
+                        pass
 
     def _dismiss_popup() -> None:
         window_box["dismissed"] = True
@@ -879,6 +920,12 @@ def run() -> None:
     def _minimize_main() -> None:
         w = window_box.get("w")
         if w is None:
+            return
+        if os.name != "nt":
+            try:
+                w.minimize()
+            except Exception:
+                pass
             return
 
         def _do(form):
@@ -893,6 +940,13 @@ def run() -> None:
         _set_popup(False, user_initiated=False)
         w = window_box.get("w")
         if w is None:
+            return
+        if os.name != "nt":
+            try:
+                w.restore()
+                w.show()
+            except Exception:
+                pass
             return
 
         def _do(form):
@@ -999,11 +1053,11 @@ def run() -> None:
 
     engine.pick_folder = pick_folder
 
-    # Main window MUST be created first so pywebview assigns uid='master' to it; start hidden behind native splash.
+    # Main window MUST be created first so pywebview assigns uid='master' to it; start hidden behind native splash on Windows.
     url_main = pathlib.Path(DIST).as_uri() + "#orbi"
     w = webview.create_window(
         "Orbi", url_main, js_api=Api(engine, window_box, is_popup=False),
-        width=1120, height=780, min_size=(380, 480), hidden=True,
+        width=1120, height=780, min_size=(380, 480), hidden=(os.name == "nt"),
         background_color="#0A0B0E", text_select=True,
     )
     window_box["w"] = w
@@ -1013,18 +1067,28 @@ def run() -> None:
             return
         splash_done.set()
 
-        def _reveal_main(form):
-            _apply_windows_icon(w)
-            if start_min:
-                from webview.platforms import winforms
-                window_box["is_minimized"] = True
-                form.WindowState = winforms.WinForms.FormWindowState.Minimized
-                form.Show()
-            else:
-                form.Show()
-                form.Activate()
+        if os.name == "nt":
+            def _reveal_main(form):
+                _apply_windows_icon(w)
+                if start_min:
+                    from webview.platforms import winforms
+                    window_box["is_minimized"] = True
+                    form.WindowState = winforms.WinForms.FormWindowState.Minimized
+                    form.Show()
+                else:
+                    form.Show()
+                    form.Activate()
 
-        _ui_call(w, _reveal_main, async_call=True)
+            _ui_call(w, _reveal_main, async_call=True)
+        else:
+            try:
+                if start_min:
+                    window_box["is_minimized"] = True
+                    w.minimize()
+                else:
+                    w.show()
+            except Exception:
+                pass
         close_splash()
 
         if start_min and engine.cfg.get("popup_when_minimized", False):
@@ -1069,7 +1133,13 @@ def run() -> None:
         close_splash()
         extra = window_box.pop("popup_w", None)
         if extra is not None:
-            _ui_call(extra, lambda f: (f.Hide(), f.Close()), async_call=True)
+            if os.name == "nt":
+                _ui_call(extra, lambda f: (f.Hide(), f.Close()), async_call=True)
+            else:
+                try:
+                    extra.destroy()
+                except Exception:
+                    pass
         t = threading.Thread(target=lambda: engine.close(), daemon=True)
         t.start()
         t.join(3)

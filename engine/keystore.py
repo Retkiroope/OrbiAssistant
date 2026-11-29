@@ -8,12 +8,15 @@ An old key found in .env is moved here on start and its line is removed from .en
 """
 import ctypes
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 import edition                     # noqa: E402
 # Jarvis Plus keeps its own keys ("Jarvis.Plus/..."): testing Plus on the same PC never reads, replaces or
 # removes the full Jarvis's keys (user, 24 Nov). The full Jarvis keeps "Jarvis/".
 PREFIX = edition.TAG + "/" if edition.SIMPLE else "Orbi/"
+MAC = sys.platform == "darwin"
 CRED_TYPE_GENERIC = 1
 CRED_PERSIST_LOCAL_MACHINE = 2
 
@@ -41,13 +44,22 @@ def _api():
 
 
 def available() -> bool:
-    return os.name == "nt"
+    return os.name == "nt" or MAC
 
 
 def load(name: str) -> str:
     """The saved key, or "" if none."""
     if not available():
         return ""
+    if MAC:
+        try:
+            r = subprocess.run(
+                ["security", "find-generic-password", "-s", PREFIX + name, "-a", "Orbi", "-w"],
+                capture_output=True, text=True, timeout=5,
+            )
+            return r.stdout.strip() if r.returncode == 0 else ""
+        except Exception:
+            return ""
     a = _api()
     p = ctypes.POINTER(_CREDENTIAL)()
     if not a.CredReadW(PREFIX + name, CRED_TYPE_GENERIC, 0, ctypes.byref(p)):
@@ -61,7 +73,15 @@ def load(name: str) -> str:
 
 def save(name: str, value: str) -> None:
     if not available():
-        raise OSError("Windows Credential Manager is only on Windows")
+        raise OSError("Key storage is only available on Windows and macOS")
+    if MAC:
+        r = subprocess.run(
+            ["security", "add-generic-password", "-U", "-s", PREFIX + name, "-a", "Orbi", "-w", value.strip()],
+            capture_output=True, text=True, timeout=5,
+        )
+        if r.returncode != 0:
+            raise OSError(r.stderr.strip() or "Could not save key to macOS Keychain")
+        return
     blob = value.strip().encode("utf-8")
     buf = (ctypes.c_ubyte * len(blob)).from_buffer_copy(blob)
     c = _CREDENTIAL(Type=CRED_TYPE_GENERIC, TargetName=PREFIX + name, Comment="Orbi API key",
@@ -72,8 +92,15 @@ def save(name: str, value: str) -> None:
 
 
 def delete(name: str) -> None:
-    if available():
-        _api().CredDeleteW(PREFIX + name, CRED_TYPE_GENERIC, 0)
+    if not available():
+        return
+    if MAC:
+        subprocess.run(
+            ["security", "delete-generic-password", "-s", PREFIX + name, "-a", "Orbi"],
+            capture_output=True, timeout=5,
+        )
+        return
+    _api().CredDeleteW(PREFIX + name, CRED_TYPE_GENERIC, 0)
 
 
 def masked(value: str) -> str:

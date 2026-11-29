@@ -51,7 +51,7 @@ fail() {
 clear 2>/dev/null
 echo ""
 echo "  ${G}==============================================${N}"
-echo "  ${G}      JARVIS FREE  -  asennus  /  install${N}"
+echo "  ${G}      JARVIS  -  asennus  /  install${N}"
 echo "  ${G}==============================================${N}"
 say "Tämä kestää noin 5-10 minuuttia. Älä sulje tätä ikkunaa." "This takes about 5-10 minutes. Don't close this window."
 
@@ -71,7 +71,8 @@ for f in "$FILES/jarvis/"* ; do
   cp -R "$f" "$INSTALL/jarvis/" || fail "Kopiointi epäonnistui." "Copying failed."
 done
 rm -rf "$INSTALL/shared" "$INSTALL/installer"
-cp -R "$FILES/shared" "$INSTALL/shared" && cp -R "$HERE" "$INSTALL/installer" || fail "Kopiointi epäonnistui." "Copying failed."
+if [ -d "$FILES/shared" ]; then cp -R "$FILES/shared" "$INSTALL/shared" || fail "Kopiointi epäonnistui." "Copying failed."; fi
+cp -R "$HERE" "$INSTALL/installer" || fail "Kopiointi epäonnistui." "Copying failed."
 command -v xattr >/dev/null && xattr -dr com.apple.quarantine "$INSTALL" 2>/dev/null
 ok "Jarvis kopioitu" "Jarvis copied"
 
@@ -118,7 +119,7 @@ cat > "$APP/Contents/MacOS/Jarvis" <<EOF
 #!/bin/bash
 # Starts Jarvis (made by the installer). Jarvis lives in: $INSTALL
 cd "$INSTALL/jarvis" || exit 1
-exec "$VENV/bin/python" "$INSTALL/jarvis/Jarvis.pyw" "\$@"
+exec "$VENV/bin/python" "$INSTALL/jarvis/Orbi.pyw" "\$@"
 EOF
 chmod +x "$APP/Contents/MacOS/Jarvis"
 cp "$INSTALL/jarvis/icon.icns" "$APP/Contents/Resources/icon.icns" 2>/dev/null
@@ -133,7 +134,7 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
   <key>CFBundleExecutable</key><string>Jarvis</string>
   <key>CFBundleIconFile</key><string>icon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.0</string>
+  <key>CFBundleShortVersionString</key><string>1.5.0</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>Jarvis listens while you hold the talk key, so you can speak to it.</string>
