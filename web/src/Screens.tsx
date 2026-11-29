@@ -4,12 +4,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Icon } from './icons';
 import { QuickBarBuilder } from './components/QuickBarBuilder';
+import { SandboxSideBody, type SandboxArtifact } from './components/SandboxCanvas';
 import { tr } from './lib/lang';
 import { onEvent } from './bridge';
 import type { Engine, EngineInfo, ChatSummary, Home, LocalAiStatus, QuickItem, Settings, Usage } from './bridge';
 import type { ChatMessage, LangCode, StepItem } from './types';
 
-export type PanelTab = 'usage' | 'steps' | 'chats' | 'home' | 'settings';
+export type PanelTab = 'usage' | 'steps' | 'chats' | 'home' | 'settings' | 'sandbox';
 type SettingsSubTab = 'general' | 'voice' | 'ai' | 'quick';
 
 const C = {
@@ -1616,6 +1617,7 @@ export const DesktopSidePanel: React.FC<{
   open: boolean;
   tab: PanelTab;
   settingsSub?: SettingsSubTab;
+  sandboxArtifact?: SandboxArtifact | null;
   engine: Engine;
   info: EngineInfo | null;
   messages: ChatMessage[];
@@ -1636,6 +1638,7 @@ export const DesktopSidePanel: React.FC<{
   open,
   tab,
   settingsSub = 'general',
+  sandboxArtifact = null,
   engine,
   info,
   messages,
@@ -1654,6 +1657,9 @@ export const DesktopSidePanel: React.FC<{
   onNewChat,
 }) => {
   const tabs: Array<{ id: PanelTab; label: string }> = [
+    ...(sandboxArtifact || tab === 'sandbox'
+      ? [{ id: 'sandbox' as PanelTab, label: tr(lang, 'Preview', 'Esikatselu') }]
+      : []),
     { id: 'usage', label: tr(lang, 'Usage', 'Käyttö') },
     { id: 'steps', label: tr(lang, 'Steps', 'Vaiheet') },
     { id: 'chats', label: tr(lang, 'Chats', 'Chatit') },
@@ -1663,10 +1669,17 @@ export const DesktopSidePanel: React.FC<{
 
   if (!open) return null;
 
+  const widthClass =
+    tab === 'sandbox'
+      ? 'md:w-[500px] lg:w-[560px]'
+      : 'md:w-[460px] lg:w-[500px]';
+
   return (
-    <aside className="fixed inset-0 z-40 md:static md:inset-auto md:w-[460px] lg:w-[500px] shrink-0 h-full flex flex-col bg-[#12141A] md:rounded-[18px] border border-[#1E222D] overflow-hidden orbi-slide-in shadow-2xl">
-      {/* Top Segmented Panel Tabs — matches the old Python desktop side panel */}
-      <div className="flex items-center gap-1 px-3 py-2.5 border-b border-[#1E222D] bg-[#0F1117] shrink-0">
+    <aside
+      className={`fixed inset-0 z-40 md:static md:inset-auto ${widthClass} shrink-0 h-full flex flex-col bg-[#12141A] md:rounded-[18px] border border-[#1E222D] overflow-hidden orbi-slide-in shadow-2xl`}
+    >
+      {/* Top Segmented Panel Tabs */}
+      <div className="flex items-center gap-1 px-3 py-2.5 border-b border-[#1E222D] bg-[#0F1117] shrink-0 overflow-x-auto">
         {tabs.map((t) => {
           const active = tab === t.id;
           return (
@@ -1674,7 +1687,7 @@ export const DesktopSidePanel: React.FC<{
               key={t.id}
               type="button"
               onClick={() => onSelectTab(t.id)}
-              className={`px-2.5 h-[30px] rounded-[11px] text-[12px] font-bold cursor-pointer transition-colors ${
+              className={`px-2.5 h-[30px] rounded-[11px] text-[12px] font-bold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
                 active
                   ? 'bg-[#1D2808] border border-[#B8FF00]/55 text-[#B8FF00]'
                   : 'border border-transparent text-[#969EAE] hover:bg-[#191C24] hover:text-[#F1F3F7]'
@@ -1684,19 +1697,24 @@ export const DesktopSidePanel: React.FC<{
             </button>
           );
         })}
-        <div className="flex-1" />
+        <div className="flex-1 min-w-[4px]" />
         <button
           type="button"
           onClick={onClose}
           title="Close (Esc)"
-          className="w-8 h-8 rounded-[10px] text-[#969EAE] hover:bg-[#191C24] hover:text-[#F1F3F7] flex items-center justify-center cursor-pointer text-[14px]"
+          className="w-8 h-8 rounded-[10px] text-[#969EAE] hover:bg-[#191C24] hover:text-[#F1F3F7] flex items-center justify-center cursor-pointer shrink-0 text-[14px]"
         >
           ✕
         </button>
       </div>
 
       {/* Scrollable Body */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-3.5 select-text">
+      <div
+        className={`flex-1 min-h-0 ${
+          tab === 'sandbox' ? 'p-3 flex flex-col overflow-hidden' : 'overflow-y-auto p-3.5'
+        } select-text`}
+      >
+        {tab === 'sandbox' && <SandboxSideBody artifact={sandboxArtifact} lang={lang} />}
         {tab === 'usage' && (
           <UsageBody engine={engine} lang={lang} info={info} messages={messages} onResetChat={onNewChat} />
         )}

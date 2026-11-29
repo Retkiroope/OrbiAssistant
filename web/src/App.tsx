@@ -4,9 +4,10 @@
 // Quick Bar, Talk Key capture, Pin on top, live timers, and permissions).
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { OrbiOrb } from './components/OrbiOrb';
-import { ChatView } from './components/ChatView';
+import { ChatView, RichMessageBody, providerBadgeColor } from './components/ChatView';
 import { InlineSteps } from './components/InlineSteps';
 import { SpeechReviewBar } from './components/SpeechReviewBar';
+import type { SandboxArtifact } from './components/SandboxCanvas';
 import { DesktopSidePanel, type PanelTab } from './Screens';
 import { Icon } from './icons';
 import { tr } from './lib/lang';
@@ -72,6 +73,7 @@ export const App: React.FC = () => {
   const [sideOpen, setSideOpen] = useState(false);
   const [sideTab, setSideTab] = useState<PanelTab>('settings');
   const [settingsSub, setSettingsSub] = useState<'general' | 'voice' | 'ai' | 'quick'>('general');
+  const [sandboxArtifact, setSandboxArtifact] = useState<SandboxArtifact | null>(null);
 
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [quick, setQuick] = useState<QuickItem[]>([]);
@@ -125,6 +127,12 @@ export const App: React.FC = () => {
     },
     [sideOpen, sideTab]
   );
+
+  const openSandboxSide = useCallback((artifact: SandboxArtifact) => {
+    setSandboxArtifact(artifact);
+    setSideTab('sandbox');
+    setSideOpen(true);
+  }, []);
 
   const addStep = useCallback((ev: StepEvent) => {
     setSteps((prev) => {
@@ -358,6 +366,11 @@ export const App: React.FC = () => {
     (want?: boolean) => {
       const next = typeof want === 'boolean' ? want : !compactPopup;
       setMenuOpen(false);
+      if (isPreview()) {
+        setCompactPopup(next);
+        setSideOpen(false);
+        return;
+      }
       if (isPopupWindow && !next) {
         void engine.current?.window('open_main');
         return;
@@ -418,6 +431,16 @@ export const App: React.FC = () => {
   const speakMessage = useCallback((text: string) => {
     void engine.current?.speak_text?.(text);
   }, []);
+
+  const askAi = useCallback(
+    (prompt: string) => {
+      const cleaned = prompt.trim();
+      if (!cleaned) return;
+      const forward = tr(lang, `Answer with AI: ${cleaned}`, `Vastaa tekoälyllä: ${cleaned}`);
+      void send(forward);
+    },
+    [lang, send]
+  );
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
@@ -470,40 +493,39 @@ export const App: React.FC = () => {
 
   const popupBorderHex =
     state === 'thinking'
-      ? '#D99416'
+      ? '#FFB020'
       : state === 'speaking'
         ? '#38BDF8'
         : state === 'error'
-          ? '#E14B5F'
-          : state === 'listening'
-            ? '#84CC16'
-            : '#2B3140';
+          ? '#FF5A6E'
+          : '#B8FF00';
 
-  const popupAccentBarClass =
+  const popupFrameBorderClass =
     state === 'thinking'
-      ? 'bg-[#FFB020]'
+      ? 'border-[#FFB020]/80'
       : state === 'speaking'
-        ? 'bg-[#38BDF8]'
+        ? 'border-[#38BDF8]/80'
         : state === 'error'
-          ? 'bg-[#FF5A6E]'
+          ? 'border-[#FF5A6E]/85'
           : state === 'listening'
-            ? 'bg-[#B8FF00]'
-            : 'bg-transparent';
+            ? 'border-[#B8FF00]/90'
+            : 'border-[#B8FF00]/45';
 
   const modelDotColor =
     info?.mode === 'local'
       ? 'text-[#B8FF00]'
-      : info && /lite|flash/i.test(info.modelLabel + info.modeName)
+      : info && /openrouter/i.test(info.modelLabel + info.modeName)
         ? 'text-[#38BDF8]'
-        : info && /api|free|openrouter/i.test(info.modelLabel + info.modeName)
+        : info && /claude|opus|sonnet|haiku/i.test(info.modelLabel + info.modeName)
           ? 'text-[#FFB020]'
           : 'text-[#B8FF00]';
 
   const popupMsgs = messages.slice(popupStartIdx);
   const latestAnswer = [...popupMsgs].reverse().find((m) => m.role === 'jarvis');
   const latestUser = [...popupMsgs].reverse().find((m) => m.role === 'user');
+  const hasSpeechReview = Boolean(reviewDraft && draft.trim());
   const hasPopupContent = Boolean(
-    latestAnswer || latestUser || busy || state !== 'idle' || (reviewDraft && draft.trim())
+    latestAnswer || latestUser || busy || state !== 'idle' || hasSpeechReview || timers.length > 0
   );
 
   // Sync crisp native Windows 11 DWM border color with Orbi's live state
@@ -596,18 +618,25 @@ export const App: React.FC = () => {
       </>
     );
 
-  // ==================== FLATTER, CRISP FLOATING POPUP (auto-rescales when text appears) ====================
+  // ==================== FLOATING POPUP (Android AssistChipOverlay polish) ====================
   if (compactPopup) {
-    const popupLiveTitle =
-      state === 'listening'
+    const popupLiveTitle = hasSpeechReview
+      ? tr(lang, 'Check before sending', 'Tarkista ennen lähetystä')
+      : state === 'listening'
         ? tr(lang, 'Listening…', 'Kuuntelen…')
         : state === 'thinking'
           ? tr(lang, 'Thinking…', 'Ajattelen…')
           : state === 'speaking'
-            ? tr(lang, 'Speaking', 'Puhun')
+            ? tr(lang, 'Speaking…', 'Puhun…')
             : state === 'error'
               ? tr(lang, 'Error', 'Virhe')
-              : tr(lang, 'Ready', 'Valmis');
+              : 'ORBI';
+
+    const popupTitleColor = hasSpeechReview
+      ? 'text-[#38BDF8]'
+      : state === 'idle'
+        ? 'text-[#F1F3F7] tracking-[1.2px]'
+        : stateColor;
 
     const startDrag = (e: React.MouseEvent) => {
       if (e.button !== 0) return;
@@ -615,34 +644,45 @@ export const App: React.FC = () => {
       void engine.current?.window('drag');
     };
 
-    return (
+    const popupCard = (
       <div
-        className="h-screen w-screen overflow-hidden bg-[#0A0B0E] text-[#F1F3F7] select-none flex flex-col relative"
+        className={`${
+          isPreview() ? 'w-full max-w-[440px] max-h-[82vh] shadow-2xl' : 'h-screen w-screen'
+        } overflow-hidden bg-[#0A0B0E] text-[#F1F3F7] select-none flex flex-col relative rounded-[18px] border-[1.5px] transition-colors duration-200 ${popupFrameBorderClass}`}
         data-clock={clock}
       >
-        {/* Razor-sharp 1.5px state accent hairline at top edge (never clips corners) */}
-        <div className={`h-[1.5px] w-full shrink-0 transition-colors duration-200 ${popupAccentBarClass}`} />
+        {/* Centered 36px x 4px drag pill at top */}
+        <div
+          onMouseDown={startDrag}
+          className="w-full pt-1.5 pb-0.5 flex justify-center shrink-0 cursor-grab active:cursor-grabbing"
+        >
+          <div className="w-[36px] h-[4px] rounded-full bg-[#2B3140]" />
+        </div>
 
-        <div className="flex-1 min-h-0 flex flex-col px-3 py-2.5 gap-2 relative">
-          {/* Slim flat draggable header row — exact same visuals & order as main app */}
+        <div className="flex-1 min-h-0 flex flex-col px-3 pt-1 pb-2.5 gap-2 relative">
+          {/* Draggable header row: Grip + 26px OrbiOrb + dynamic state title + Mute + Open Full App + Close */}
           <div
             ref={popupHeaderRef}
             onMouseDown={startDrag}
             title={tr(lang, 'Drag to move', 'Vedä siirtääksesi')}
             className="flex items-center gap-1.5 shrink-0 cursor-grab active:cursor-grabbing"
           >
+            <span className="text-[#646C7C] shrink-0 flex items-center" aria-hidden="true">
+              <Icon name="grip" size={14} />
+            </span>
+
             <div className="flex items-center gap-2 min-w-0">
               <OrbiOrb
                 state={state}
-                size={24}
+                size={26}
                 audioLevel={listening ? 0.65 : 0}
                 reducedMotion={false}
-                glowIntensity={0.95}
+                glowIntensity={1.0}
                 tooltip={talkHint}
                 onPress={() => void engine.current?.talk_start()}
                 onRelease={() => void engine.current?.talk_stop()}
               />
-              <span className={`text-[13.5px] font-extrabold tracking-tight truncate ${stateColor}`}>
+              <span className={`text-[13.5px] font-extrabold truncate ${popupTitleColor}`}>
                 {popupLiveTitle}
               </span>
             </div>
@@ -653,7 +693,7 @@ export const App: React.FC = () => {
               type="button"
               onClick={toggleMute}
               title={info?.muted ? tr(lang, 'Voice muted — click to unmute', 'Ääni pois — klikkaa päälle') : tr(lang, 'Voice on — click to mute', 'Ääni päällä')}
-              className={`w-[30px] h-[28px] rounded-[11px] border flex items-center justify-center cursor-pointer shrink-0 transition-colors ${
+              className={`w-[28px] h-[28px] rounded-[10px] border flex items-center justify-center cursor-pointer shrink-0 transition-colors ${
                 info?.muted
                   ? 'bg-[#2C1218] border-[#FF5A6E]/50 text-[#FF5A6E]'
                   : 'bg-[#191C24] border-[#2B3140] text-[#38BDF8] hover:border-[#38BDF8]/60'
@@ -666,47 +706,90 @@ export const App: React.FC = () => {
               type="button"
               onClick={() => toggleCompactPopup(false)}
               title={tr(lang, 'Open Full App', 'Avaa täysi ikkuna')}
-              className="h-[28px] px-2.5 rounded-[11px] bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00]/55 hover:text-[#B8FF00] text-[11.5px] font-bold text-[#969EAE] cursor-pointer shrink-0 whitespace-nowrap transition-colors"
+              aria-label={tr(lang, 'Open Full App', 'Avaa täysi ikkuna')}
+              className="w-[28px] h-[28px] rounded-[10px] bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00]/60 hover:text-[#B8FF00] text-[13px] font-bold text-[#969EAE] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
             >
-              {tr(lang, 'Open Full', 'Avaa')}
+              ↗
             </button>
 
             <button
               type="button"
               onClick={dismissCompactPopup}
               title={tr(lang, 'Close popup (×)', 'Sulje popup')}
-              className="w-[28px] h-[28px] rounded-[11px] bg-[#191C24] border border-[#2B3140] hover:border-[#FF5A6E]/70 hover:text-[#FF5A6E] text-[13px] font-bold text-[#969EAE] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+              aria-label={tr(lang, 'Close', 'Sulje')}
+              className="w-[28px] h-[28px] rounded-[10px] bg-[#191C24] border border-[#2B3140] hover:border-[#FF5A6E]/70 hover:text-[#FF5A6E] text-[14px] font-bold text-[#969EAE] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
             >
               ×
             </button>
           </div>
 
-          {/* Auto-expanding response stream — hidden completely when idle so popup stays flat */}
+          {/* Auto-expanding response stream */}
           {hasPopupContent && (
-            <div className="flex-1 min-h-0 overflow-y-auto pr-0.5 select-text">
+            <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden pr-0.5 select-text">
               <div ref={popupBodyInnerRef} className="flex flex-col gap-2 py-0.5">
+                {/* Active Countdown Timers inside Popup */}
+                {timers.length > 0 && (
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {timers.map((t, i) => {
+                      const left = Math.max(0, t.remaining - Math.floor((clock - t.at) / 1000));
+                      const isAction = Boolean(t.is_action);
+                      return (
+                        <span
+                          key={`pt${i}`}
+                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 h-[25px] text-[11px] font-mono font-bold whitespace-nowrap tabular-nums border ${
+                            isAction
+                              ? 'bg-[#2B2009] border-[#FFB020]/50 text-[#FFB020]'
+                              : 'bg-[#1D2808] border-[#B8FF00]/45 text-[#B8FF00]'
+                          }`}
+                        >
+                          <span>{isAction ? '⚡' : '⏱'}</span>
+                          <span>
+                            {t.label ? `${t.label} ` : ''}
+                            {mmss(left)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => void cancelTimer(t.label)}
+                            title={tr(lang, 'Cancel timer', 'Peruuta ajastin')}
+                            className="ml-0.5 w-3.5 h-3.5 rounded-full hover:bg-black/30 flex items-center justify-center text-[11px] leading-none cursor-pointer"
+                          >
+                            ×
+                          </button>
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+
                 {latestUser && (
-                  <div className="self-end max-w-[88%] bg-[#1D2808] border border-[#B8FF00]/38 rounded-[18px] rounded-br-[5px] px-3.5 py-1.5 text-[13px] text-[#F1F3F7] leading-snug">
+                  <div className="self-end max-w-[88%] bg-[#1D2808] border border-[#B8FF00]/38 rounded-[18px] rounded-br-[5px] px-3.5 py-1.5 text-[13px] text-[#F1F3F7] leading-snug break-words">
                     {latestUser.text}
                   </div>
                 )}
 
-                <InlineSteps lang={lang} state={state} status={status} steps={steps} busy={busy} inChat compact />
+                {/* Compact auto-scrolling Live Steps feed inside popup */}
+                <InlineSteps lang={lang} state={state} status={status} steps={steps} busy={busy} popupFeed />
 
                 {latestAnswer && (
-                  <div className="bg-[#12141A] border border-[#1E222D] rounded-[18px] rounded-bl-[5px] px-3.5 py-2.5 flex flex-col gap-1.5">
-                    <div className="text-[13.5px] text-[#F1F3F7] whitespace-pre-wrap leading-[1.55] break-words">
-                      {latestAnswer.text}
-                    </div>
-                    <div className="flex items-center justify-between pt-1 border-t border-[#1E222D] gap-2">
-                      <span className="text-[10.5px] text-[#646C7C] truncate">{latestAnswer.model || 'Orbi'}</span>
-                      <div className="flex items-center gap-2.5 shrink-0">
+                  <div className="bg-[#12141A] border border-[#1E222D] rounded-[18px] rounded-bl-[5px] px-3.5 py-2.5 flex flex-col gap-1.5 min-w-0">
+                    <RichMessageBody text={latestAnswer.text} msgId={latestAnswer.id} lang={lang} compact />
+                    <div className="flex items-center justify-between pt-1.5 border-t border-[#1E222D] gap-2">
+                      <span
+                        className={`inline-flex items-center gap-1.5 text-[10.5px] font-semibold truncate ${providerBadgeColor(
+                          latestAnswer.model || ''
+                        )}`}
+                      >
+                        <span className="w-[5px] h-[5px] rounded-full bg-current shrink-0" aria-hidden="true" />
+                        {latestAnswer.model || 'Orbi'}
+                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
                         <button
                           type="button"
                           onClick={() => speakMessage(latestAnswer.text)}
-                          className="text-[11px] font-semibold text-[#969EAE] hover:text-[#38BDF8] cursor-pointer whitespace-nowrap"
+                          className="text-[11px] font-semibold text-[#969EAE] hover:text-[#38BDF8] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                         >
-                          {tr(lang, 'Speak', 'Puhu')}
+                          <Icon name="volume" size={11} />
+                          <span>{tr(lang, 'Speak', 'Puhu')}</span>
                         </button>
                         <button
                           type="button"
@@ -715,16 +798,17 @@ export const App: React.FC = () => {
                             setCopiedPopup(true);
                             window.setTimeout(() => setCopiedPopup(false), 1200);
                           }}
-                          className="text-[11px] font-semibold text-[#969EAE] hover:text-[#B8FF00] cursor-pointer whitespace-nowrap"
+                          className="text-[11px] font-semibold text-[#969EAE] hover:text-[#B8FF00] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                         >
-                          {copiedPopup ? tr(lang, 'Copied ✓', 'Kopioitu ✓') : tr(lang, 'Copy', 'Kopioi')}
+                          <Icon name={copiedPopup ? 'check' : 'copy'} size={11} />
+                          <span>{copiedPopup ? tr(lang, 'Copied', 'Kopioitu') : tr(lang, 'Copy', 'Kopioi')}</span>
                         </button>
                       </div>
                     </div>
                   </div>
                 )}
 
-                {reviewDraft && draft.trim() && (
+                {hasSpeechReview && reviewDraft && (
                   <SpeechReviewBar
                     lang={lang}
                     text={draft}
@@ -748,18 +832,18 @@ export const App: React.FC = () => {
                 {latestAnswer && (
                   <div className="flex items-center justify-between gap-2 px-0.5 pt-0.5">
                     {popupSaved ? (
-                      <>
-                        <span className="text-[11px] font-medium text-[#B8FF00] truncate">
-                          {tr(lang, 'Saved · continues here', 'Tallennettu · jatkaa tätä')}
+                      <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-[#1D2808]/80 border border-[#B8FF00]/40">
+                        <span className="text-[11px] font-semibold text-[#B8FF00] whitespace-nowrap">
+                          {tr(lang, 'Saved · continuing chat', 'Tallennettu · jatkuu')}
                         </span>
                         <button
                           type="button"
                           onClick={() => void detachPopupChat()}
-                          className="h-[24px] px-2.5 rounded-full bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00] text-[10.5px] font-semibold text-[#F1F3F7] cursor-pointer whitespace-nowrap shrink-0"
+                          className="text-[10.5px] font-bold text-[#F1F3F7] hover:text-[#B8FF00] pl-2 border-l border-[#B8FF00]/30 cursor-pointer whitespace-nowrap"
                         >
                           {tr(lang, 'New', 'Uusi')}
                         </button>
-                      </>
+                      </div>
                     ) : (
                       <>
                         <button
@@ -780,10 +864,9 @@ export const App: React.FC = () => {
             </div>
           )}
 
-          {/* Spacer pushes composer cleanly to bottom when model menu expands window */}
           {!hasPopupContent && <div className="flex-1" />}
 
-          {/* Unified Composer Card — exact same visuals & object order as main app */}
+          {/* Unified Composer Card */}
           <div
             ref={popupFooterRef}
             className="bg-[#12141A] border border-[#2B3140] focus-within:border-[#B8FF00]/65 rounded-[18px] px-3 pt-2 pb-2 flex flex-col gap-1.5 shrink-0 transition-colors"
@@ -807,7 +890,6 @@ export const App: React.FC = () => {
             />
 
             <div className="flex items-center gap-1.5">
-              {/* Model pill bubble inside bottom-left of composer (opens upwards) */}
               <div className="relative min-w-0">
                 <button
                   type="button"
@@ -886,6 +968,16 @@ export const App: React.FC = () => {
         </div>
       </div>
     );
+
+    if (isPreview()) {
+      return (
+        <div className="h-screen w-screen bg-[#050608] flex items-center justify-center p-4">
+          {popupCard}
+        </div>
+      );
+    }
+
+    return popupCard;
   }
 
   // ==================== CLEAN ANDROID EMPTY-CHAT HERO ====================
@@ -1159,6 +1251,8 @@ export const App: React.FC = () => {
             scrollKey={`${steps.length}-${busy ? 1 : 0}-${state}`}
             onOpenSavedTrace={() => openPanel('steps')}
             onSpeakMessage={speakMessage}
+            onAskAi={askAi}
+            onOpenSandboxSide={openSandboxSide}
           />
         </main>
 
@@ -1317,6 +1411,7 @@ export const App: React.FC = () => {
           open={sideOpen}
           tab={sideTab}
           settingsSub={settingsSub}
+          sandboxArtifact={sandboxArtifact}
           engine={engine.current}
           info={info}
           messages={messages}

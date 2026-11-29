@@ -234,23 +234,167 @@ function makeFake(): Engine {
     { id: 'demo2', title: '26.11 09:15  ·  What is on my calendar', started: '', count: 2 },
   ];
   let timer = 0;
+  let fakeTimers: TimerInfo[] = [];
   const emitInfo = () => dispatch({ type: 'info', ...info });
+
+  const DEMO_SNAKE = `Here is a playable **Neon Snake** mini-game inside Orbi's isolated sandbox, along with the controls:
+
+| Key | Action |
+| --- | --- |
+| Arrow keys / WASD | Steer snake |
+| Space | Pause or restart |
+
+\`\`\`html
+<!doctype html>
+<html>
+<head>
+<title>Orbi Neon Snake</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #0A0B0E; color: #F1F3F7; font-family: system-ui, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; gap: 10px; user-select: none; }
+  .bar { display: flex; align-items: center; gap: 16px; font-size: 13px; color: #969EAE; }
+  .score { color: #B8FF00; font-weight: 700; font-family: monospace; }
+  canvas { background: #12141A; border: 1.5px solid #2B3140; border-radius: 12px; display: block; }
+  button { background: #1D2808; color: #B8FF00; border: 1px solid rgba(184,255,0,.45); border-radius: 8px; padding: 4px 12px; font-size: 12px; font-weight: 700; cursor: pointer; }
+  button:hover { border-color: #B8FF00; }
+</style>
+</head>
+<body>
+  <div class="bar"><span>Score: <span id="sc" class="score">0</span></span><button id="rst">Restart</button></div>
+  <canvas id="c" width="280" height="240"></canvas>
+  <script>
+    const c = document.getElementById('c'), ctx = c.getContext('2d'), sc = document.getElementById('sc');
+    const G = 20, W = c.width / G, H = c.height / G;
+    let snake, dir, food, score, alive;
+    function reset() {
+      snake = [{x: 6, y: 6}, {x: 5, y: 6}, {x: 4, y: 6}];
+      dir = {x: 1, y: 0}; score = 0; alive = true;
+      food = {x: 10, y: 6}; sc.textContent = '0';
+    }
+    function spawn() {
+      food = {x: Math.floor(Math.random() * W), y: Math.floor(Math.random() * H)};
+    }
+    window.addEventListener('keydown', (e) => {
+      const m = {ArrowUp:[0,-1],w:[0,-1],ArrowDown:[0,1],s:[0,1],ArrowLeft:[-1,0],a:[-1,0],ArrowRight:[1,0],d:[1,0]};
+      if (e.code === 'Space' && !alive) return reset();
+      const d = m[e.key];
+      if (d && (d[0] !== -dir.x || d[1] !== -dir.y)) { dir = {x: d[0], y: d[1]}; e.preventDefault(); }
+    });
+    document.getElementById('rst').onclick = reset;
+    reset();
+    setInterval(() => {
+      if (alive) {
+        const h = {x: (snake[0].x + dir.x + W) % W, y: (snake[0].y + dir.y + H) % H};
+        if (snake.some((s) => s.x === h.x && s.y === h.y)) { alive = false; }
+        else {
+          snake.unshift(h);
+          if (h.x === food.x && h.y === food.y) { score += 10; sc.textContent = String(score); spawn(); }
+          else snake.pop();
+        }
+      }
+      ctx.fillStyle = '#12141A'; ctx.fillRect(0, 0, c.width, c.height);
+      ctx.fillStyle = '#FF5A6E'; ctx.beginPath(); ctx.arc(food.x*G+G/2, food.y*G+G/2, 6, 0, Math.PI*2); ctx.fill();
+      snake.forEach((s, i) => {
+        ctx.fillStyle = i === 0 ? '#B8FF00' : 'rgba(184,255,0,0.68)';
+        ctx.fillRect(s.x*G+2, s.y*G+2, G-4, G-4);
+      });
+      if (!alive) {
+        ctx.fillStyle = 'rgba(10,11,14,0.72)'; ctx.fillRect(0, 0, c.width, c.height);
+        ctx.fillStyle = '#FFB020'; ctx.font = 'bold 16px sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText('Game Over — Press Space', c.width/2, c.height/2);
+      }
+    }, 130);
+  </script>
+</body>
+</html>
+\`\`\``;
+
+  const DEMO_SVG = `Here is a live SVG architecture diagram rendered in the sandbox:
+
+\`\`\`svg
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 180">
+  <title>Orbi Pipeline</title>
+  <rect width="420" height="180" rx="14" fill="#12141A" stroke="#2B3140" />
+  <rect x="24" y="64" width="102" height="52" rx="12" fill="#1D2808" stroke="#B8FF00" />
+  <text x="75" y="95" text-anchor="middle" fill="#B8FF00" font-size="13" font-weight="700" font-family="sans-serif">Voice / Chat</text>
+  <rect x="159" y="64" width="102" height="52" rx="12" fill="#191C24" stroke="#FFB020" />
+  <text x="210" y="95" text-anchor="middle" fill="#FFB020" font-size="13" font-weight="700" font-family="sans-serif">Orbi Core</text>
+  <rect x="294" y="64" width="102" height="52" rx="12" fill="#0B2230" stroke="#38BDF8" />
+  <text x="345" y="95" text-anchor="middle" fill="#38BDF8" font-size="13" font-weight="700" font-family="sans-serif">Tools &amp; AI</text>
+  <path d="M126 90h33M261 90h33" stroke="#969EAE" stroke-width="2" stroke-linecap="round" />
+</svg>
+\`\`\``;
+
   return {
     async start() {
-      return { ...info, messages: [{ role: 'note', text: 'Preview mode: this is a fake engine. In the Orbi window the real Python engine answers.', ts: nowTs() }] };
+      return {
+        ...info,
+        quick: fakeQuick,
+        timers: fakeTimers,
+        messages: [{ role: 'note', text: 'Preview mode: this is a fake engine. In the Orbi window the real Python engine answers.', ts: nowTs() }],
+      };
     },
     async info() { return { ...info }; },
     async send(text) {
       dispatch({ type: 'message', role: 'user', text, ts: nowTs() });
+      const low = text.trim().toLowerCase();
+      if (/^(volume\s+(up|down)|play\s+pause|toggle\s+lights)$/.test(low)) {
+        later(140, () => {
+          dispatch({
+            type: 'message',
+            role: 'jarvis',
+            text: `Executed **${text}** instantly via Orbi Tools.`,
+            model: 'orbi:tools',
+            modelLabel: 'Orbi Tools',
+            ts: nowTs(),
+          });
+        });
+        return true;
+      }
+      if (low.includes('timer')) {
+        fakeTimers = [...fakeTimers, { label: 'Preview', remaining: 300 }];
+        later(160, () => {
+          dispatch({ type: 'timer', kind: 'start', data: 'Preview', timers: [...fakeTimers] });
+          dispatch({
+            type: 'message',
+            role: 'jarvis',
+            text: 'Timer set for **5 minutes**.',
+            model: 'orbi:tools',
+            modelLabel: 'Orbi Tools',
+            ts: nowTs(),
+          });
+        });
+        return true;
+      }
       info.busy = true;
       dispatch({ type: 'state', state: 'thinking', status: info.modelLabel });
-      const steps = ['Reading the request', 'Running a tool'];
-      steps.forEach((desc, i) => later(300 + i * 500, () => dispatch({ type: 'step', event: { type: 'start', desc, time: Date.now() / 1000 } })));
-      timer = later(1500, () => {
-        dispatch({ type: 'step', event: { type: 'done', desc: 'Completed', duration: 1.2 } });
-        dispatch({ type: 'message', role: 'jarvis', text: `You said: **${text}**\n\nThis is a preview answer.`, model: 'pro:' + info.model, modelLabel: info.modelLabel, ts: nowTs() });
+      const demoSteps: Array<{ name: string; desc: string; detail: string; cmd?: string }> = [
+        { name: 'read_file', desc: 'Reading workspace context', detail: 'Inspecting prompt intent and layout constraints' },
+        { name: 'run_command', desc: 'Preparing response artifacts', detail: 'Formatting Markdown and runnable preview', cmd: 'orbi --format-preview' },
+      ];
+      demoSteps.forEach((s, i) =>
+        later(260 + i * 450, () =>
+          dispatch({ type: 'step', event: { type: 'start', name: s.name, desc: s.desc, detail: s.detail, cmd: s.cmd, time: Date.now() / 1000 } })
+        )
+      );
+      timer = later(1300, () => {
+        dispatch({ type: 'step', event: { type: 'done', desc: 'Completed', duration: 0.6, result: 'Ready' } });
+        const replyText = /snake|game|html|canvas|demo|preview/.test(low)
+          ? DEMO_SNAKE
+          : /svg|diagram/.test(low)
+            ? DEMO_SVG
+            : `You said: **${text}**\n\n- Try typing \`snake\` to launch a playable HTML Canvas preview\n- Try typing \`svg\` to inspect a live SVG diagram\n- Try clicking **+ 5m** to test active timers`;
+        dispatch({
+          type: 'message',
+          role: 'jarvis',
+          text: replyText,
+          thinking: 'Evaluated the request and composed a structured Tactile Nocturne response.',
+          model: 'pro:' + info.model,
+          modelLabel: info.modelLabel,
+          ts: nowTs(),
+        });
         dispatch({ type: 'state', state: 'speaking', status: '' });
-        later(900, () => { info.busy = false; dispatch({ type: 'state', state: 'idle', status: '' }); });
+        later(850, () => { info.busy = false; dispatch({ type: 'state', state: 'idle', status: '' }); });
       });
       return true;
     },
@@ -337,8 +481,12 @@ function makeFake(): Engine {
     async home_control() { return 'ok'; },
     async home_discover() { return { ok: true, text: '192.168.1.50' }; },
     async home_pair() { return { ok: true, text: 'Paired (preview)' }; },
-    async timers() { return []; },
-    async cancel_timer() { return []; },
+    async timers() { return [...fakeTimers]; },
+    async cancel_timer(label) {
+      fakeTimers = label ? fakeTimers.filter((t) => t.label !== label) : [];
+      dispatch({ type: 'timer', kind: 'cancel', data: label || '', timers: [...fakeTimers] });
+      return [...fakeTimers];
+    },
     async speak_text() { return true; },
     async remove_queued() { return []; },
     async save_popup_chat() { return true; },

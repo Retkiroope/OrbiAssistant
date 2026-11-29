@@ -23,12 +23,11 @@ const STATE_RGB: Record<OrbState, [number, number, number]> = {
 };
 
 /**
- * OrbiCoreCanvas — exact port of Android's OrbiCoreCanvas.kt:
- *   1. Soft ambient outer radial bloom
- *   2. Audio-reactive RMS ripple ring (listening / speaking)
- *   3. Precision outer containment ring (0.72 * radius)
- *   4. Rotating 110° rounded amber orbital arc (thinking)
- *   5. Luminous off-center radial-gradient inner core (white -> primary -> deep primary)
+ * OrbiCoreCanvas — faithful port of Android's OrbiCoreCanvas.kt:
+ *   - Idle / Ready: calm breathing electric-lime radial bloom + outer containment ring
+ *   - Listening: concentric audio-reactive ripple rings pulsing in electric lime
+ *   - Thinking: smooth rotating warm-amber orbital sweep arc with luminous tip
+ *   - Speaking: undulating luminous cyan dual voice rings
  */
 export const OrbiOrb: React.FC<OrbiOrbProps> = ({
   state,
@@ -56,6 +55,11 @@ export const OrbiOrb: React.FC<OrbiOrbProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    const mediaReduce =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        : false;
+
     let rafId = 0;
     let lastTime = performance.now();
     let t = 0;
@@ -70,17 +74,23 @@ export const OrbiOrb: React.FC<OrbiOrbProps> = ({
       lastTime = now;
       t += dt;
 
-      const { state: curState, audioLevel: rawLvl, reducedMotion: rm, glowIntensity: glow, interactive: isInter } =
-        propsRef.current;
+      const {
+        state: curState,
+        audioLevel: rawLvl,
+        reducedMotion: rmProp,
+        glowIntensity: glow,
+        interactive: isInter,
+      } = propsRef.current;
+      const rm = rmProp || mediaReduce;
 
-      const targetLvl = curState === 'listening' ? Math.max(0, Math.min(1, rawLvl)) : 0;
-      level += (targetLvl - level) * (1 - Math.exp(-dt / 0.045));
+      const targetLvl = curState === 'listening' ? Math.max(0.18, Math.min(1, rawLvl)) : 0;
+      level += (targetLvl - level) * (1 - Math.exp(-dt / 0.05));
 
       if (!rm) {
         orbitDeg = (orbitDeg + 257 * dt) % 360;
       }
 
-      const targetScale = !isInter ? 1.0 : pressedRef.current ? 0.93 : hoveredRef.current ? 1.04 : 1.0;
+      const targetScale = !isInter ? 1.0 : pressedRef.current ? 0.92 : hoveredRef.current ? 1.045 : 1.0;
       const stiffness = 240;
       const damping = 2 * Math.sqrt(stiffness) * 0.82;
       const accel = (targetScale - scale) * stiffness - scaleVel * damping;
@@ -88,7 +98,6 @@ export const OrbiOrb: React.FC<OrbiOrbProps> = ({
       scale += scaleVel * dt;
 
       const tgt = STATE_RGB[curState];
-      // Smooth ~260ms color transition
       const kCol = 1 - Math.exp(-dt / 0.085);
       rgb[0] += (tgt[0] - rgb[0]) * kCol;
       rgb[1] += (tgt[1] - rgb[1]) * kCol;
@@ -113,72 +122,114 @@ export const OrbiOrb: React.FC<OrbiOrbProps> = ({
       const b = Math.round(rgb[2]);
       const rgba = (a: number) => `rgba(${r}, ${g}, ${b}, ${Math.max(0, Math.min(1, a)).toFixed(3)})`;
 
-      // READY: calm 1800ms breathing radial core (0.90x–1.04x)
-      const breathe = rm ? 1.0 : 0.97 + 0.07 * Math.sin(t * ((Math.PI * 2) / 1.8));
-      const speakWave =
+      // Calm 2.0s breathing wave for idle/ready
+      const breathe = rm ? 1.0 : 0.965 + 0.055 * Math.sin(t * ((Math.PI * 2) / 2.0));
+      const speakWaveA =
         curState === 'speaking' && !rm
-          ? 0.06 * Math.abs(Math.sin(t * 7.2)) * Math.abs(Math.sin(t * 2.5 + 0.8))
+          ? 0.065 * Math.abs(Math.sin(t * 6.8)) * Math.abs(Math.sin(t * 2.3 + 0.6))
+          : 0;
+      const speakWaveB =
+        curState === 'speaking' && !rm
+          ? 0.055 * Math.abs(Math.sin(t * 4.9 + 1.4)) * Math.abs(Math.cos(t * 2.1))
           : 0;
       const clampedGlow = Math.max(0.4, Math.min(1.4, glow));
 
-      // 1. Soft outer ambient glow bloom (22% on READY)
-      const glowRadius = baseR * (curState === 'listening' ? 1.02 : 0.96);
-      const glowAlpha = (curState === 'idle' ? 0.22 : 0.36) * clampedGlow;
+      // 1. Soft ambient radial bloom
+      const glowRadius = baseR * (curState === 'listening' ? 1.02 : curState === 'idle' ? 0.94 * breathe : 0.98);
+      const glowAlpha = (curState === 'idle' ? 0.24 : 0.38) * clampedGlow;
       const bloom = ctx.createRadialGradient(cx, cy, 0, cx, cy, glowRadius);
       bloom.addColorStop(0.0, rgba(glowAlpha));
-      bloom.addColorStop(0.55, rgba(glowAlpha * 0.32));
+      bloom.addColorStop(0.52, rgba(glowAlpha * 0.34));
       bloom.addColorStop(1.0, rgba(0));
       ctx.fillStyle = bloom;
       ctx.beginPath();
       ctx.arc(cx, cy, glowRadius, 0, Math.PI * 2);
       ctx.fill();
 
-      // 2. Audio-reactive ripple ring (listening / speaking)
-      if ((curState === 'listening' || curState === 'speaking') && !rm) {
-        const amp = curState === 'listening' ? 0.1 + level * 0.2 : 0.1 + speakWave * 1.6;
-        const rippleR = Math.min(baseR * 0.94, baseR * (0.64 + amp * 0.32));
-        ctx.strokeStyle = rgba(0.42 * clampedGlow);
-        ctx.lineWidth = Math.max(1.5 * dpr, baseR * 0.045);
+      // 2a. Listening: concentric audio-reactive expanding ripple rings
+      if (curState === 'listening' && !rm) {
+        const ringCount = 2;
+        for (let i = 0; i < ringCount; i++) {
+          const phase = (t * 0.85 + i / ringCount) % 1;
+          const expand = 0.56 + phase * (0.36 + level * 0.08);
+          const alpha = (1 - phase) * (0.48 + level * 0.28) * clampedGlow;
+          ctx.strokeStyle = rgba(alpha);
+          ctx.lineWidth = Math.max(1.25 * dpr, baseR * (0.048 * (1 - phase * 0.45)));
+          ctx.beginPath();
+          ctx.arc(cx, cy, Math.min(baseR * 0.96, baseR * expand), 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+
+      // 2b. Speaking: dual undulating luminous cyan voice rings
+      if (curState === 'speaking' && !rm) {
+        const outerVoiceR = Math.min(baseR * 0.95, baseR * (0.76 + speakWaveA * 2.1));
+        const midVoiceR = Math.min(baseR * 0.88, baseR * (0.64 + speakWaveB * 1.9));
+        ctx.strokeStyle = rgba(0.32 * clampedGlow);
+        ctx.lineWidth = Math.max(1.2 * dpr, baseR * 0.04);
         ctx.beginPath();
-        ctx.arc(cx, cy, rippleR, 0, Math.PI * 2);
+        ctx.arc(cx, cy, outerVoiceR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = rgba(0.55 * clampedGlow);
+        ctx.lineWidth = Math.max(1.4 * dpr, baseR * 0.048);
+        ctx.beginPath();
+        ctx.arc(cx, cy, midVoiceR, 0, Math.PI * 2);
         ctx.stroke();
       }
 
-      // 3. Precision outer containment ring (72% radius; dimmed in THINKING so the 110° sweep pops)
+      // 3. Precision outer containment ring (72% radius)
       const ringR = baseR * 0.72;
-      const ringStroke = Math.max(1.4 * dpr, baseR * 0.075);
-      const ringAlpha = curState === 'thinking' ? 0.28 : curState === 'idle' ? 0.62 : 0.85;
+      const ringStroke = Math.max(1.4 * dpr, baseR * 0.072);
+      const ringAlpha = curState === 'thinking' ? 0.24 : curState === 'idle' ? 0.62 : 0.86;
       ctx.strokeStyle = rgba(ringAlpha);
       ctx.lineWidth = ringStroke;
       ctx.beginPath();
       ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
       ctx.stroke();
 
-      // 4. Thinking orbital arc (110° rounded arc, 1400ms linear rotation)
+      // 4. Thinking: smooth rotating warm-amber orbital sweep arc + secondary counter-trail
       if (curState === 'thinking') {
         const startRad = ((orbitDeg - 90) * Math.PI) / 180;
-        const sweepRad = (110 * Math.PI) / 180;
+        const sweepRad = (118 * Math.PI) / 180;
+        ctx.strokeStyle = rgba(0.32);
+        ctx.lineWidth = Math.max(1.5 * dpr, baseR * 0.075);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(cx, cy, ringR, startRad - 0.5, startRad + sweepRad);
+        ctx.stroke();
+
         ctx.strokeStyle = rgba(0.98);
-        ctx.lineWidth = Math.max(1.8 * dpr, baseR * 0.095);
+        ctx.lineWidth = Math.max(1.9 * dpr, baseR * 0.095);
         ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.arc(cx, cy, ringR, startRad, startRad + sweepRad);
         ctx.stroke();
+
+        // Bright leading bead at the tip of the orbital sweep
+        const tipX = cx + Math.cos(startRad + sweepRad) * ringR;
+        const tipY = cy + Math.sin(startRad + sweepRad) * ringR;
+        ctx.fillStyle = 'rgba(255, 252, 235, 0.95)';
+        ctx.beginPath();
+        ctx.arc(tipX, tipY, Math.max(1.1 * dpr, baseR * 0.042), 0, Math.PI * 2);
+        ctx.fill();
       }
 
       // 5. Luminous off-center radial inner core
       const coreScale =
         curState === 'listening'
-          ? 0.48 + level * 0.16
+          ? 0.47 + level * 0.14 + (rm ? 0 : 0.025 * Math.sin(t * 9))
           : curState === 'speaking'
-            ? 0.48 + speakWave * 1.2
-            : 0.46 * breathe;
+            ? 0.47 + (speakWaveA + speakWaveB) * 0.95
+            : curState === 'error'
+              ? 0.46 + (rm ? 0 : 0.03 * Math.sin(t * 8))
+              : 0.46 * breathe;
       const coreR = Math.max(2 * dpr, baseR * coreScale);
       const offX = cx - coreR * 0.25;
       const offY = cy - coreR * 0.25;
       const coreGrad = ctx.createRadialGradient(offX, offY, 0, cx, cy, coreR * 1.45);
-      coreGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0.94)');
-      coreGrad.addColorStop(0.45, rgba(0.95));
+      coreGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0.95)');
+      coreGrad.addColorStop(0.45, rgba(0.96));
       coreGrad.addColorStop(1.0, rgba(0.55));
       ctx.fillStyle = coreGrad;
       ctx.beginPath();
