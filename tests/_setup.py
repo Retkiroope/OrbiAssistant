@@ -8,8 +8,11 @@ from pathlib import Path
 from unittest import mock
 
 HERE = Path(__file__).resolve().parent.parent
+ENGINE = HERE / "engine"
+if str(ENGINE) not in sys.path:
+    sys.path.insert(0, str(ENGINE))
 if str(HERE) not in sys.path:
-    sys.path.insert(0, str(HERE))
+    sys.path.insert(1, str(HERE))
 if not hasattr(ctypes, "windll"):           # lets the tests run off Windows too (cloud checks)
     ctypes.windll = mock.MagicMock()
 

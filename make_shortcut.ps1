@@ -7,8 +7,7 @@
 param([string]$StartMenuDir = "", [string]$Name = "Orbi", [string]$AppIdOverride = "", [switch]$Web)
 $ErrorActionPreference = "Stop"
 $dir    = Split-Path -Parent $MyInvocation.MyCommand.Path
-$exeName = if ($Web) { "OrbiWeb.exe" } else { "Orbi.exe" }
-if ($Web -and $Name -eq "Orbi") { $Name = "OrbiWeb" }
+$exeName = "Orbi.exe"
 $exe    = Join-Path $dir $exeName
 $icon   = Join-Path $dir "icon.ico"
 $appId  = "Orbi.Assistant"

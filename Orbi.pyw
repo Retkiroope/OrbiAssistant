@@ -1,27 +1,41 @@
+"""Start Orbi (WebView2 desktop app).
+
+Needs:  pip install pywebview   (once).
+Run with --debug to enable WebView2 dev tools (right-click -> Inspect).
+"""
 import os
 import sys
 import traceback
 
-os.chdir(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.getcwd())
+ROOT = os.path.dirname(os.path.abspath(__file__))
+os.chdir(ROOT)
+ENGINE = os.path.join(ROOT, "engine")
+if ENGINE not in sys.path:
+    sys.path.insert(0, ENGINE)
+if ROOT not in sys.path:
+    sys.path.insert(1, ROOT)
 
-import edition       # full or free edition: different Windows names, so both can be installed
+import edition
 
 try:
     import ctypes
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(edition.APP_ID)
-    # held while Orbi runs: Game Multitool's Orbi card checks it to show RUNNING
     _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
     _k32.CreateMutexW.restype = ctypes.c_void_p
     _mutex = _k32.CreateMutexW(None, False, f"Local\\{edition.TAG}.App.Running")
+    if ctypes.get_last_error() == 183:      # ERROR_ALREADY_EXISTS: Orbi is already open
+        ctypes.windll.user32.MessageBoxW(None, "Orbi is already running.", "Orbi", 0x40)
+        sys.exit(0)
+except SystemExit:
+    raise
 except Exception:
     pass
 
 try:
-    from app import run
+    from orbi_web import run
     run()
 except Exception:
-    with open("error.txt", "w", encoding="utf-8") as f:
+    with open(os.path.join(ROOT, "error.txt"), "w", encoding="utf-8") as f:
         traceback.print_exc(file=f)
     if sys.stderr is not None:
         traceback.print_exc()
