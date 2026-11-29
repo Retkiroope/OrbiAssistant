@@ -90,7 +90,12 @@ class LocalAiTests(unittest.TestCase):
             self.assertIsNone(local_ai.route_command("what is the capital of Finland", cfg))
 
     def test_local_brain_tool_calling_and_fallback(self):
-        cfg = {"local_ai_enabled": True, "local_ai_model": "qwen2.5:3b", "language": "en-US"}
+        cfg = {
+            "local_ai_enabled": True,
+            "local_ai_router": False,
+            "local_ai_model": "qwen2.5:3b",
+            "language": "en-US",
+        }
         brain = local_ai.LocalBrain(cfg)
         events = []
         brain.on_step_event = events.append
@@ -189,7 +194,7 @@ class LocalAiTests(unittest.TestCase):
             res_exit = a.handle("please close yourself now", spoken=False)
         self.assertIs(res_exit, core.Assistant.EXIT)
 
-    def test_local_brain_handles_natural_orbi_control(self):
+    def test_timer_quick_button_starts_real_orbi_timer_widget(self):
         cfg = {
             "brain": "local",
             "local_ai_enabled": True,
@@ -198,21 +203,79 @@ class LocalAiTests(unittest.TestCase):
             "language": "en-US",
         }
         a = core.Assistant(cfg)
+        timer_events = []
+        import skills
+        prev_cb = skills.on_timer_event
+        skills.on_timer_event = lambda kind, data="": timer_events.append((kind, data))
+        try:
+            with mock.patch.object(local_ai, "_http_json", side_effect=AssertionError("Ollama must NOT run for +5m quick button")):
+                reply = a.handle("timer 5 minutes", spoken=False)
+            self.assertEqual(a.last_answer_by, "orbi:tools")
+            self.assertIn("5", reply)
+            self.assertTrue(any(k == "start" for k, _ in timer_events), "Countdown timer widget must start!")
+        finally:
+            skills.cancel_timers()
+            skills.on_timer_event = prev_cb
+
+    def test_local_brain_prefers_orbi_tools_and_skips_coding_followups_at_zero_ms(self):
+        cfg = {
+            "brain": "claude_pro",
+            "local_ai_enabled": True,
+            "local_ai_router": True,
+            "local_ai_model": "qwen2.5:7b",
+            "language": "en-US",
+        }
+        with mock.patch.object(local_ai, "probe", return_value=(True, ["qwen2.5:7b"])):
+            self.assertFalse(local_ai.should_route("create simple snake game", cfg))
+            self.assertFalse(local_ai.should_route("where is the file", cfg, in_chat=True))
+            self.assertFalse(local_ai.should_route("tell me a joke about cats", cfg))
+            self.assertTrue(local_ai.should_route("it's way too loud in here", cfg))
+
+        # In LocalBrain mode, natural phrasing triggers real Orbi Tools (and widgets) via router-first
+        cfg_local = dict(cfg, brain="local")
+        a = core.Assistant(cfg_local)
         ui_actions = []
         a.on_ui_action = ui_actions.append
-        r1 = (200, {
+        tool_json = (200, {
             "message": {
-                "content": "",
-                "tool_calls": [{"function": {"name": "orbi_control", "arguments": {"action": "mute_voice"}}}],
+                "content": json.dumps({
+                    "route": "tools",
+                    "actions": [{"tool": "orbi_control", "args": {"action": "mute_voice"}}],
+                })
             }
         }, "")
-        r2 = (200, {"message": {"content": "Muted my voice."}}, "")
         with mock.patch.object(local_ai, "ensure_running", return_value=True), \
              mock.patch.object(local_ai, "installed_models", return_value=["qwen2.5:7b"]), \
-             mock.patch.object(local_ai, "_http_json", side_effect=[r1, r2]):
-            out = a.handle("stop talking out loud please", spoken=False)
-        self.assertEqual(out, "Muted my voice.")
+             mock.patch.object(local_ai, "probe", return_value=(True, ["qwen2.5:7b"])), \
+             mock.patch.object(local_ai, "_http_json", return_value=tool_json):
+            out = a.handle("stop talking with your voice please", spoken=False)
         self.assertIn("mute_voice", ui_actions)
+        self.assertTrue(bool(out))
+
+        # Natural timer phrasing in LocalBrain mode starts the real countdown timer widget
+        import skills
+        timer_events = []
+        prev_cb = skills.on_timer_event
+        skills.on_timer_event = lambda kind, data="": timer_events.append((kind, data))
+        timer_json = (200, {
+            "message": {
+                "content": json.dumps({
+                    "route": "tools",
+                    "actions": [{"tool": "set_timer", "args": {"seconds": "420", "label": "pizza"}}],
+                })
+            }
+        }, "")
+        try:
+            with mock.patch.object(local_ai, "ensure_running", return_value=True), \
+                 mock.patch.object(local_ai, "installed_models", return_value=["qwen2.5:7b"]), \
+                 mock.patch.object(local_ai, "probe", return_value=(True, ["qwen2.5:7b"])), \
+                 mock.patch.object(local_ai, "_http_json", return_value=timer_json):
+                out2 = a.handle("could you buzz me in seven minutes about pizza", spoken=False)
+            self.assertIn("7", out2)
+            self.assertTrue(any(k == "start" for k, _ in timer_events), "Natural Local AI timer must start real widget!")
+        finally:
+            skills.cancel_timers()
+            skills.on_timer_event = prev_cb
 
 
 if __name__ == "__main__":

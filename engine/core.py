@@ -435,6 +435,10 @@ class Assistant:
         save_config(self.cfg)
         if not has_key(mode):
             return self.missing_key_text(mode)
+        if mode == "local":
+            import local_ai
+            if local_ai.is_ready_mode(self.cfg):
+                return t("Now using Local AI.", "Nyt käytössä paikallinen AI.")
         return t(f"Now using {NAMES[mode]}.", f"Nyt käytössä {NAMES[mode]}.")
 
     def set_language(self, code: str) -> str:
@@ -621,7 +625,11 @@ class Assistant:
 
         # Tier 2: Smart Local AI understanding for natural / colloquial PC & Orbi commands (0 cloud tokens)
         import local_ai
-        if self.mode != "local" and local_ai.should_route(text, self.cfg):
+        active_brain = self.brains.get(self.mode)
+        in_cloud_chat = self.mode != "local" and bool(
+            self.seed or (active_brain is not None and getattr(active_brain, "messages", None))
+        )
+        if self.mode != "local" and local_ai.should_route(text, self.cfg, in_chat=in_cloud_chat):
             route_status, routed = local_ai.route_command_ex(
                 text,
                 self.cfg,
@@ -630,6 +638,7 @@ class Assistant:
                 on_step=self.on_step,
                 on_step_event=self.on_step_event,
                 on_tool=self.on_tool,
+                in_chat=in_cloud_chat,
             )
             if route_status == "exit":
                 return self.EXIT

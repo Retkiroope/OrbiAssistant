@@ -81,14 +81,44 @@ ROUTER_TOOLS = (
     "ui_action",
 )
 
-# Prompts clearly meant for coding/research/writing skip the smart router immediately (0 ms delay)
+# Prompts clearly meant for coding/creation/research/writing/files skip the smart router immediately (0 ms delay)
 _SKIP_ROUTER_RE = re.compile(
-    r"\b(code|python|javascript|typescript|react|html|css|sql|regex|debug|refactor|function|class|"
-    r"compile|error|exception|stack\s*trace|git|github|commit|build\s+a|create\s+a\s+(?:game|app|website|script)|"
-    r"write\s+(?:an?\s+)?(?:essay|story|email|letter|poem|code|script|article|report)|"
-    r"explain\s+(?:how|why|what)|summarize|translate|compare|difference\s+between|"
-    r"what\s+is\s+(?:a|an|the)\s+(?!time|date|volume|weather|ip|clipboard|battery|cpu|ram|disk|storage)|"
-    r"koodaa|koodi|korjaa\s+bugi|selitä|käännä|kirjoita\s+(?:tarina|sähköposti|artikkeli|koodi))\b",
+    r"\b(code|coding|python|javascript|typescript|react|html|css|sql|regex|debug|refactor|function|class|"
+    r"compile|error|exception|stack\s*trace|git|github|commit|project|repo|repository|"
+    r"file|files|snake|game|website|webpage|script|program|algorithm|"
+    r"build\s+(?:a|an|me|the)?|create\s+(?:a|an|me|the)?|generate\s+(?:a|an|me|the)?|"
+    r"write\s+(?:an?\s+)?(?:essay|story|email|letter|poem|code|script|article|report|function|class)|"
+    r"explain|summarize|translate|compare|difference\s+between|fix\s+(?:the|this|my)|"
+    r"what\s+is\s+(?:a|an|the)\s+(?!time|date|volume|ip|clipboard|battery|cpu|ram|disk|storage)|"
+    r"koodaa|koodi|peli|tiedosto|tiedostot|korjaa\s+bugi|selitä|käännä|kirjoita\s+(?:tarina|sähköposti|artikkeli|koodi))\b",
+    re.I,
+)
+
+# 0-ms positive-intent gate: only wake up local Ollama router when the message actually hints at a PC / Orbi / home tool
+_LOCAL_CMD_HINT_RE = re.compile(
+    r"\b(loud|louder|quiet|quieter|volume|sound|audio|mute|unmute|music|song|track|pause|resume|skip|next|prev|previous|stop|"
+    r"youtube|spotify|vlc|chrome|firefox|edge|brave|discord|steam|notepad|calculator|calc|browser|explorer|terminal|cmd|powershell|vscode|whatsapp|telegram|slack|teams|outlook|word|excel|"
+    r"timer|timers|alarm|remind|countdown|minutes?|mins?|seconds?|secs?|hours?|hrs?|"
+    r"open|launch|start|close|kill|quit|exit|minimize|maximize|restore|focus|desktop|window|windows|folder|downloads|documents|pictures|videos|"
+    r"screenshot|screen\s*shot|clipboard|copy|paste|recycle\s*bin|lock|sleep|shutdown|shut\s*down|restart|reboot|"
+    r"battery|cpu|ram|disk|storage|memory|time|date|google|search|ahk|autohotkey|"
+    r"light|lights|lamp|lamps|dim|bright|brighten|brightness|dark|ikea|tradfri|"
+    r"remember|forget|recall|note|notes|"
+    r"orbi|settings|chats|usage|steps|pin|unpin|popup|voice|finnish|english|switch|new\s+chat|fresh\s+chat|"
+    r"kovaa|kovemmalle|hiljemmalle|hiljaa|ääni|äänenvoimakkuus|volyymi|mykist\w*|musiikki|biisi|tauko|seuraava|edellinen|"
+    r"ajastin\w*|muistuta|minuut\w*|sekunt\w*|tunt\w*|"
+    r"avaa|sulje|käynnistä|pienennä|suurenna|palauta|työpöytä|ikkuna|kansio|lataukset|kuvat|videot|"
+    r"kuvakaappaus|leikepöytä|roskakori|lukitse|lepotila|sammuta|akku|levytila|kello|päivä|googlaa|hae|"
+    r"valo\w*|lamppu\w*|himmen\w*|kirkast\w*|pimeä|"
+    r"muista|unohda|muistiinpano\w*|"
+    r"asetukset|keskustelut|käyttö|vaiheet|kiinnitä|irrota|pikaikkuna|suome\w*|englanti\w*|vaihda|uusi\s+keskustelu)\b",
+    re.I,
+)
+
+# Conversational follow-ups during an active cloud AI chat must stay with the active cloud model (0 ms)
+_FOLLOWUP_RE = re.compile(
+    r"^\s*(where|why|how|who|when|which|did\s+you|does|is\s+it|are\s+they|can\s+you\s+explain|tell\s+me\s+more|show\s+me|what\s+did)\b"
+    r"|\b(where\s+is|fix\s+it|run\s+it|change\s+it|update\s+it|save\s+it|send\s+it|make\s+it\s+(?:better|faster|bigger|smaller|simpler))\b",
     re.I,
 )
 
@@ -667,7 +697,22 @@ def delete_model(model: str) -> tuple[bool, str]:
 
 
 # ------------------------------------------------------------------ Smart Local Command Router
-def should_route(text: str, cfg: dict | None = None) -> bool:
+def _has_local_cmd_hint(text: str, cfg: dict | None = None) -> bool:
+    """Fast 0-ms positive-intent check: True only if message hints at an Orbi Tool or custom app/site."""
+    if _LOCAL_CMD_HINT_RE.search(text):
+        return True
+    low = text.lower()
+    c = cfg or {}
+    for bucket in (c.get("app_aliases"), c.get("apps"), c.get("website_aliases")):
+        if isinstance(bucket, dict):
+            for k in bucket.keys():
+                ks = str(k or "").strip().lower()
+                if len(ks) >= 2 and ks in low:
+                    return True
+    return False
+
+
+def should_route(text: str, cfg: dict | None = None, in_chat: bool = False) -> bool:
     """Fast 0-ms gate deciding if a message is worth sending to the local smart router."""
     if not router_enabled(cfg):
         return False
@@ -675,6 +720,10 @@ def should_route(text: str, cfg: dict | None = None) -> bool:
     if not s or "\n" in s or len(s) > 220 or len(s.split()) > 32:
         return False
     if _SKIP_ROUTER_RE.search(s):
+        return False
+    if in_chat and _FOLLOWUP_RE.search(s):
+        return False
+    if not _has_local_cmd_hint(s, cfg):
         return False
     running, avail = probe(timeout=0.35, use_cache=True)
     if not running:
@@ -801,7 +850,13 @@ _UI_ACTION_REPLIES: dict[str, tuple[str, str]] = {
 }
 
 
-def _execute_orbi_control(args: dict, cfg: dict, ui_action=None, assistant=None) -> tuple[str | None, bool]:
+def _execute_orbi_control(
+    args: dict,
+    cfg: dict,
+    ui_action=None,
+    assistant=None,
+    source_text: str = "",
+) -> tuple[str | None, bool]:
     """Execute a command targeting Orbi itself. Returns (reply_text, is_exit)."""
     act = str((args or {}).get("action") or "").strip().lower().replace("-", "_").replace(" ", "_")
     val = str((args or {}).get("value") or (args or {}).get("mode") or (args or {}).get("language") or "").strip()
@@ -830,6 +885,19 @@ def _execute_orbi_control(args: dict, cfg: dict, ui_action=None, assistant=None)
         target = _MODE_ALIASES.get(val.lower(), "")
         if not target:
             return None, False
+        # Never allow a hallucinated mode switch mid-conversation unless user explicitly asked to switch/use a model
+        if source_text:
+            low_src = source_text.lower()
+            explicit = any(
+                w in low_src
+                for w in (
+                    "switch", "change", "use ", "mode", "model", "vaihda", "käytä", "tila", "malli",
+                    "gemini", "claude", "opus", "sonnet", "haiku", "antigravity", "agy", "openrouter",
+                    "opencode", "local", "ollama", "orbi tools",
+                )
+            )
+            if not explicit:
+                return None, False
         import core
         allowed = set(core.allowed_modes(cfg)) | {"local"}
         if target not in allowed:
@@ -850,23 +918,39 @@ def _execute_orbi_control(args: dict, cfg: dict, ui_action=None, assistant=None)
     return None, False
 
 
-def _execute_router_action(tool: str, args: dict, cfg: dict, ui_action=None, assistant=None) -> tuple[str | None, bool]:
+def _coerce_tool_args(args: dict) -> dict:
+    clean_args = dict(args) if isinstance(args, dict) else {}
+    for int_k in ("seconds", "seconds_left", "level", "brightness"):
+        if int_k in clean_args and isinstance(clean_args[int_k], (str, float)):
+            try:
+                clean_args[int_k] = int(round(float(str(clean_args[int_k]).strip())))
+            except ValueError:
+                pass
+    return clean_args
+
+
+def _execute_router_action(
+    tool: str,
+    args: dict,
+    cfg: dict,
+    ui_action=None,
+    assistant=None,
+    source_text: str = "",
+) -> tuple[str | None, bool]:
     """Execute one whitelisted router tool safely. Returns (output_text, is_exit)."""
     if tool not in ROUTER_TOOLS:
         return None, False
     if tool == "ikea_lights" and edition.SIMPLE:
         return None, False
     if tool in ("orbi_control", "ui_action"):
-        return _execute_orbi_control(args, cfg, ui_action=ui_action, assistant=assistant)
+        return _execute_orbi_control(args, cfg, ui_action=ui_action, assistant=assistant, source_text=source_text)
     if tool not in skills.TOOLS:
         return None, False
-    clean_args = dict(args) if isinstance(args, dict) else {}
-    for int_k in ("seconds", "seconds_left", "level", "brightness"):
-        if int_k in clean_args and isinstance(clean_args[int_k], str):
-            try:
-                clean_args[int_k] = int(float(clean_args[int_k].strip()))
-            except ValueError:
-                pass
+    clean_args = _coerce_tool_args(args)
+    if tool == "open_folder" and not str(clean_args.get("folder") or "").strip():
+        return None, False
+    if tool in ("open_app", "close_app") and not str(clean_args.get("name") or "").strip():
+        return None, False
     return skills.run_tool(tool, clean_args), False
 
 
@@ -878,17 +962,19 @@ def route_command_ex(
     on_step=None,
     on_step_event=None,
     on_tool=None,
+    in_chat: bool = False,
+    timeout: float = 4.5,
 ) -> tuple[str, str | None]:
-    """Use the local Ollama model to execute PC & Orbi commands directly instead of hard-coded fast_commands.
+    """Use the local Ollama model to execute PC & Orbi tools for natural phrasing.
 
     Returns (status, reply):
-      - ("skip", None): smart local routing is off, Ollama not ready, or message is long/coding.
-      - ("error", None): Ollama failed or returned invalid JSON (caller may fall back to fast_commands).
-      - ("ai", None): Local AI deliberately decided this belongs to the cloud AI (skip fast_commands).
+      - ("skip", None): smart local routing is off, Ollama not ready, or message doesn't match PC/Orbi command hints.
+      - ("error", None): Ollama timed out/failed or returned invalid JSON.
+      - ("ai", None): Local AI deliberately decided this belongs to conversational AI (no Orbi tool needed).
       - ("exit", None): Local AI executed orbi_control(action="exit").
-      - ("handled", reply): Local AI executed 1..4 tools and produced a reply.
+      - ("handled", reply): Local AI executed 1..4 Orbi Tools and produced a reply.
     """
-    if not should_route(text, cfg):
+    if not should_route(text, cfg, in_chat=in_chat):
         return "skip", None
     model = selected_model(cfg)
     payload = {
@@ -896,14 +982,14 @@ def route_command_ex(
         "stream": False,
         "format": "json",
         "keep_alive": "10m",
-        "options": {"temperature": 0.0, "num_predict": 240},
+        "options": {"temperature": 0.0, "num_predict": 120},
         "messages": [
             {"role": "system", "content": _router_system_prompt(cfg)},
             {"role": "user", "content": text.strip()},
         ],
     }
     try:
-        code, data, _ = _http_json("POST", f"{OLLAMA_HOST}/api/chat", payload, timeout=12.0)
+        code, data, _ = _http_json("POST", f"{OLLAMA_HOST}/api/chat", payload, timeout=timeout)
         if code != 200:
             return "error", None
         content = (data.get("message") or {}).get("content") or ""
@@ -947,7 +1033,9 @@ def route_command_ex(
         box = {"exit": False}
 
         def _run_one(n=tname, a=targs, b=box):
-            res_text, is_exit = _execute_router_action(n, a, cfg, ui_action=ui_action, assistant=assistant)
+            res_text, is_exit = _execute_router_action(
+                n, a, cfg, ui_action=ui_action, assistant=assistant, source_text=text
+            )
             b["exit"] = is_exit
             return res_text or ""
 
@@ -1083,8 +1171,13 @@ class LocalBrain:
         )
         return (
             base
-            + "\nYou also have the orbi_control tool to control Orbi directly (open Settings/Chats/Usage/Steps/Home, "
-            "mute/unmute voice, pin/popup/minimize Orbi, start a new chat, switch language EN/FI, switch AI mode, or exit Orbi)."
+            + "\nCRITICAL RULE FOR ORBI TOOLS: Whenever an Orbi Tool exists for the user's request "
+            "(set_timer, cancel_timers, get_timers, set_volume, media_control, open_app, close_app, "
+            "open_website, play_on_youtube, open_folder, take_screenshot, system_status, ikea_lights, "
+            "clipboard, show_desktop, window_action, power, remember/recall/forget, or orbi_control), "
+            "you MUST call that tool to perform the action! NEVER pretend or claim in plain text that you "
+            "set a timer, changed volume, opened an app, or ran an action without actually calling the tool. "
+            "Only answer directly in plain text when no Orbi Tool applies."
         )
 
     def _call_ollama(self, payload: dict) -> dict:
@@ -1122,6 +1215,27 @@ class LocalBrain:
         self.messages.append({"role": "user", "content": tag + text})
         if len(self.messages) > 20:
             self.messages = self.messages[-20:]
+
+        # Orbi-Tools-first: if the request matches an Orbi Tool hint (timer, volume, lights, apps, Orbi control),
+        # try the strict JSON tool router first so Local AI reliably runs real Orbi Tools (and real widgets)
+        # instead of hallucinating "Timer set!" in plain text. If no tool applies, continue with LocalBrain chat.
+        if router_enabled(self.cfg) and _has_local_cmd_hint(text, self.cfg) and not _SKIP_ROUTER_RE.search(text):
+            r_status, r_out = route_command_ex(
+                text,
+                self.cfg,
+                ui_action=self.on_ui_action,
+                assistant=self.assistant,
+                on_step=self.on_step,
+                on_step_event=self.on_step_event,
+                on_tool=self.on_tool,
+                timeout=15.0,
+            )
+            if r_status == "exit":
+                self.exit_requested = True
+                return ""
+            if r_status == "handled" and r_out:
+                self.messages.append({"role": "assistant", "content": r_out})
+                return r_out
 
         tools = _ollama_tools()
         convo: list[dict] = [{"role": "system", "content": self._system_prompt(model)}] + list(self.messages)
@@ -1187,7 +1301,11 @@ class LocalBrain:
 
                     def _run_orbi(a=targs, b=box):
                         out_txt, is_exit = _execute_orbi_control(
-                            a, self.cfg, ui_action=self.on_ui_action, assistant=self.assistant
+                            a,
+                            self.cfg,
+                            ui_action=self.on_ui_action,
+                            assistant=self.assistant,
+                            source_text=text,
                         )
                         b["exit"] = is_exit
                         return out_txt or "Could not perform Orbi action."
@@ -1197,11 +1315,12 @@ class LocalBrain:
                         self.exit_requested = True
                         return ""
                 elif tname in skills.TOOLS:
+                    clean_args = _coerce_tool_args(targs)
                     res = step_text.run_api_tool_step(
                         self,
                         tname,
-                        targs,
-                        lambda n=tname, a=targs: skills.run_tool(n, a),
+                        clean_args,
+                        lambda n=tname, a=clean_args: skills.run_tool(n, a),
                     )
                 else:
                     res = f"Unknown tool: {tname}"
