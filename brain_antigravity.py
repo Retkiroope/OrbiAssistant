@@ -582,7 +582,7 @@ class AntigravityBrain:
                         else:
                             continue_shown = True
                         if live_desc and getattr(self, "on_step_event", None):
-                            self.on_step_event({"type": "start", "name": t_name, "desc": live_desc, "cmd": _extract_cmd_str(t_name, t_params), "time": time.time()})
+                            self.on_step_event({"type": "start", "name": t_name, "desc": live_desc, "cmd": _extract_cmd_str(t_name, t_params), "detail": step_text.describe_detail(t_name, t_params), "time": time.time()})
                         name = (_tool_name(s) or stype).lower()
                         shown = ("web_search" if "web" in name or "url" in name else
                                  "edit_file" if any(h in name for h in EDIT_HINTS) else

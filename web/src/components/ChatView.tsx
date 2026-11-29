@@ -79,6 +79,8 @@ const ThoughtProcessAccordion: React.FC<{
   onOpenSide?: () => void;
 }> = ({ thinking, steps = [], lang, onOpenSide }) => {
   const [open, setOpen] = useState(false);
+  const [openStepIds, setOpenStepIds] = useState<Record<string, boolean>>({});
+  const toggleStep = (id: string) => setOpenStepIds((prev) => ({ ...prev, [id]: !prev[id] }));
   const thinkParas = thinking ? thinking.split(/\n\n+/).filter((s) => s.trim()).length : 0;
   const totalCount = steps.length > 0 ? steps.length : Math.max(1, thinkParas);
   const totalDur = steps.reduce((acc, s) => acc + (s.duration || 0), 0);
@@ -134,33 +136,81 @@ const ThoughtProcessAccordion: React.FC<{
       </div>
 
       {open && (
-        <div className="border-t border-[#1E222D] bg-[#0F1117] px-3 py-2 flex flex-col gap-2 max-h-[260px] overflow-y-auto orbi-fade-in">
+        <div className="border-t border-[#1E222D] bg-[#0F1117] px-2.5 py-2 flex flex-col gap-2 max-h-[280px] overflow-y-auto orbi-fade-in">
           {steps.length > 0 && (
-            <div className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-1">
               {steps.map((s, idx) => {
                 const isErr = s.status === 'error';
+                const sid = s.id || String(idx);
+                const hasInfo = Boolean(s.detail || s.result || s.cmd);
+                const isOpen = hasInfo && Boolean(openStepIds[sid]);
+                const showCmd = Boolean(s.cmd && (!s.detail || !s.detail.includes(s.cmd)));
                 return (
-                  <div key={s.id || idx} className="flex items-start gap-2 text-[12px] leading-snug">
-                    <span
-                      className={`w-[16px] h-[16px] rounded-full flex items-center justify-center text-[9.5px] font-extrabold shrink-0 mt-0.5 ${
-                        isErr ? 'text-[#FF5A6E] bg-[#FF5A6E]/15' : 'text-[#B8FF00] bg-[#B8FF00]/15'
+                  <div
+                    key={sid}
+                    className={`rounded-[9px] transition-colors ${
+                      hasInfo ? 'hover:bg-[#161923]' : ''
+                    } ${isOpen ? 'bg-[#141721]' : ''}`}
+                  >
+                    <button
+                      type="button"
+                      disabled={!hasInfo}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (hasInfo) toggleStep(sid);
+                      }}
+                      className={`w-full flex items-start gap-2 px-1.5 py-1 text-[12px] leading-snug text-left ${
+                        hasInfo ? 'cursor-pointer' : 'cursor-default'
                       }`}
                     >
-                      {isErr ? '✕' : '✓'}
-                    </span>
-                    <div className="flex-1 min-w-0">
-                      <div className="text-[#D6DCE8] font-medium whitespace-pre-wrap break-words">
-                        <span className="font-mono text-[10.5px] text-[#646C7C] mr-1">{idx + 1}.</span>
-                        {s.desc}
-                      </div>
-                      {s.cmd && (
-                        <div className="font-mono text-[10.5px] text-[#646C7C] whitespace-pre-wrap break-all mt-0.5">{s.cmd}</div>
-                      )}
-                    </div>
-                    {s.duration > 0 && (
-                      <span className="font-mono text-[10.5px] text-[#646C7C] tabular-nums shrink-0">
-                        {s.duration.toFixed(1)}s
+                      <span
+                        className={`w-[16px] h-[16px] rounded-full flex items-center justify-center text-[9.5px] font-extrabold shrink-0 mt-0.5 ${
+                          isErr ? 'text-[#FF5A6E] bg-[#FF5A6E]/15' : 'text-[#B8FF00] bg-[#B8FF00]/15'
+                        }`}
+                      >
+                        {isErr ? '✕' : '✓'}
                       </span>
+                      <div className="flex-1 min-w-0">
+                        <div className="text-[#D6DCE8] font-medium whitespace-pre-wrap break-words">
+                          <span className="font-mono text-[10.5px] text-[#646C7C] mr-1">{idx + 1}.</span>
+                          {s.desc}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0 mt-0.5">
+                        {s.duration > 0 && (
+                          <span className="font-mono text-[10.5px] text-[#646C7C] tabular-nums">
+                            {s.duration.toFixed(1)}s
+                          </span>
+                        )}
+                        {hasInfo && (
+                          <span className="text-[9.5px] text-[#646C7C]" aria-hidden="true">
+                            {isOpen ? '▴' : '▾'}
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                    {isOpen && (
+                      <div className="ml-6 mr-1.5 mb-1.5 px-2.5 py-1.5 rounded-[8px] bg-[#0B0D12] border border-[#1E222D] flex flex-col gap-1 orbi-fade-in">
+                        {s.detail && (
+                          <div className="text-[11.5px] text-[#CFD5E2] whitespace-pre-wrap break-words leading-relaxed">
+                            {s.detail}
+                          </div>
+                        )}
+                        {showCmd && (
+                          <div className="font-mono text-[10.5px] text-[#969EAE] whitespace-pre-wrap break-all">
+                            {s.cmd}
+                          </div>
+                        )}
+                        {s.result && (
+                          <div
+                            className={`text-[11px] whitespace-pre-wrap break-words pt-1 border-t border-[#1E222D] ${
+                              isErr ? 'text-[#FF5A6E]' : 'text-[#B8FF00]/90'
+                            }`}
+                          >
+                            {s.result}
+                          </div>
+                        )}
+                      </div>
                     )}
                   </div>
                 );

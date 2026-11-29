@@ -39,6 +39,7 @@ export const InlineSteps: React.FC<InlineStepsProps> = ({
   onOpenSidePanel,
 }) => {
   const [expanded, setExpanded] = useState(false);
+  const [openStepIds, setOpenStepIds] = useState<Record<string, boolean>>({});
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [justFinished, setJustFinished] = useState(false);
@@ -111,7 +112,7 @@ export const InlineSteps: React.FC<InlineStepsProps> = ({
 
   const elapsedSec = startedAt ? Math.max(0, Math.floor((nowMs - startedAt) / 1000)) : 0;
   const totalDur = steps.reduce((acc, s) => acc + (s.duration || 0), 0);
-  const running = [...steps].reverse().find((s) => s.status === 'running') ?? steps[steps.length - 1];
+  const running = [...steps].reverse().find((s) => s.status === 'running');
   const visualState: OrbState = justFinished ? 'idle' : state;
   const palette = STATE_STYLES[visualState] ?? STATE_STYLES.thinking;
   const canExpand = steps.length > 0;
@@ -131,57 +132,105 @@ export const InlineSteps: React.FC<InlineStepsProps> = ({
     ? defaultLabel
     : (running && state === 'thinking' ? running.desc : '') || status || defaultLabel;
 
+  const toggleStep = (id: string) => setOpenStepIds((prev) => ({ ...prev, [id]: !prev[id] }));
+
   const renderStepsList = () => (
     <div
       ref={listRef}
       className={`${
         inChat
           ? compact
-            ? 'max-h-[150px]'
-            : 'max-h-[240px]'
+            ? 'max-h-[160px]'
+            : 'max-h-[260px]'
           : compact
-            ? 'max-w-full max-h-[115px]'
-            : 'max-w-[520px] max-h-[190px]'
-      } overflow-y-auto px-3 py-2 flex flex-col gap-1.5 orbi-fade-in ${
+            ? 'max-w-full max-h-[125px]'
+            : 'max-w-[520px] max-h-[220px]'
+      } overflow-y-auto px-2.5 py-2 flex flex-col gap-1 orbi-fade-in ${
         inChat ? 'border-t border-[#1E222D] bg-[#0F1117]' : 'w-full bg-[#12141A] border border-[#1E222D] rounded-[14px] shadow-xl'
       }`}
     >
       {steps.map((s, idx) => {
         const isRun = s.status === 'running';
         const isErr = s.status === 'error';
-        const isLastActive = idx === steps.length - 1 && (isRun || busy);
+        const isLastActive = isRun;
         const rowColor = isLastActive
           ? palette.text
           : isErr
             ? 'text-[#FF5A6E]'
-            : 'text-[#969EAE]';
+            : 'text-[#C2C8D6]';
         const liveSec = isRun && s.startedAt ? Math.max(0, (nowMs - s.startedAt) / 1000) : s.duration;
+        const hasInfo = Boolean(s.detail || s.result || s.cmd);
+        const isOpen = hasInfo && Boolean(openStepIds[s.id]);
+        const showCmd = Boolean(s.cmd && (!s.detail || !s.detail.includes(s.cmd)));
         return (
-          <div key={s.id} className="flex items-start gap-2 text-[12px] leading-snug">
-            <span
-              className={`w-[16px] h-[16px] rounded-full flex items-center justify-center text-[9.5px] font-extrabold shrink-0 mt-0.5 ${
-                isRun
-                  ? 'text-[#FFB020] bg-[#FFB020]/15 orbi-dot-pulse'
-                  : isErr
-                    ? 'text-[#FF5A6E] bg-[#FF5A6E]/15'
-                    : 'text-[#B8FF00] bg-[#B8FF00]/15'
+          <div
+            key={s.id}
+            className={`rounded-[9px] transition-colors ${
+              hasInfo ? 'hover:bg-[#161923]' : ''
+            } ${isOpen ? 'bg-[#141721]' : ''}`}
+          >
+            <button
+              type="button"
+              disabled={!hasInfo}
+              onClick={() => {
+                if (hasInfo) toggleStep(s.id);
+              }}
+              className={`w-full flex items-start gap-2 px-1.5 py-1 text-[12px] leading-snug text-left ${
+                hasInfo ? 'cursor-pointer' : 'cursor-default'
               }`}
             >
-              {isRun ? '●' : isErr ? '✕' : '✓'}
-            </span>
-            <div className="flex-1 min-w-0">
-              <div className={`${rowColor} ${isLastActive ? 'font-semibold' : 'font-normal'} whitespace-pre-wrap break-words`}>
-                <span className="font-mono text-[10.5px] text-[#646C7C] mr-1">{idx + 1}.</span>
-                {s.desc}
-              </div>
-              {s.cmd && (
-                <div className="font-mono text-[10.5px] text-[#646C7C] whitespace-pre-wrap break-all mt-0.5">{s.cmd}</div>
-              )}
-            </div>
-            {liveSec > 0 && (
-              <span className={`font-mono text-[10.5px] tabular-nums shrink-0 ${isRun ? 'text-[#FFB020]' : 'text-[#646C7C]'}`}>
-                {liveSec.toFixed(1)}s
+              <span
+                className={`w-[16px] h-[16px] rounded-full flex items-center justify-center text-[9.5px] font-extrabold shrink-0 mt-0.5 ${
+                  isRun
+                    ? 'text-[#FFB020] bg-[#FFB020]/15 orbi-dot-pulse'
+                    : isErr
+                      ? 'text-[#FF5A6E] bg-[#FF5A6E]/15'
+                      : 'text-[#B8FF00] bg-[#B8FF00]/15'
+                }`}
+              >
+                {isRun ? '●' : isErr ? '✕' : '✓'}
               </span>
+              <div className="flex-1 min-w-0">
+                <div className={`${rowColor} ${isLastActive ? 'font-semibold' : 'font-normal'} whitespace-pre-wrap break-words`}>
+                  <span className="font-mono text-[10.5px] text-[#646C7C] mr-1">{idx + 1}.</span>
+                  {s.desc}
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0 mt-0.5">
+                {liveSec > 0 && (
+                  <span className={`font-mono text-[10.5px] tabular-nums ${isRun ? 'text-[#FFB020]' : 'text-[#646C7C]'}`}>
+                    {liveSec.toFixed(1)}s
+                  </span>
+                )}
+                {hasInfo && (
+                  <span className="text-[9.5px] text-[#646C7C]" aria-hidden="true">
+                    {isOpen ? '▴' : '▾'}
+                  </span>
+                )}
+              </div>
+            </button>
+            {isOpen && (
+              <div className="ml-6 mr-1.5 mb-1.5 px-2.5 py-1.5 rounded-[8px] bg-[#0B0D12] border border-[#1E222D] flex flex-col gap-1 orbi-fade-in">
+                {s.detail && (
+                  <div className="text-[11.5px] text-[#CFD5E2] whitespace-pre-wrap break-words leading-relaxed">
+                    {s.detail}
+                  </div>
+                )}
+                {showCmd && (
+                  <div className="font-mono text-[10.5px] text-[#969EAE] whitespace-pre-wrap break-all">
+                    {s.cmd}
+                  </div>
+                )}
+                {s.result && (
+                  <div
+                    className={`text-[11px] whitespace-pre-wrap break-words pt-1 border-t border-[#1E222D] ${
+                      isErr ? 'text-[#FF5A6E]' : 'text-[#B8FF00]/90'
+                    }`}
+                  >
+                    {s.result}
+                  </div>
+                )}
+              </div>
             )}
           </div>
         );

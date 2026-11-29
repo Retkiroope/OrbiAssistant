@@ -743,11 +743,15 @@ const ChatsBody: React.FC<{ engine: Engine; lang: LangCode; onOpen: (id: string)
 
 // ------------------------------------------------------------------ Steps Body
 const StepsBody: React.FC<{ lang: LangCode; steps: StepItem[] }> = ({ lang, steps }) => {
+  const [openIds, setOpenIds] = useState<Record<string, boolean>>({});
+  const toggleStep = (id: string) => setOpenIds((prev) => ({ ...prev, [id]: !prev[id] }));
+
   const text = steps
-    .map(
-      (s, i) =>
-        `${i + 1}. ${s.desc}${s.cmd ? ` [${s.cmd}]` : ''} (${s.status}${s.duration ? `, ${s.duration.toFixed(1)}s` : ''})`
-    )
+    .map((s, i) => {
+      const head = `${i + 1}. ${s.desc}${s.cmd ? ` [${s.cmd}]` : ''} (${s.status}${s.duration ? `, ${s.duration.toFixed(1)}s` : ''})`;
+      const extra = [s.detail, s.result ? `Result: ${s.result}` : ''].filter(Boolean).join('\n   ');
+      return extra ? `${head}\n   ${extra}` : head;
+    })
     .join('\n');
   const [copied, setCopied] = useState(false);
 
@@ -779,32 +783,79 @@ const StepsBody: React.FC<{ lang: LangCode; steps: StepItem[] }> = ({ lang, step
         </Card>
       ) : (
         <div className="flex flex-col gap-1.5">
-          {steps.map((s, i) => (
-            <div
-              key={s.id}
-              className="flex items-start gap-2.5 rounded-[13px] px-3 py-2.5 border border-[#1E222D] bg-[#161922]"
-            >
-              <span
-                className="w-[20px] h-[20px] rounded-full flex items-center justify-center text-[10px] font-extrabold shrink-0 mt-0.5"
-                style={{
-                  color: s.status === 'running' ? C.amber : s.status === 'error' ? C.coral : C.lime,
-                  background:
-                    s.status === 'running' ? '#2B2009' : s.status === 'error' ? '#2C1218' : C.limeBg,
-                }}
+          {steps.map((s, i) => {
+            const hasInfo = Boolean(s.detail || s.result || s.cmd);
+            const isOpen = hasInfo && Boolean(openIds[s.id]);
+            const showCmd = Boolean(s.cmd && (!s.detail || !s.detail.includes(s.cmd)));
+            return (
+              <div
+                key={s.id}
+                className={`rounded-[13px] border transition-colors ${
+                  isOpen ? 'border-[#2E3445] bg-[#161922]' : 'border-[#1E222D] bg-[#161922]'
+                } ${hasInfo ? 'hover:border-[#2B3140]' : ''}`}
               >
-                {s.status === 'running' ? '●' : s.status === 'error' ? '✕' : '✓'}
-              </span>
-              <div className="flex-1 min-w-0">
-                <div className="text-[13px] font-medium text-[#F1F3F7]">
-                  {i + 1}. {s.desc}
-                </div>
-                {s.cmd && <div className="text-[11.5px] font-mono text-[#969EAE] truncate mt-0.5">{s.cmd}</div>}
+                <button
+                  type="button"
+                  disabled={!hasInfo}
+                  onClick={() => {
+                    if (hasInfo) toggleStep(s.id);
+                  }}
+                  className={`w-full flex items-start gap-2.5 px-3 py-2.5 text-left ${
+                    hasInfo ? 'cursor-pointer' : 'cursor-default'
+                  }`}
+                >
+                  <span
+                    className="w-[20px] h-[20px] rounded-full flex items-center justify-center text-[10px] font-extrabold shrink-0 mt-0.5"
+                    style={{
+                      color: s.status === 'running' ? C.amber : s.status === 'error' ? C.coral : C.lime,
+                      background:
+                        s.status === 'running' ? '#2B2009' : s.status === 'error' ? '#2C1218' : C.limeBg,
+                    }}
+                  >
+                    {s.status === 'running' ? '●' : s.status === 'error' ? '✕' : '✓'}
+                  </span>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[13px] font-medium text-[#F1F3F7] break-words">
+                      {i + 1}. {s.desc}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0 mt-0.5">
+                    <span className="font-mono text-[11.5px] text-[#969EAE] tabular-nums">
+                      {s.status === 'running' ? 'live…' : s.duration > 0 ? `${s.duration.toFixed(1)}s` : ''}
+                    </span>
+                    {hasInfo && (
+                      <span className="text-[10px] text-[#646C7C]" aria-hidden="true">
+                        {isOpen ? '▴' : '▾'}
+                      </span>
+                    )}
+                  </div>
+                </button>
+                {isOpen && (
+                  <div className="mx-3 mb-2.5 px-2.5 py-2 rounded-[9px] bg-[#0E1016] border border-[#1E222D] flex flex-col gap-1.5 orbi-fade-in">
+                    {s.detail && (
+                      <div className="text-[12px] text-[#CFD5E2] whitespace-pre-wrap break-words leading-relaxed">
+                        {s.detail}
+                      </div>
+                    )}
+                    {showCmd && (
+                      <div className="text-[11px] font-mono text-[#969EAE] whitespace-pre-wrap break-all">
+                        {s.cmd}
+                      </div>
+                    )}
+                    {s.result && (
+                      <div
+                        className={`text-[11.5px] whitespace-pre-wrap break-words pt-1 border-t border-[#1E222D] ${
+                          s.status === 'error' ? 'text-[#FF5A6E]' : 'text-[#B8FF00]/90'
+                        }`}
+                      >
+                        {s.result}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
-              <span className="font-mono text-[11.5px] text-[#969EAE] shrink-0">
-                {s.status === 'running' ? 'live…' : s.duration > 0 ? `${s.duration.toFixed(1)}s` : ''}
-              </span>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

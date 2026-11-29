@@ -307,6 +307,8 @@ class SmartBrain:
         self.messages: list = []
         self.last_used = time.time()
         self.on_tool = None   # optional callback(tool_name), used by the window to show activity
+        self.on_step = None
+        self.on_step_event = None
         self.on_usage = None  # optional callback after each request's cost is recorded
         self.last_model = None   # model id that actually answered (server-side fallback can change it)
         self.tools = skills.tool_definitions() + [
@@ -340,7 +342,10 @@ class SmartBrain:
         self.messages.append({"role": "user", "content": tag(text, spoken)})
         effort = self.cfg.get("claude_effort", "low") if spoken else self.cfg.get("claude_effort_typed", "medium")
         try:
-            for _ in range(10):  # at most 10 tool rounds per request
+            import steps as step_text
+            for round_i in range(10):  # at most 10 tool rounds per request
+                if round_i > 0 and self.on_step:
+                    self.on_step(lang.t("Thinking…", "Ajattelen…"))
                 model = self.cfg.get("claude_model", "claude-opus-5-5")
                 response = self.client.beta.messages.create(
                     model=model,
@@ -374,10 +379,9 @@ class SmartBrain:
                 for block in response.content:
                     if block.type == "tool_use":
                         print(f"  [doing] {block.name} {block.input}")
-                        if self.on_tool:
-                            self.on_tool(block.name)
-                        results.append({"type": "tool_result", "tool_use_id": block.id,
-                                        "content": skills.run_tool(block.name, block.input)})
+                        b_args = block.input if isinstance(block.input, dict) else {}
+                        res = step_text.run_api_tool_step(self, block.name, b_args, lambda: skills.run_tool(block.name, block.input))
+                        results.append({"type": "tool_result", "tool_use_id": block.id, "content": res})
                 self.messages.append({"role": "user", "content": results})
 
             reply = "\n\n".join(b.text.strip() for b in response.content if b.type == "text" and b.text.strip())

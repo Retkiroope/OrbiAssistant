@@ -508,7 +508,7 @@ class ClaudeProBrain:
                         if live_desc and getattr(self, "on_step", None):
                             self.on_step(live_desc)      # the real step in the status line (user, 24 Nov)
                         if live_desc and getattr(self, "on_step_event", None):
-                            self.on_step_event({"type": "start", "name": name, "desc": live_desc, "cmd": _extract_cmd_str(name, args), "time": time.time()})
+                            self.on_step_event({"type": "start", "name": name, "desc": live_desc, "cmd": _extract_cmd_str(name, args), "detail": step_text.describe_detail(name, args), "time": time.time()})
                         elif self.on_tool and (name in WEB_TOOLS or name in FILE_TOOLS):
                             self.on_tool(WEB_TOOLS.get(name) or ("edit_file" if name in ("Edit", "Write") else "read_file"))
                 elif kind == "stream_event":

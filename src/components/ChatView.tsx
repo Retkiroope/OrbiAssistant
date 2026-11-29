@@ -78,6 +78,8 @@ const ThoughtProcessAccordion: React.FC<{
   onOpenSide?: () => void;
 }> = ({ thinking, steps = [], stepCount, lang, onOpenSide }) => {
   const [open, setOpen] = useState(false);
+  const [openStepIds, setOpenStepIds] = useState<Record<string, boolean>>({});
+  const toggleStep = (id: string) => setOpenStepIds((prev) => ({ ...prev, [id]: !prev[id] }));
   const thinkParas = thinking ? thinking.split(/\n\n+/).filter((s) => s.trim()).length : 0;
   const totalCount = steps.length > 0 ? steps.length : stepCount && stepCount > 0 ? stepCount : Math.max(1, thinkParas);
 
@@ -121,24 +123,73 @@ const ThoughtProcessAccordion: React.FC<{
         <div className="border-t border-[#1E222D] px-2.5 py-2 flex flex-col gap-1.5 orbi-fade-in">
           {steps.length > 0 && (
             <div className="flex flex-col gap-1">
-              {steps.map((s, idx) => (
-                <div key={s.id || idx} className="flex items-start gap-1.5 text-[11.5px] leading-snug">
-                  <span className="font-mono text-[10.5px] font-bold text-[#B8FF00] shrink-0 tabular-nums">
-                    {idx + 1}.
-                  </span>
-                  <div className="flex-1 min-w-0">
-                    <span className="text-[#D8FF78]/90 font-medium break-words">{s.desc}</span>
-                    {s.cmd && (
-                      <div className="font-mono text-[10px] text-[#646C7C] truncate mt-0.5">{s.cmd}</div>
+              {steps.map((s, idx) => {
+                const sid = s.id || String(idx);
+                const isErr = s.status === 'error';
+                const hasInfo = Boolean(s.detail || s.result || s.cmd);
+                const isOpen = hasInfo && Boolean(openStepIds[sid]);
+                const showCmd = Boolean(s.cmd && (!s.detail || !s.detail.includes(s.cmd)));
+                return (
+                  <div
+                    key={sid}
+                    className={`rounded-[8px] transition-colors ${
+                      hasInfo ? 'hover:bg-[#161923]' : ''
+                    } ${isOpen ? 'bg-[#141721]' : ''}`}
+                  >
+                    <button
+                      type="button"
+                      disabled={!hasInfo}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (hasInfo) toggleStep(sid);
+                      }}
+                      className={`w-full flex items-start gap-1.5 px-1.5 py-1 text-[11.5px] leading-snug text-left ${
+                        hasInfo ? 'cursor-pointer' : 'cursor-default'
+                      }`}
+                    >
+                      <span className="font-mono text-[10.5px] font-bold text-[#B8FF00] shrink-0 tabular-nums">
+                        {idx + 1}.
+                      </span>
+                      <div className="flex-1 min-w-0">
+                        <span className="text-[#D8FF78]/90 font-medium break-words">{s.desc}</span>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {s.duration > 0 && (
+                          <span className="font-mono text-[10px] text-[#646C7C] tabular-nums">
+                            {s.duration.toFixed(1)}s
+                          </span>
+                        )}
+                        {hasInfo && (
+                          <span className="text-[9.5px] text-[#646C7C]" aria-hidden="true">
+                            {isOpen ? '▴' : '▾'}
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                    {isOpen && (
+                      <div className="ml-5 mr-1.5 mb-1.5 px-2.5 py-1.5 rounded-[7px] bg-[#0B0D12] border border-[#1E222D] flex flex-col gap-1 orbi-fade-in">
+                        {s.detail && (
+                          <div className="text-[11px] text-[#CFD5E2] whitespace-pre-wrap break-words leading-relaxed">
+                            {s.detail}
+                          </div>
+                        )}
+                        {showCmd && (
+                          <div className="font-mono text-[10px] text-[#969EAE] break-all">{s.cmd}</div>
+                        )}
+                        {s.result && (
+                          <div
+                            className={`text-[10.5px] whitespace-pre-wrap break-words pt-1 border-t border-[#1E222D] ${
+                              isErr ? 'text-[#FF5A6E]' : 'text-[#B8FF00]/90'
+                            }`}
+                          >
+                            {s.result}
+                          </div>
+                        )}
+                      </div>
                     )}
                   </div>
-                  {s.duration > 0 && (
-                    <span className="font-mono text-[10px] text-[#646C7C] tabular-nums shrink-0">
-                      {s.duration.toFixed(1)}s
-                    </span>
-                  )}
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
           {thinking && (

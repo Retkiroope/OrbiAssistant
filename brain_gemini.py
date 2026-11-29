@@ -112,6 +112,8 @@ class GeminiBrain:
         self.contents: list = []        # Gemini's own history (keeps tool calls + thought signatures)
         self.last_used = time.time()
         self.on_tool = None
+        self.on_step = None
+        self.on_step_event = None
         self.on_usage = None
         self.on_text = None
         self.last_model = None
@@ -179,7 +181,10 @@ class GeminiBrain:
         reply = ""
         try:
             reply = ""
-            for _ in range(MAX_ROUNDS):
+            import steps as step_text
+            for round_i in range(MAX_ROUNDS):
+                if round_i > 0 and self.on_step:
+                    self.on_step(lang.t("Thinking…", "Ajattelen…"))
                 data = self._post({"systemInstruction": {"parts": [{"text": system}]},
                                    "contents": self.contents, "tools": tool_declarations()})
                 self.last_model = data.get("modelVersion") or self.model
@@ -198,9 +203,8 @@ class GeminiBrain:
                 for call in calls:
                     name, args = call.get("name", ""), call.get("args") or {}
                     print(f"  [gemini doing] {name} {args}")
-                    if self.on_tool:
-                        self.on_tool(name)
-                    parts += result_parts(name, self._run_tool(name, args))
+                    res = step_text.run_api_tool_step(self, name, args, lambda: self._run_tool(name, args))
+                    parts += result_parts(name, res)
                 self.contents.append({"role": "user", "parts": parts})
             self.messages += [{"role": "user", "content": tag(text, spoken)},
                               {"role": "assistant", "content": reply}]

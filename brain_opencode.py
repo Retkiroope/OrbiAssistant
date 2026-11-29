@@ -553,7 +553,9 @@ class OpenCodeBrain:
                                 state["step"], state["step_at"] = live_desc, time.time()
                             if live_desc and getattr(self, "on_step_event", None):
                                 self.on_step_event({"type": "start", "name": t_name, "desc": live_desc,
-                                                    "cmd": _extract_cmd_str(t_name, t_params), "time": time.time()})
+                                                    "cmd": _extract_cmd_str(t_name, t_params),
+                                                    "detail": step_text.describe_detail(t_name, t_params),
+                                                    "time": time.time()})
                             if self.on_tool and not t_name.startswith(orbi_mcp.SERVER_NAME + "_"):
                                 self.on_tool(t_name)
                         elif status in ("completed", "error") and state.get("step"):
@@ -879,7 +881,7 @@ class OpenCodeBrain:
                         state["step"] = live_desc
                         state["step_at"] = time.time()
                     if live_desc and getattr(self, "on_step_event", None):
-                        self.on_step_event({"type": "start", "name": t_name, "desc": live_desc, "cmd": _extract_cmd_str(t_name, t_params), "time": time.time()})
+                        self.on_step_event({"type": "start", "name": t_name, "desc": live_desc, "cmd": _extract_cmd_str(t_name, t_params), "detail": step_text.describe_detail(t_name, t_params), "time": time.time()})
                     if self.on_tool and not t_name.startswith(orbi_mcp.SERVER_NAME + "_"):   # orbi_mcp reports those
                         self.on_tool(t_name)
 

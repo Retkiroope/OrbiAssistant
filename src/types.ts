@@ -12,6 +12,9 @@ export interface StepItem {
   id: string;
   desc: string;
   cmd?: string;
+  detail?: string;
+  result?: string;
+  tool?: string;
   status: 'running' | 'done' | 'error' | 'skipped';
   duration: number;
   startedAt: number;

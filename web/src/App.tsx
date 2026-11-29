@@ -129,19 +129,55 @@ export const App: React.FC = () => {
   const addStep = useCallback((ev: StepEvent) => {
     setSteps((prev) => {
       const now = Date.now();
-      const close = (list: StepItem[], st: StepItem['status']) =>
-        list.map((s) => (s.status === 'running' ? { ...s, status: st, duration: (now - s.startedAt) / 1000 } : s));
+      const close = (list: StepItem[], st: StepItem['status'], patch?: StepEvent) =>
+        list.map((s) =>
+          s.status === 'running'
+            ? {
+                ...s,
+                status: st,
+                detail: patch?.detail || s.detail,
+                result: patch?.result || s.result,
+                duration:
+                  typeof patch?.duration === 'number' && patch.duration > 0
+                    ? patch.duration
+                    : (now - s.startedAt) / 1000,
+              }
+            : s
+        );
       if (ev.type === 'start') {
         return [
           ...close(prev, 'done'),
-          { id: `s${now}-${prev.length}`, desc: ev.desc || ev.name || '…', cmd: ev.cmd, status: 'running', duration: 0, startedAt: now },
+          {
+            id: `s${now}-${prev.length}`,
+            desc: ev.desc || ev.name || '…',
+            cmd: ev.cmd,
+            detail: ev.detail,
+            result: ev.result,
+            tool: ev.name,
+            status: 'running',
+            duration: 0,
+            startedAt: now,
+          },
         ];
       }
       if (ev.type === 'skipped') {
-        return [...prev, { id: `s${now}-${prev.length}`, desc: ev.desc || '…', cmd: ev.cmd, status: 'skipped', duration: 0, startedAt: now }];
+        return [
+          ...prev,
+          {
+            id: `s${now}-${prev.length}`,
+            desc: ev.desc || '…',
+            cmd: ev.cmd,
+            detail: ev.detail,
+            result: ev.result,
+            tool: ev.name,
+            status: 'skipped',
+            duration: 0,
+            startedAt: now,
+          },
+        ];
       }
-      if (ev.type === 'error') return close(prev, 'error');
-      return close(prev, 'done');
+      if (ev.type === 'error') return close(prev, 'error', ev);
+      return close(prev, 'done', ev);
     });
   }, []);
 

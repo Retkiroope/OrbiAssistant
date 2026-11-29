@@ -75,9 +75,11 @@ export const SidePanel: React.FC<SidePanelProps> = ({
 }) => {
   const [settingsSub, setSettingsSub] = useState<SettingsSubTab>('general');
   const [copiedTrace, setCopiedTrace] = useState(false);
+  const [openStepIds, setOpenStepIds] = useState<Record<string, boolean>>({});
   const [newHeard, setNewHeard] = useState('');
   const [newReplacement, setNewReplacement] = useState('');
   const lang = config.lang;
+  const toggleStep = (id: string) => setOpenStepIds((prev) => ({ ...prev, [id]: !prev[id] }));
 
   if (!open) return null;
 
@@ -106,10 +108,11 @@ export const SidePanel: React.FC<SidePanelProps> = ({
   const traceIdx = viewingTrace ? savedTraces.findIndex((t) => t.key === viewingTrace.key) : -1;
 
   const copyAllSteps = () => {
-    const lines = displayedSteps.map(
-      (s, i) =>
-        `${i + 1}. [${s.status}] ${s.desc}${s.duration ? ` (${s.duration}s)` : ''}${s.cmd ? `\n    ${s.cmd}` : ''}`
-    );
+    const lines = displayedSteps.map((s, i) => {
+      const head = `${i + 1}. [${s.status}] ${s.desc}${s.duration ? ` (${s.duration}s)` : ''}`;
+      const extra = [s.detail, s.cmd, s.result ? `Result: ${s.result}` : ''].filter(Boolean).join('\n    ');
+      return extra ? `${head}\n    ${extra}` : head;
+    });
     navigator.clipboard?.writeText(lines.join('\n')).catch(() => {});
     setCopiedTrace(true);
     setTimeout(() => setCopiedTrace(false), 1400);
@@ -434,6 +437,9 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                 {displayedSteps.map((s, idx) => {
                   const isRun = s.status === 'running';
                   const isErr = s.status === 'error';
+                  const hasInfo = Boolean(s.detail || s.result || s.cmd);
+                  const isOpen = hasInfo && Boolean(openStepIds[s.id]);
+                  const showCmd = Boolean(s.cmd && (!s.detail || !s.detail.includes(s.cmd)));
                   const badgeCls = isRun
                     ? 'text-[#FFB020] bg-[#FFB020]/15'
                     : isErr
@@ -442,13 +448,24 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                   return (
                     <div
                       key={s.id}
-                      className={`rounded-[10px] border p-2.5 flex flex-col gap-1.5 ${
+                      className={`rounded-[10px] border transition-colors ${
                         isRun
                           ? 'bg-[#191610] border-[#FFB020]/45'
-                          : 'bg-[#14171E] border-[#232833]'
-                      }`}
+                          : isOpen
+                            ? 'bg-[#14171E] border-[#2E3445]'
+                            : 'bg-[#14171E] border-[#232833]'
+                      } ${hasInfo ? 'hover:border-[#2E3445]' : ''}`}
                     >
-                      <div className="flex items-start gap-2">
+                      <button
+                        type="button"
+                        disabled={!hasInfo}
+                        onClick={() => {
+                          if (hasInfo) toggleStep(s.id);
+                        }}
+                        className={`w-full p-2.5 flex items-start gap-2 text-left ${
+                          hasInfo ? 'cursor-pointer' : 'cursor-default'
+                        }`}
+                      >
                         <span
                           className={`w-[18px] h-[18px] rounded-full flex items-center justify-center text-[10px] font-extrabold shrink-0 mt-0.5 ${badgeCls}`}
                         >
@@ -457,17 +474,42 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                         <span className="text-[12px] font-semibold text-[#F1F3F5] flex-1 break-words">
                           {idx + 1}. {s.desc}
                         </span>
-                        <span
-                          className={`font-mono text-[11px] shrink-0 ${
-                            isRun ? 'text-[#FFB020] font-bold' : 'text-[#8B919D]'
-                          }`}
-                        >
-                          {isRun ? 'live…' : s.duration > 0 ? `${s.duration.toFixed(1)}s` : ''}
-                        </span>
-                      </div>
-                      {s.cmd && (
-                        <div className="ml-6 bg-[#0D1016] border border-[#202530] rounded-[6px] px-2 py-1 font-mono text-[11px] text-[#B7BECA] break-all">
-                          {s.cmd}
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span
+                            className={`font-mono text-[11px] ${
+                              isRun ? 'text-[#FFB020] font-bold' : 'text-[#8B919D]'
+                            }`}
+                          >
+                            {isRun ? 'live…' : s.duration > 0 ? `${s.duration.toFixed(1)}s` : ''}
+                          </span>
+                          {hasInfo && (
+                            <span className="text-[10px] text-[#646C7C]" aria-hidden="true">
+                              {isOpen ? '▴' : '▾'}
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                      {isOpen && (
+                        <div className="mx-2.5 mb-2.5 px-2.5 py-1.5 bg-[#0D1016] border border-[#202530] rounded-[7px] flex flex-col gap-1 orbi-fade-in">
+                          {s.detail && (
+                            <div className="text-[11.5px] text-[#CFD5E2] whitespace-pre-wrap break-words leading-relaxed">
+                              {s.detail}
+                            </div>
+                          )}
+                          {showCmd && (
+                            <div className="font-mono text-[11px] text-[#969EAE] break-all">
+                              {s.cmd}
+                            </div>
+                          )}
+                          {s.result && (
+                            <div
+                              className={`text-[11px] whitespace-pre-wrap break-words pt-1 border-t border-[#1E222D] ${
+                                isErr ? 'text-[#FF5A6E]' : 'text-[#B8FF00]/90'
+                              }`}
+                            >
+                              {s.result}
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>

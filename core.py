@@ -354,26 +354,11 @@ class Assistant:
                 self.brains[mode].messages = [dict(m) for m in self.seed]
         b = self.brains[mode]
         b.on_tool, b.on_usage = self.on_tool, self.on_usage
-        if mode in ("claude", "gemini", "openrouter"):      # API AIs only report tool names: show them as steps too
-            b.on_tool = self._api_tool
         b.on_warn, b.on_step = self.on_warn, self.on_step
         b.on_step_event = self.on_step_event
         b.on_confirm = self.on_confirm
         b.on_text = self.on_text if mode in LIVE_TEXT else None
         return b
-
-    def _api_tool(self, name: str) -> None:
-        """An API AI (Claude API / Gemini / OpenRouter) runs a tool: tell the window, and show it as a live step."""
-        if self.on_step_event:
-            import steps as step_text
-            try:
-                desc = step_text.describe(name, None) or name
-            except Exception:
-                desc = name
-            self._api_steps = True
-            self.on_step_event({"type": "start", "name": name, "desc": desc, "cmd": "", "time": time.time()})
-        if self.on_tool:
-            self.on_tool(name)
 
     def current_model(self, mode: str | None = None) -> str:
         mode = mode or self.mode

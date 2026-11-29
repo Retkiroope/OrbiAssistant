@@ -82,6 +82,8 @@ class OpenRouterBrain(GeminiBrain):
         self.contents: list = []        # OpenRouter's own history (keeps tool calls); load_chat clears it
         self.last_used = time.time()
         self.on_tool = None
+        self.on_step = None
+        self.on_step_event = None
         self.on_usage = None
         self.on_text = None
         self.last_model = None
@@ -143,7 +145,10 @@ class OpenRouterBrain(GeminiBrain):
                   + project_prompt(self.cfg, folders))
         reply = ""
         try:
-            for _ in range(MAX_ROUNDS):
+            import steps as step_text
+            for round_i in range(MAX_ROUNDS):
+                if round_i > 0 and self.on_step:
+                    self.on_step(lang.t("Thinking…", "Ajattelen…"))
                 data = self._post({"model": self.model,
                                    "messages": [{"role": "system", "content": system}] + self.contents,
                                    "tools": tool_declarations()})
@@ -163,9 +168,8 @@ class OpenRouterBrain(GeminiBrain):
                 for call in calls:
                     name, args = call["function"].get("name", ""), _args(call["function"].get("arguments"))
                     print(f"  [openrouter doing] {name} {args}")
-                    if self.on_tool:
-                        self.on_tool(name)
-                    self.contents += result_messages(call.get("id", ""), self._run_tool(name, args))
+                    res = step_text.run_api_tool_step(self, name, args, lambda: self._run_tool(name, args))
+                    self.contents += result_messages(call.get("id", ""), res)
             self.messages += [{"role": "user", "content": tag(text, spoken)},
                               {"role": "assistant", "content": reply}]
             return reply or lang.t("(no text in the answer)", "(vastauksessa ei tekstiä)")

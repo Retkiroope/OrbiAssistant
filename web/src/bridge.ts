@@ -28,7 +28,7 @@ export interface EngineInfo {
 
 export interface EngineMessage { role: 'user' | 'jarvis' | 'note' | 'warn'; text: string; thinking?: string; model?: string; modelLabel?: string; ts: string }
 export interface ChatSummary { id: string; title: string; started: string; count: number }
-export interface StepEvent { type: 'start' | 'done' | 'skipped' | 'error' | string; name?: string; desc?: string; cmd?: string; duration?: number; time?: number }
+export interface StepEvent { type: 'start' | 'done' | 'skipped' | 'error' | string; name?: string; desc?: string; cmd?: string; detail?: string; result?: string; duration?: number; time?: number }
 
 export interface QuickItem { id: string; label: string; cmd: string; accent: 'neutral' | 'lime' | 'amber' | 'cyan'; trigger?: string }
 export interface TimerInfo { label: string; remaining: number; is_action?: boolean }
