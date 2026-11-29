@@ -5,7 +5,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Icon } from './icons';
 import { QuickBarBuilder } from './components/QuickBarBuilder';
 import { tr } from './lib/lang';
-import type { Engine, EngineInfo, ChatSummary, Home, QuickItem, Settings, Usage } from './bridge';
+import { onEvent } from './bridge';
+import type { Engine, EngineInfo, ChatSummary, Home, LocalAiStatus, QuickItem, Settings, Usage } from './bridge';
 import type { ChatMessage, LangCode, StepItem } from './types';
 
 export type PanelTab = 'usage' | 'steps' | 'chats' | 'home' | 'settings';
@@ -187,6 +188,249 @@ const KeyField: React.FC<{
           {checkRes.text}
         </div>
       )}
+    </div>
+  );
+};
+
+const DEFAULT_LOCAL_MODELS = [
+  { id: 'qwen2.5:3b', name: 'Qwen 2.5 3B', desc: 'Balanced & smart (~1.9 GB, recommended)' },
+  { id: 'qwen2.5:1.5b', name: 'Qwen 2.5 1.5B', desc: 'Fastest & lightest (~1.0 GB, low RAM)' },
+  { id: 'qwen2.5:7b', name: 'Qwen 2.5 7B', desc: 'Smartest local (~4.7 GB, 8+ GB RAM)' },
+  { id: 'llama3.2:3b', name: 'Llama 3.2 3B', desc: 'Fast everyday chat & commands (~2.0 GB)' },
+  { id: 'gemma3:4b', name: 'Gemma 3 4B', desc: 'Google local model (~3.3 GB)' },
+];
+
+const LocalAiSection: React.FC<{
+  engine: Engine;
+  lang: LangCode;
+  s: Settings;
+  setSetting: (key: string, value: unknown) => Promise<void>;
+}> = ({ engine, lang, s, setSetting }) => {
+  const [st, setSt] = useState<LocalAiStatus | null>(s.local_ai ?? null);
+  const [pickedModel, setPickedModel] = useState<string>(s.local_ai?.model || 'qwen2.5:3b');
+  const [refreshing, setRefreshing] = useState(false);
+
+  const refresh = useCallback(async () => {
+    if (!engine.local_ai_status) return;
+    setRefreshing(true);
+    try {
+      const next = await engine.local_ai_status(true);
+      setSt(next);
+      if (next.model) setPickedModel(next.model);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [engine]);
+
+  useEffect(() => {
+    void refresh();
+    const off = onEvent((ev) => {
+      if (ev.type === 'local_ai') {
+        setSt(ev.status);
+        if (ev.status.model) setPickedModel(ev.status.model);
+      }
+    });
+    return off;
+  }, [refresh]);
+
+  useEffect(() => {
+    if (s.local_ai && !st) {
+      setSt(s.local_ai);
+      if (s.local_ai.model) setPickedModel(s.local_ai.model);
+    }
+  }, [s.local_ai, st]);
+
+  const installedList = st?.installed_models ?? [];
+  const hasPicked = installedList.some(
+    (m) => m.toLowerCase() === pickedModel.toLowerCase() || m.toLowerCase() === `${pickedModel.toLowerCase()}:latest`
+  );
+  const enabled = Boolean(s.local_ai_enabled ?? st?.enabled);
+  const smartRouting = Boolean(s.local_ai_router ?? st?.smart_routing ?? true);
+  const installing = Boolean(st?.installing);
+
+  const badge = installing
+    ? { text: tr(lang, 'INSTALLING…', 'ASENNETAAN…'), cls: 'bg-[#2B2009] border-[#FFB020]/50 text-[#FFB020]' }
+    : st?.running && st?.model_ready && enabled
+      ? { text: tr(lang, 'READY', 'VALMIS'), cls: 'bg-[#1D2808] border-[#B8FF00]/50 text-[#B8FF00]' }
+      : st?.installed && hasPicked
+        ? { text: tr(lang, 'INSTALLED', 'ASENNETTU'), cls: 'bg-[#0B2230] border-[#38BDF8]/50 text-[#38BDF8]' }
+        : st?.installed && !st?.running
+          ? { text: tr(lang, 'STOPPED', 'PYSÄYTETTY'), cls: 'bg-[#2B2009] border-[#FFB020]/50 text-[#FFB020]' }
+          : st?.installed
+            ? { text: tr(lang, 'MODEL NEEDED', 'MALLI PUUTTUU'), cls: 'bg-[#2B2009] border-[#FFB020]/50 text-[#FFB020]' }
+            : { text: tr(lang, 'NOT INSTALLED', 'EI ASENNETTU'), cls: 'bg-[#191C24] border-[#2B3140] text-[#646C7C]' };
+
+  const recommended = st?.recommended?.length ? st.recommended : DEFAULT_LOCAL_MODELS;
+  const allChoices: Array<{ id: string; label: string }> = [];
+  const seen = new Set<string>();
+  for (const r of recommended) {
+    const isDown = installedList.some(
+      (m) => m.toLowerCase() === r.id.toLowerCase() || m.toLowerCase() === `${r.id.toLowerCase()}:latest`
+    );
+    allChoices.push({ id: r.id, label: `${r.name} — ${r.desc}${isDown ? ' ✓' : ''}` });
+    seen.add(r.id.toLowerCase());
+  }
+  for (const m of installedList) {
+    if (!seen.has(m.toLowerCase())) {
+      allChoices.push({ id: m, label: `${m} (${tr(lang, 'installed', 'asennettu')}) ✓` });
+    }
+  }
+
+  const handleModelChange = async (nextModel: string) => {
+    setPickedModel(nextModel);
+    await setSetting('local_ai_model', nextModel);
+  };
+
+  const startInstall = async () => {
+    if (!engine.install_local_ai) return;
+    const next = await engine.install_local_ai(pickedModel);
+    setSt(next);
+  };
+
+  const cancelInstall = async () => {
+    if (!engine.cancel_local_ai_install) return;
+    const next = await engine.cancel_local_ai_install();
+    setSt(next);
+  };
+
+  const removeModel = async () => {
+    if (!engine.delete_local_ai_model || !hasPicked) return;
+    const res = await engine.delete_local_ai_model(pickedModel);
+    if (res?.status) setSt(res.status);
+  };
+
+  return (
+    <div>
+      <SectionLabel>{tr(lang, 'LOCAL AI (OLLAMA · OFFLINE & SMART COMMANDS)', 'PAIKALLINEN AI (OLLAMA)')}</SectionLabel>
+      <Card>
+        <div className="flex items-center justify-between gap-2">
+          <div className="text-[13.5px] font-semibold text-[#F1F3F7]">
+            {tr(lang, 'On-device Local AI', 'Paikallinen tekoäly koneella')}
+          </div>
+          <span className={`text-[9.5px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-[7px] border ${badge.cls}`}>
+            {badge.text}
+          </span>
+        </div>
+
+        <div className="text-[11.5px] text-[#969EAE] leading-relaxed">
+          {tr(
+            lang,
+            'Optional (off by default). Runs a compact model locally via Ollama so Orbi understands natural phrasing for PC commands without hard-coded keywords and can chat offline with zero tokens.',
+            'Valinnainen (oletuksena pois). Ajaa pienen mallin paikallisesti Ollaman kautta, jotta Orbi ymmärtää luonnollisia PC-komentoja ja toimii ilman nettiä tai API-kuluja.'
+          )}
+        </div>
+
+        {/* Model selector */}
+        <div className="flex flex-col gap-1">
+          <div className="text-[11.5px] font-semibold text-[#969EAE]">
+            {tr(lang, 'Local model', 'Paikallinen malli')}
+          </div>
+          <div className="flex items-center gap-1.5">
+            <select
+              value={pickedModel}
+              disabled={installing}
+              onChange={(e) => void handleModelChange(e.target.value)}
+              className={`${inputCls} flex-1 min-w-0`}
+            >
+              {allChoices.map((c) => (
+                <option key={c.id} value={c.id} className="bg-[#12141A]">
+                  {c.label}
+                </option>
+              ))}
+            </select>
+            {hasPicked && !installing && (
+              <button
+                type="button"
+                onClick={() => void removeModel()}
+                title={tr(lang, 'Remove downloaded model to free disk space', 'Poista ladattu malli levytilan vapauttamiseksi')}
+                className="w-[34px] h-[34px] rounded-[11px] bg-[#191C24] border border-[#2B3140] hover:border-[#FF5A6E] text-[#969EAE] hover:text-[#FF5A6E] flex items-center justify-center cursor-pointer shrink-0"
+              >
+                <Icon name="trash" size={15} />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Progress bar while installing */}
+        {installing && (
+          <div className="flex flex-col gap-1.5 pt-0.5">
+            <div className="h-[6px] w-full bg-[#0A0B0E] border border-[#1E222D] rounded-full overflow-hidden">
+              <div
+                className="h-full bg-[#B8FF00] transition-all duration-300"
+                style={{ width: `${Math.max(6, Math.min(100, st?.progress ?? 10))}%` }}
+              />
+            </div>
+            <div className="flex items-center justify-between gap-2 text-[11.5px] text-[#969EAE]">
+              <span className="truncate">{st?.message || tr(lang, 'Installing…', 'Asennetaan…')}</span>
+              <span className="font-mono text-[#B8FF00] shrink-0">{st?.progress ?? 0}%</span>
+            </div>
+          </div>
+        )}
+
+        {/* Action buttons: Install / Download / Cancel / Refresh */}
+        {(!st?.installed || !hasPicked || installing) && (
+          <div className="flex items-center gap-2 pt-0.5">
+            {installing ? (
+              <Btn onClick={() => void cancelInstall()}>
+                {tr(lang, 'Cancel', 'Peruuta')}
+              </Btn>
+            ) : (
+              <>
+                <Btn primary onClick={() => void startInstall()}>
+                  {!st?.installed
+                    ? tr(lang, 'Install Local AI', 'Asenna paikallinen AI')
+                    : !st?.running
+                      ? tr(lang, `Start & set up ${pickedModel}`, `Käynnistä & asenna ${pickedModel}`)
+                      : tr(lang, `Download ${pickedModel}`, `Lataa ${pickedModel}`)}
+                </Btn>
+                <Btn disabled={refreshing} onClick={() => void refresh()}>
+                  {refreshing ? '…' : tr(lang, 'Refresh', 'Päivitä')}
+                </Btn>
+              </>
+            )}
+          </div>
+        )}
+
+        {/* Status / error messages */}
+        {!installing && st?.error && (
+          <div className="text-[11.5px] text-[#FF5A6E] leading-snug">
+            ✗ {st.error}
+          </div>
+        )}
+        {!installing && !st?.error && st?.stage === 'done' && st?.message && (
+          <div className="text-[11.5px] text-[#B8FF00] leading-snug">
+            ✓ {st.message}
+          </div>
+        )}
+
+        {/* Toggles once installed & model downloaded */}
+        {st?.installed && hasPicked && !installing && (
+          <div className="flex flex-col gap-2 pt-1 border-t border-[#1E222D]">
+            <Toggle
+              label={tr(lang, 'Enable Local AI', 'Ota paikallinen AI käyttöön')}
+              hint={tr(
+                lang,
+                'Upgrades Orbi Tools in the model picker to Local AI for offline chat & PC control.',
+                'Päivittää Orbi Tools -tilan paikalliseksi tekoälyksi offline-keskusteluun ja PC-hallintaan.'
+              )}
+              value={enabled}
+              onChange={(v) => void setSetting('local_ai_enabled', v)}
+            />
+            {enabled && (
+              <Toggle
+                label={tr(lang, 'Smart local command understanding', 'Älykäs paikallinen komentojen tulkinta')}
+                hint={tr(
+                  lang,
+                  'Lets the local model understand natural PC requests (e.g. "too loud in here") without hard-coded phrasing or cloud quota.',
+                  'Antaa paikallisen mallin tulkita luonnollisia PC-komentoja ilman jäykkiä avainsanoja tai pilvikiintiötä.'
+                )}
+                value={smartRouting}
+                onChange={(v) => void setSetting('local_ai_router', v)}
+              />
+            )}
+          </div>
+        )}
+      </Card>
     </div>
   );
 };
@@ -518,6 +762,8 @@ const SettingsBody: React.FC<{
               />
             </Card>
           </div>
+
+          <LocalAiSection engine={engine} lang={lang} s={s} setSetting={set} />
 
           <div>
             <SectionLabel>{tr(lang, 'AI KEYS (WINDOWS CREDENTIAL MANAGER)', 'AI-AVAIMET')}</SectionLabel>

@@ -33,6 +33,22 @@ export interface StepEvent { type: 'start' | 'done' | 'skipped' | 'error' | stri
 export interface QuickItem { id: string; label: string; cmd: string; accent: 'neutral' | 'lime' | 'amber' | 'cyan'; trigger?: string }
 export interface TimerInfo { label: string; remaining: number; is_action?: boolean }
 export interface KeyStatus { name: string; has: boolean; masked: string }
+export interface LocalAiModelChoice { id: string; name: string; desc: string }
+export interface LocalAiStatus {
+  installed: boolean;
+  running: boolean;
+  enabled: boolean;
+  smart_routing: boolean;
+  model: string;
+  model_ready: boolean;
+  installed_models: string[];
+  recommended: LocalAiModelChoice[];
+  installing: boolean;
+  stage: string;
+  progress: number;
+  message: string;
+  error: string;
+}
 export interface Settings {
   review_speech: boolean; read_typed_replies: boolean; start_minimized: boolean;
   popup_on_background: boolean; popup_when_minimized: boolean;
@@ -41,6 +57,7 @@ export interface Settings {
   free_only: boolean; shared_edition: boolean; shell_on: boolean; always_allow: string[];
   keys: Record<string, KeyStatus>; talkKey: string; mic: string; version: string;
   start_with_windows?: boolean; project_folders?: string[]; apps?: Record<string, string>; notes?: string[];
+  local_ai_enabled?: boolean; local_ai_router?: boolean; local_ai?: LocalAiStatus;
 }
 export interface Light { id: string | number; name: string; type?: string; on: boolean; brightness?: number | null }
 export interface Home { ok: boolean; paired?: boolean; error?: string; lights?: Light[]; groups?: Light[] }
@@ -60,6 +77,7 @@ export type EngineEvent =
   | { type: 'timer'; kind: string; data: string; timers?: TimerInfo[] }
   | { type: 'queue'; items: string[] }
   | { type: 'usage' }
+  | { type: 'local_ai'; status: LocalAiStatus }
   | { type: 'popup'; active: boolean }
   | { type: 'ui_action'; action: unknown }
   | { type: 'quit' };
@@ -88,6 +106,10 @@ export interface Engine {
   set_setting(key: string, value: unknown): Promise<Settings>;
   set_key(mode: string, value: string): Promise<Record<string, KeyStatus>>;
   check_key?(mode: string): Promise<{ ok: boolean; text: string }>;
+  local_ai_status?(fresh?: boolean): Promise<LocalAiStatus>;
+  install_local_ai?(model?: string): Promise<LocalAiStatus>;
+  cancel_local_ai_install?(): Promise<LocalAiStatus>;
+  delete_local_ai_model?(model: string): Promise<{ ok: boolean; text: string; status: LocalAiStatus }>;
   capture_key(): Promise<string>;
   quick_items(): Promise<QuickItem[]>;
   save_quick_items(items: QuickItem[]): Promise<QuickItem[]>;
@@ -162,13 +184,36 @@ const fakeQuick: QuickItem[] = [
   { id: 'q3', label: '⏯ Play', cmd: 'play pause', accent: 'lime' }, { id: 'q4', label: '☀ Lights', cmd: 'toggle lights', accent: 'amber' },
   { id: 'q5', label: '+ 5m', cmd: 'timer 5 minutes', accent: 'neutral' },
 ];
+const fakeLocalAi: LocalAiStatus = {
+  installed: false,
+  running: false,
+  enabled: false,
+  smart_routing: true,
+  model: 'qwen2.5:3b',
+  model_ready: false,
+  installed_models: [],
+  recommended: [
+    { id: 'qwen2.5:3b', name: 'Qwen 2.5 3B', desc: 'Balanced & smart (~1.9 GB, recommended)' },
+    { id: 'qwen2.5:1.5b', name: 'Qwen 2.5 1.5B', desc: 'Fastest & lightest (~1.0 GB, low RAM)' },
+    { id: 'qwen2.5:7b', name: 'Qwen 2.5 7B', desc: 'Smartest local (~4.7 GB, 8+ GB RAM)' },
+    { id: 'llama3.2:3b', name: 'Llama 3.2 3B', desc: 'Fast everyday chat & commands (~2.0 GB)' },
+    { id: 'gemma3:4b', name: 'Gemma 3 4B', desc: 'Google local model (~3.3 GB)' },
+  ],
+  installing: false,
+  stage: '',
+  progress: 0,
+  message: '',
+  error: '',
+};
+
 const fakeSettings: Settings = {
   review_speech: true, read_typed_replies: false, start_minimized: false,
   popup_on_background: true, popup_when_minimized: false,
   reopen_last_chat: true, shell_access: false, smart_model_suggest: true,
   speed: 5, permission_mode: 'ask_once', free_only: false, shared_edition: false, shell_on: true, always_allow: [],
   keys: { claude: { name: 'Claude API', has: false, masked: '' }, gemini: { name: 'Gemini API', has: true, masked: 'AIzaSyC…x9Qk' }, openrouter: { name: 'OpenRouter', has: false, masked: '' } },
-  talkKey: 'Right Ctrl', mic: 'Preview microphone', version: '1.4.0',
+  talkKey: 'Right Ctrl', mic: 'Preview microphone', version: '1.5.0',
+  local_ai_enabled: false, local_ai_router: true, local_ai: fakeLocalAi,
 };
 
 function makeFake(): Engine {
@@ -238,10 +283,52 @@ function makeFake(): Engine {
     },
     async drop_draft() { return true; },
     async answer_confirm() { return true; },
-    async get_settings() { return fakeSettings; },
-    async set_setting(key, value) { (fakeSettings as unknown as Record<string, unknown>)[key] = value; return fakeSettings; },
+    async get_settings() { return { ...fakeSettings, local_ai: { ...fakeLocalAi } }; },
+    async set_setting(key, value) {
+      (fakeSettings as unknown as Record<string, unknown>)[key] = value;
+      if (key === 'local_ai_enabled') fakeLocalAi.enabled = Boolean(value);
+      if (key === 'local_ai_router') fakeLocalAi.smart_routing = Boolean(value);
+      if (key === 'local_ai_model' && typeof value === 'string') {
+        fakeLocalAi.model = value;
+        fakeLocalAi.model_ready = fakeLocalAi.installed_models.includes(value);
+      }
+      return { ...fakeSettings, local_ai: { ...fakeLocalAi } };
+    },
     async set_key(mode, value) { fakeSettings.keys[mode] = { name: fakeSettings.keys[mode]?.name ?? mode, has: !!value, masked: value ? 'AIza…xYz1' : '' }; return fakeSettings.keys; },
     async check_key(mode) { return { ok: !!fakeSettings.keys[mode]?.has, text: fakeSettings.keys[mode]?.has ? 'Key OK (preview)' : 'No key set' }; },
+    async local_ai_status() { return { ...fakeLocalAi }; },
+    async install_local_ai(model) {
+      const target = model || fakeLocalAi.model;
+      fakeLocalAi.installing = true; fakeLocalAi.stage = 'pulling_model'; fakeLocalAi.progress = 20;
+      fakeLocalAi.message = `Downloading ${target}… (preview)`; fakeLocalAi.error = '';
+      dispatch({ type: 'local_ai', status: { ...fakeLocalAi } });
+      later(700, () => {
+        if (!fakeLocalAi.installing) return;
+        fakeLocalAi.progress = 68; fakeLocalAi.message = `Downloading ${target}: 68%`;
+        dispatch({ type: 'local_ai', status: { ...fakeLocalAi } });
+      });
+      later(1400, () => {
+        if (!fakeLocalAi.installing) return;
+        fakeLocalAi.installing = false; fakeLocalAi.installed = true; fakeLocalAi.running = true;
+        fakeLocalAi.enabled = true; fakeLocalAi.model = target; fakeLocalAi.model_ready = true;
+        if (!fakeLocalAi.installed_models.includes(target)) fakeLocalAi.installed_models.push(target);
+        fakeLocalAi.stage = 'done'; fakeLocalAi.progress = 100; fakeLocalAi.message = `Local AI ready (${target})!`;
+        fakeSettings.local_ai_enabled = true;
+        dispatch({ type: 'local_ai', status: { ...fakeLocalAi } });
+      });
+      return { ...fakeLocalAi };
+    },
+    async cancel_local_ai_install() {
+      fakeLocalAi.installing = false; fakeLocalAi.stage = ''; fakeLocalAi.progress = 0; fakeLocalAi.message = 'Cancelled.';
+      dispatch({ type: 'local_ai', status: { ...fakeLocalAi } });
+      return { ...fakeLocalAi };
+    },
+    async delete_local_ai_model(model) {
+      fakeLocalAi.installed_models = fakeLocalAi.installed_models.filter((m) => m !== model);
+      fakeLocalAi.model_ready = fakeLocalAi.installed_models.includes(fakeLocalAi.model);
+      dispatch({ type: 'local_ai', status: { ...fakeLocalAi } });
+      return { ok: true, text: `Removed ${model}.`, status: { ...fakeLocalAi } };
+    },
     async capture_key() { return 'Right Ctrl'; },
     async quick_items() { return fakeQuick; },
     async save_quick_items(items) { fakeQuick.splice(0, fakeQuick.length, ...items); return fakeQuick; },

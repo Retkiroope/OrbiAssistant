@@ -41,6 +41,7 @@ GEMINI_WORDS = r"\b(use|käytä) gemini(a|ä)?\b|\bgemini[ -]?(mode|tila|tilaan)
 OPENROUTER_WORDS = r"\b(use|käytä) (open ?router|openrouteria?)\b|\bopen ?router[ -]?(mode|tila|tilaan)\b"
 PRO_WORDS = r"\b(claude|klood|kloodi)?[ -]?pro[ -]?(mode|tila|tilaan)\b|\b(use|käytä) (claude )?pro\b"
 OPENCODE_WORDS = r"\b(use|käytä) opencode(a|ä)?\b|\bopencode[ -]?(mode|tila|tilaan)\b"
+LOCAL_WORDS = r"\b(use|käytä) (local ai|paikallista tekoälyä)\b|\blocal ai[ -]?(mode|tila|tilaan)\b"
 EXIT_WORDS = r"^(goodbye|bye|exit|quit|shut down orbi|shut down jarvis|turn yourself off|hei hei|heippa|näkemiin|sulje orbi|sammuta orbi|sulje jarvis|sammuta jarvis)\b"
 TO_FINNISH = r"\b(speak finnish|switch to finnish|puhu suomea)\b"
 TO_ENGLISH = r"\b(speak english|switch to english|puhu englantia)\b"
@@ -66,8 +67,7 @@ def load_config() -> dict:
     if cfg.get("brain") != "local" and cfg.get("brain") not in allowed_modes(cfg):   # the AI you picked last time stays (user, 24 Nov); else Claude Pro
         cfg["brain"] = DEFAULT_MODE if DEFAULT_MODE in allowed_modes(cfg) else "antigravity"
     cfg.pop("work_mode", None)                 # the old work-mode switch is gone: Claude Pro always can do projects
-    for old in ("local_ai", "local_ai_keep_loaded", "ollama_model", "ollama_url", "gemini_thinking",
-                "deepseek_model", "deepseek_thinking_typed"):
+    for old in ("gemini_thinking", "deepseek_model", "deepseek_thinking_typed"):
         cfg.pop(old, None)
     _cfg_cache = cfg
     edition.CFG = cfg
@@ -147,6 +147,14 @@ def check_key(mode: str, model: str) -> tuple[bool, str]:
     """Free check: Claude Pro = Claude Code signed in, Claude API = key lists the model. No tokens used, nothing billed.
     Returns (ok, short text for the user)."""
     if mode == "local":
+        import local_ai
+        if local_ai.is_enabled(_cfg_cache):
+            st = local_ai.status(_cfg_cache, fresh=True)
+            if st["model_ready"]:
+                return True, t(f"Local AI ready ({st['model']}).", f"Paikallinen AI valmis ({st['model']}).")
+            if st["installed"]:
+                return False, t(f"Ollama installed, model '{st['model']}' not downloaded yet.", f"Ollama asennettu, mallia '{st['model']}' ei ole vielä ladattu.")
+            return False, t("Local AI enabled, but Ollama isn't installed yet (Settings → AI & PC).", "Paikallinen AI on päällä, mutta Ollamaa ei ole asennettu (Asetukset → AI & PC).")
         return True, t("Orbi Tools: built-in local commands ready.", "Orbi Tools: paikalliset komennot valmiina.")
     name = NAMES[mode]
     if mode == "claude_pro":
@@ -349,6 +357,9 @@ class Assistant:
             elif mode == "opencode":
                 from brain_opencode import OpenCodeBrain
                 self.brains[mode] = OpenCodeBrain(self.cfg)
+            elif mode == "local":
+                import local_ai
+                self.brains[mode] = local_ai.LocalBrain(self.cfg)
             else:
                 from brain_claude_pro import ClaudeProBrain
                 self.brains[mode] = ClaudeProBrain(self.cfg)
@@ -365,6 +376,9 @@ class Assistant:
     def current_model(self, mode: str | None = None) -> str:
         mode = mode or self.mode
         if mode == "local":
+            import local_ai
+            if local_ai.is_ready_mode(self.cfg):
+                return "local:" + local_ai.selected_model(self.cfg)
             return "local:orbi-tools"
         if mode == "claude_pro":
             return "pro:" + self.cfg.get("claude_pro_model", "default")
@@ -588,6 +602,8 @@ class Assistant:
                 return self.set_mode("gemini")
             if re.search(OPENROUTER_WORDS, low) and "openrouter" in allowed_modes(self.cfg):
                 return self.set_mode("openrouter")
+            if re.search(LOCAL_WORDS, low):
+                return self.set_mode("local")
             if re.search(NEW_CHAT, low):
                 self.new_chat()
                 return t("New chat started.", "Uusi keskustelu aloitettu.")
@@ -597,10 +613,36 @@ class Assistant:
         if fast is not None:
             self.last_answer_by = "orbi:tools"
             return fast
+
+        import local_ai
+        if self.mode != "local" and local_ai.should_route(text, self.cfg):
+            routed = local_ai.route_command(
+                text,
+                self.cfg,
+                ui_action=self.on_ui_action,
+                on_step=self.on_step,
+                on_step_event=self.on_step_event,
+                on_tool=self.on_tool,
+            )
+            if routed is not None:
+                self.last_answer_by = f"local:{local_ai.selected_model(self.cfg)}"
+                return routed
+
         if self.mode == "local":
+            if local_ai.is_enabled(self.cfg):
+                try:
+                    b = self.brain("local")
+                    reply = b.respond(text, spoken=spoken)
+                    self.last_used_mode = "local"
+                    self.last_answer_by = b.last_model or f"local:{local_ai.selected_model(self.cfg)}"
+                    return reply
+                except Exception as e:
+                    if self._stop_waiting:
+                        return ""
+                    return str(e)
             return t(
-                "Orbi Tools mode only runs built-in PC commands (open apps, volume, timers, IKEA lights, screenshots, system status). Pick an AI model from the top menu for chat or coding.",
-                "Orbi Tools -tila suorittaa vain sisäänrakennettuja PC-komentoja (sovellukset, äänenvoimakkuus, ajastimet, valot, kuvakaappaus, järjestelmä). Valitse ylävalikosta tekoälymalli keskusteluun tai koodaukseen.",
+                "Orbi Tools mode only runs built-in PC commands (open apps, volume, timers, IKEA lights, screenshots, system status). Pick an AI model from the menu, or install Local AI in Settings → AI & PC for offline chat & smart commands.",
+                "Orbi Tools -tila suorittaa vain sisäänrakennettuja PC-komentoja (sovellukset, äänenvoimakkuus, ajastimet, valot, kuvakaappaus, järjestelmä). Valitse valikosta tekoälymalli tai asenna paikallinen AI kohdasta Asetukset → AI & PC.",
             )
 
         # chosen AI first, the other one as automatic backup

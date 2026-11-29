@@ -329,6 +329,18 @@ class Api:
     def check_key(self, mode):
         return self._engine.check_key(mode)
 
+    def local_ai_status(self, fresh=True):
+        return self._engine.local_ai_status(bool(fresh))
+
+    def install_local_ai(self, model=""):
+        return self._engine.install_local_ai(model)
+
+    def cancel_local_ai_install(self):
+        return self._engine.cancel_local_ai_install()
+
+    def delete_local_ai_model(self, model):
+        return self._engine.delete_local_ai_model(model)
+
     def capture_key(self):
         return self._engine.capture_key()
 

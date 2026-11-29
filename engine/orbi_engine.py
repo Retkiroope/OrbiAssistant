@@ -42,7 +42,8 @@ KEY_NAMES = {0x04: "Middle Click", 0x05: "Mouse 4", 0x06: "Mouse 5", 0x13: "Paus
 # which config key holds the model of each AI, and the prefix its model ids get in brain_smart.model_label
 MODEL_KEYS = {"claude_pro": ("claude_pro_model", "pro:"), "claude": ("claude_model", ""),
               "gemini": ("gemini_model", ""), "openrouter": ("openrouter_model", "openrouter:"),
-              "antigravity": ("antigravity_model", "ag:"), "opencode": ("opencode_model", "opencode:")}
+              "antigravity": ("antigravity_model", "ag:"), "opencode": ("opencode_model", "opencode:"),
+              "local": ("local_ai_model", "local:")}
 
 
 def key_name(vk: int) -> str:
@@ -79,6 +80,9 @@ def model_label(model_id: str) -> str:
 def models_for(mode: str, cfg: dict | None = None) -> list:
     """[(id, name, desc)] the AI menu offers for one AI. Empty when that AI has one fixed model."""
     try:
+        if mode == "local":
+            import local_ai
+            return local_ai.available_models_for_menu(cfg)
         if mode == "claude_pro":
             from brain_claude_pro import PRO_MODELS
             return [("default", t("Default", "Oletus"), "")] + [(m, n, "") for m, n in PRO_MODELS]
@@ -181,17 +185,23 @@ class Engine:
 
     def info(self) -> dict:
         import edition
+        import local_ai
         a = self.assistant
         mode = a.mode
-        modes = [{"id": m, "name": core.NAMES.get(m, m), "ready": core.has_key(m) if m != "local" else True,
+        local_name = "Local AI" if local_ai.is_ready_mode(self.cfg) else core.NAMES.get("local", "Orbi Tools")
+        modes = [{"id": m, "name": local_name if m == "local" else core.NAMES.get(m, m),
+                  "ready": core.has_key(m) if m != "local" else True,
                   "models": [{"id": i, "name": n, "desc": d} for i, n, d in models_for(m, self.cfg)]}
                  for m in ("local",) + tuple(core.allowed_modes(self.cfg))]
         key, prefix = MODEL_KEYS.get(mode, ("", ""))
         cur_id = a.current_model()
         active_model = self.cfg.get(key, "") if key else ""
-        if not active_model and key and cur_id:
+        if mode == "local" and not local_ai.is_ready_mode(self.cfg):
+            active_model = ""
+        if not active_model and key and cur_id and (mode != "local" or local_ai.is_ready_mode(self.cfg)):
             active_model = cur_id[len(prefix):] if prefix and cur_id.startswith(prefix) else cur_id
-        return {"type": "info", "mode": mode, "modeName": core.NAMES.get(mode, mode), "modes": modes,
+        mode_name = local_name if mode == "local" else core.NAMES.get(mode, mode)
+        return {"type": "info", "mode": mode, "modeName": mode_name, "modes": modes,
                 "model": active_model, "modelLabel": model_label(cur_id),
                 "lang": "fi" if str(self.cfg.get("language", "en-US")).startswith("fi") else "en",
                 "muted": bool(getattr(self.voice, "muted", True)), "talkKey": key_name(self.talk_vk),
@@ -579,11 +589,13 @@ class Engine:
     # ------------------------------------------------------------ settings (the ones the Qt Settings page has that matter daily)
     BOOL_SETTINGS = {"review_speech": True, "read_typed_replies": False, "start_minimized": False,
                      "popup_on_background": True, "popup_when_minimized": False,
-                     "reopen_last_chat": True, "shell_access": False, "smart_model_suggest": True}
+                     "reopen_last_chat": True, "shell_access": False, "smart_model_suggest": True,
+                     "local_ai_enabled": False, "local_ai_router": True}
     PERMISSION_MODES = ("ask_once", "always_ask", "dont_ask", "never")
 
     def get_settings(self) -> dict:
         import edition
+        import local_ai
         out = {k: bool(self.cfg.get(k, d)) for k, d in self.BOOL_SETTINGS.items()}
         rate = str(self.cfg.get("edge_rate", "+5%"))
         try:
@@ -610,11 +622,22 @@ class Engine:
             out["notes"] = list(skills._load_memory())
         except Exception:
             out["notes"] = []
+        try:
+            out["local_ai"] = local_ai.status(self.cfg, fresh=False)
+        except Exception:
+            out["local_ai"] = {}
         return out
 
     def set_setting(self, key: str, value) -> dict:
         if key in self.BOOL_SETTINGS:
             self.cfg[key] = bool(value)
+        elif key == "local_ai_model":
+            m = str(value or "").strip()
+            if m:
+                self.cfg["local_ai_model"] = m
+                brain = self.assistant.brains.get("local")
+                if brain and hasattr(brain, "reset"):
+                    brain.reset()
         elif key == "speed":
             self.cfg["edge_rate"] = f"{max(-50, min(50, int(value))):+d}%"
         elif key == "permission_mode" and value in self.PERMISSION_MODES:
@@ -690,6 +713,39 @@ class Engine:
             return {"ok": bool(ok), "text": str(text)}
         except Exception as e:
             return {"ok": False, "text": str(e)}
+
+    # ------------------------------------------------------------ Local AI (Ollama) install & status
+    def local_ai_status(self, fresh: bool = True) -> dict:
+        import local_ai
+        return local_ai.status(self.cfg, fresh=bool(fresh))
+
+    def install_local_ai(self, model: str = "") -> dict:
+        import local_ai
+
+        def _on_prog(st: dict):
+            self.emit({"type": "local_ai", "status": st})
+
+        def _on_done(ok: bool, _detail: str):
+            self.emit({"type": "local_ai", "status": local_ai.status(self.cfg, fresh=True)})
+            if ok:
+                self._info_changed()
+
+        return local_ai.install_async(self.cfg, model=str(model or ""), on_progress=_on_prog, on_done=_on_done)
+
+    def cancel_local_ai_install(self) -> dict:
+        import local_ai
+        local_ai.cancel_install()
+        st = local_ai.status(self.cfg, fresh=False)
+        self.emit({"type": "local_ai", "status": st})
+        return st
+
+    def delete_local_ai_model(self, model: str) -> dict:
+        import local_ai
+        ok, text = local_ai.delete_model(str(model or ""))
+        st = local_ai.status(self.cfg, fresh=True)
+        self._info_changed()
+        self.emit({"type": "local_ai", "status": st})
+        return {"ok": ok, "text": text, "status": st}
 
     # ------------------------------------------------------------ API keys (Windows Credential Manager, like the Qt Settings)
     def key_status(self) -> dict:

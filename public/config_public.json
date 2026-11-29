@@ -46,5 +46,8 @@
   "reopen_last_chat": true,
   "max_job_minutes": 10,
   "model_set": "free",
-  "shell_access": false
+  "shell_access": false,
+  "local_ai_enabled": false,
+  "local_ai_router": true,
+  "local_ai_model": "qwen2.5:3b"
 }

@@ -1,4 +1,4 @@
-﻿# Jarvis installer (the shared Jarvis). Started by Install-Jarvis.bat (double-click).
+# Jarvis installer (the shared Jarvis). Started by Install-Jarvis.bat (double-click).
 # Installs: Jarvis (to %LOCALAPPDATA%\Jarvis; an older %LOCALAPPDATA%\JarvisFree is moved there), Python 3.11, Jarvis's Python packages, the Antigravity CLI,
 # shortcuts (Desktop + Start menu), then the Google sign-in. Safe to run again (repairs / updates; keeps chats).
 #
@@ -6,13 +6,14 @@
 #   -DryRun            only print what would be done
 #   -InstallDir <dir>  install somewhere else
 #   -ShortcutDir <dir> put the shortcuts there instead of Desktop / Start menu
-#   -SkipPython -SkipPackages -SkipVoice -SkipAntigravity -InstallOpenCode -InstallClaude -SkipSignIn -NoStart -NoPause
+#   -SkipPython -SkipPackages -SkipVoice -SkipAntigravity -InstallOpenCode -InstallClaude -InstallLocalAI -LocalAIModel <tag> -SkipSignIn -NoStart -NoPause
 param(
     [switch]$DryRun,
     [string]$InstallDir = (Join-Path $env:LOCALAPPDATA "Jarvis"),
     [string]$ShortcutDir = "",
     [switch]$SkipPython, [switch]$SkipPackages, [switch]$SkipVoice,
     [switch]$SkipAntigravity, [switch]$InstallOpenCode, [switch]$InstallClaude,
+    [switch]$InstallLocalAI, [string]$LocalAIModel = "qwen2.5:3b",
     [switch]$SkipSignIn, [switch]$NoStart, [switch]$NoPause
 )
 $ErrorActionPreference = "Stop"
@@ -196,6 +197,71 @@ if ($InstallClaude) {
         & powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://claude.ai/install.ps1 | iex" | Out-Host
         Ok "Claude Code asennettu" "Claude Code installed"
     }
+}
+
+# Optional Local AI (Ollama + small local model) - DEFAULT OFF
+$wantLocalAI = [bool]$InstallLocalAI
+if (-not $wantLocalAI -and -not $NoPause -and -not $DryRun) {
+    Write-Host ""
+    Say "Valinnainen: Paikallinen tekoäly (Ollama + $LocalAIModel, ~1.9 Gt)." "Optional: Local AI (Ollama + $LocalAIModel, ~1.9 GB) for smarter offline commands." "Cyan"
+    Say "Oletuksena POIS. Voit asentaa sen myöhemmin Orbin Asetuksista (AI & PC)." "Default is OFF. You can also install it anytime later in Orbi Settings (AI & PC)."
+    $ans = Read-Host "  Asennetaanko paikallinen tekoäly nyt? / Install Local AI now? [y/N]"
+    if ($ans -match '^(y|yes|k|kyll)') { $wantLocalAI = $true }
+}
+if ($wantLocalAI) {
+    Run "install Local AI (Ollama + $LocalAIModel)" {
+        $ollamaExe = (Get-Command ollama -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -First 1)
+        if (-not $ollamaExe) {
+            foreach ($cand in @((Join-Path $env:LOCALAPPDATA "Programs\Ollama\ollama.exe"), (Join-Path $env:ProgramFiles "Ollama\ollama.exe"))) {
+                if (Test-Path $cand) { $ollamaExe = $cand; break }
+            }
+        }
+        if (-not $ollamaExe) {
+            Say "Asennetaan Ollama..." "Installing Ollama..."
+            if (Get-Command winget -ErrorAction SilentlyContinue) {
+                & winget install -e --id Ollama.Ollama --silent --accept-package-agreements --accept-source-agreements | Out-Host
+            }
+            foreach ($cand in @((Join-Path $env:LOCALAPPDATA "Programs\Ollama\ollama.exe"), (Join-Path $env:ProgramFiles "Ollama\ollama.exe"))) {
+                if (Test-Path $cand) { $ollamaExe = $cand; break }
+            }
+            if (-not $ollamaExe) {
+                $olSetup = Join-Path $env:TEMP "OllamaSetup.exe"
+                try {
+                    Invoke-WebRequest "https://ollama.com/download/OllamaSetup.exe" -OutFile $olSetup -UseBasicParsing
+                    Start-Process $olSetup -ArgumentList "/VERYSILENT /NORESTART" -Wait
+                    Remove-Item $olSetup -ErrorAction SilentlyContinue
+                } catch {
+                    Say "Ollaman lataus epäonnistui (voit asentaa sen myöhemmin Asetuksista)." "Ollama download failed (you can install it later in Settings)." "Yellow"
+                }
+                foreach ($cand in @((Join-Path $env:LOCALAPPDATA "Programs\Ollama\ollama.exe"), (Join-Path $env:ProgramFiles "Ollama\ollama.exe"))) {
+                    if (Test-Path $cand) { $ollamaExe = $cand; break }
+                }
+            }
+        }
+        if ($ollamaExe) {
+            try { Start-Process $ollamaExe -ArgumentList "serve" -WindowStyle Hidden -ErrorAction SilentlyContinue } catch {}
+            Start-Sleep -Seconds 2
+            Say "Ladataan paikallinen malli ($LocalAIModel)..." "Downloading local model ($LocalAIModel)..."
+            & $ollamaExe pull $LocalAIModel | Out-Host
+            if ($LASTEXITCODE -eq 0) {
+                $cfgPath = Join-Path $dst "config.json"
+                if (Test-Path $cfgPath) {
+                    try {
+                        $c = Get-Content $cfgPath -Raw -Encoding UTF8 | ConvertFrom-Json
+                        $c | Add-Member -NotePropertyName "local_ai_enabled" -NotePropertyValue $true -Force
+                        $c | Add-Member -NotePropertyName "local_ai_router" -NotePropertyValue $true -Force
+                        $c | Add-Member -NotePropertyName "local_ai_model" -NotePropertyValue $LocalAIModel -Force
+                        $c | ConvertTo-Json -Depth 10 | Set-Content $cfgPath -Encoding UTF8
+                    } catch {}
+                }
+                Ok "Paikallinen tekoäly asennettu ($LocalAIModel)" "Local AI installed ($LocalAIModel)"
+            } else {
+                Say "Paikallisen mallin lataus epäonnistui (voit ladata sen Asetuksista)." "Local model download failed (you can finish it in Orbi Settings)." "Yellow"
+            }
+        }
+    }
+} else {
+    Say "Paikallinen tekoäly: ohitettu (voit asentaa myöhemmin Asetuksista)" "Local AI: skipped (default off — install anytime in Settings > AI & PC)"
 }
 
 # ---------------------------------------------------------------- 5. Shortcuts

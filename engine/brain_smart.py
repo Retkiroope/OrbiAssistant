@@ -122,6 +122,9 @@ def model_label(model_id: str) -> str:
             "opencode/big-pickle": "Big Pickle (OpenCode Free)",
         }
         return opc_names.get(inner, f"{inner} (OpenCode Free)")
+    if model_id.startswith("local:"):
+        import local_ai
+        return local_ai.model_display_name(model_id)
     if model_id.startswith("openrouter:"):     # OpenRouter brain (free auto-router, routed model after an answer)
         from brain_openrouter import model_name
         return model_name(model_id[11:])

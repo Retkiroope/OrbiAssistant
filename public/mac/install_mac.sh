@@ -8,7 +8,7 @@
 #                        removed on update)
 # then the Google sign-in. Safe to run again (repairs / updates, keeps chats and settings).
 #
-# Test options: --install-dir D --app-dir D --desktop-dir D --skip-python --skip-agy --skip-signin --no-start
+# Test options: --install-dir D --app-dir D --desktop-dir D --skip-python --skip-agy --install-local-ai --local-ai-model M --skip-signin --no-start
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"            # .../files/installer
 FILES="$(dirname "$HERE")"                       # .../files
@@ -16,7 +16,7 @@ INSTALL="$HOME/Library/Application Support/Jarvis"
 OLD_INSTALL="$HOME/Library/Application Support/JarvisFree"   # older "Jarvis Free" packages
 APPS="$HOME/Applications"
 DESKTOP="$HOME/Desktop"
-SKIP_PY=0; SKIP_AGY=0; SKIP_SIGNIN=0; NO_START=0
+SKIP_PY=0; SKIP_AGY=0; SKIP_SIGNIN=0; NO_START=0; INSTALL_LOCAL_AI=0; LOCAL_AI_MODEL="qwen2.5:3b"
 while [ $# -gt 0 ]; do
   case "$1" in
     --install-dir) INSTALL="$2"; shift ;;
@@ -24,6 +24,8 @@ while [ $# -gt 0 ]; do
     --desktop-dir) DESKTOP="$2"; shift ;;
     --skip-python) SKIP_PY=1 ;;
     --skip-agy) SKIP_AGY=1 ;;
+    --install-local-ai) INSTALL_LOCAL_AI=1 ;;
+    --local-ai-model) LOCAL_AI_MODEL="$2"; shift ;;
     --skip-signin) SKIP_SIGNIN=1 ;;
     --no-start) NO_START=1 ;;
   esac
@@ -108,6 +110,40 @@ else
   curl -fsSL https://antigravity.google/cli/install.sh | bash >/dev/null 2>&1
   [ -x "$AGY" ] || fail "Antigravity ei asentunut." "Antigravity did not install."
   ok "Antigravity asennettu" "Antigravity installed"
+fi
+
+# Optional Local AI (Ollama + small local model) - DEFAULT OFF
+if [ $INSTALL_LOCAL_AI = 0 ] && [ $NO_START = 0 ] && [ -t 0 ]; then
+  echo ""
+  say "Valinnainen: Paikallinen tekoäly (Ollama + $LOCAL_AI_MODEL, ~1.9 Gt). Oletuksena POIS." \
+      "Optional: Local AI (Ollama + $LOCAL_AI_MODEL, ~1.9 GB) for smarter offline commands. Default OFF."
+  read -r -p "  Asennetaanko paikallinen tekoäly nyt? / Install Local AI now? [y/N] " _ans
+  case "$_ans" in
+    y|Y|yes|YES|k|K|kyll*) INSTALL_LOCAL_AI=1 ;;
+  esac
+fi
+if [ $INSTALL_LOCAL_AI = 1 ]; then
+  if ! command -v ollama >/dev/null 2>&1; then
+    if command -v brew >/dev/null 2>&1; then
+      say "Asennetaan Ollama (Homebrew)..." "Installing Ollama (Homebrew)..."
+      brew install ollama >/dev/null 2>&1 || true
+    fi
+  fi
+  if command -v ollama >/dev/null 2>&1; then
+    (ollama serve >/dev/null 2>&1 &)
+    sleep 2
+    say "Ladataan paikallinen malli ($LOCAL_AI_MODEL)..." "Downloading local model ($LOCAL_AI_MODEL)..."
+    if ollama pull "$LOCAL_AI_MODEL"; then
+      "$VENV/bin/python" -c "import json,pathlib; p=pathlib.Path('$INSTALL/jarvis/config.json'); c=json.loads(p.read_text(encoding='utf-8')) if p.exists() else {}; c.update({'local_ai_enabled':True,'local_ai_router':True,'local_ai_model':'$LOCAL_AI_MODEL'}); p.write_text(json.dumps(c,indent=2,ensure_ascii=False),encoding='utf-8')" 2>/dev/null || true
+      ok "Paikallinen tekoäly asennettu ($LOCAL_AI_MODEL)" "Local AI installed ($LOCAL_AI_MODEL)"
+    else
+      say "Mallin lataus epäonnistui (voit asentaa myöhemmin Asetuksista)." "Local model download failed (you can install later in Settings)."
+    fi
+  else
+    say "Asenna Ollama osoitteesta ollama.com/download ja ota se käyttöön Asetuksista." "Install Ollama from ollama.com/download, then enable it in Orbi Settings."
+  fi
+else
+  say "Paikallinen tekoäly: ohitettu (oletuksena pois — voit asentaa myöhemmin Asetuksista)" "Local AI: skipped (default off — install anytime in Settings > AI & PC)"
 fi
 
 # ---------------------------------------------------------------- 5. The "Jarvis" app
