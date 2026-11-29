@@ -72,8 +72,12 @@ ROUTER_TOOLS = (
     "ikea_lights",
     "clipboard",
     "show_desktop",
+    "empty_recycle_bin",
     "window_action",
+    "list_ahk_scripts",
+    "run_ahk_script",
     "power",
+    "orbi_control",
     "ui_action",
 )
 
@@ -701,9 +705,15 @@ def _router_system_prompt(cfg: dict) -> str:
         'remember(fact) / recall() / forget(fact) - saved user notes',
         'clipboard(action="get"|"set"|"clear", text="") - clipboard',
         'show_desktop() - minimize all windows',
-        'window_action(action="list"|"focus"|"minimize"|"maximize"|"restore", title="") - manage windows',
+        'empty_recycle_bin() - empty Windows Recycle Bin',
+        'window_action(action="list"|"focus"|"minimize"|"maximize"|"restore", title="") - manage desktop windows',
+        'list_ahk_scripts() / run_ahk_script(name) - list or run user AutoHotkey scripts',
         'power(action="lock"|"sleep"|"restart"|"shutdown"|"cancel_shutdown") - PC power',
-        'ui_action(action="settings"|"chats"|"usage"|"home"|"mute_voice"|"unmute_voice"|"pin"|"unpin") - Orbi UI',
+        'orbi_control(action, value="") - control Orbi itself! Actions: '
+        '"settings"|"settings_ai"|"settings_voice"|"settings_quick"|"chats"|"usage"|"steps"|"close_panel"|'
+        '"pin"|"unpin"|"popup"|"close_popup"|"minimize"|"mute_voice"|"unmute_voice"|"new_chat"|'
+        '"set_language" (value="en"|"fi")|"switch_mode" (value="local"|"antigravity"|"claude_pro"|"claude"|"gemini"|"openrouter"|"opencode")|"exit"'
+        + ('|"home"' if has_lights else ''),
     ]
     if has_lights:
         tools_desc.append('ikea_lights(action="list"|"on"|"off"|"toggle", target="all"|<room/lamp>, brightness=0..100)')
@@ -714,13 +724,17 @@ def _router_system_prompt(cfg: dict) -> str:
         extra += f"\nUser saved sites: {', '.join(sites)}"
     reply_lang = "Finnish" if lang.is_fi(cfg) else "English"
     return (
-        "You are Orbi's fast local intent router on Windows. Understand natural English and Finnish phrasing.\n"
-        "Decide whether the user's message is a direct PC / timer / media / app / smart-home / Orbi-UI command "
-        "that can be fulfilled completely by calling 1 to 4 tools from the list below.\n"
+        "You are Orbi's fast local command controller. Understand natural English and Finnish phrasing.\n"
+        "Decide whether the user's message is a direct PC command OR a command to Orbi itself (settings, panels, "
+        "voice mute, pin/popup/minimize window, new chat, switching language EN/FI, switching AI mode, quitting Orbi, "
+        "timers, volume, media, apps, websites, windows, screenshots, smart lights) that can be fulfilled completely "
+        "by calling 1 to 4 tools from the list below.\n"
         "Available tools:\n- " + "\n- ".join(tools_desc) + extra + "\n\n"
         "Rules:\n"
-        "1. If the user wants one or more of these PC/Orbi actions (even phrased casually, like 'too loud in here' -> "
-        "set_volume down, 'pull pizza in 15 mins' -> set_timer 900 label='pizza', 'check my disk space' -> system_status), "
+        "1. If the user wants one or more of these PC or Orbi actions (even phrased casually, like 'too loud in here' -> "
+        "set_volume down, 'pull pizza in 15 mins' -> set_timer 900 label='pizza', 'switch to Finnish' -> "
+        "orbi_control action='set_language' value='fi', 'open your settings' -> orbi_control action='settings', "
+        "'start fresh chat' -> orbi_control action='new_chat', 'use gemini' -> orbi_control action='switch_mode' value='gemini'), "
         'output STRICT JSON: {"route":"tools","actions":[{"tool":"...","args":{...}}],"reply":""}.\n'
         "2. If the user is asking a general knowledge question, coding, writing, chatting, asking about what is on screen, "
         'or needs web info/reasoning beyond these tools, output STRICT JSON: {"route":"ai","actions":[],"reply":""}.\n'
@@ -747,23 +761,105 @@ def _extract_json_object(raw: str) -> dict | None:
         return None
 
 
-def _execute_router_action(tool: str, args: dict, ui_action=None) -> str | None:
-    """Execute one whitelisted router tool safely."""
-    if tool not in ROUTER_TOOLS:
-        return None
-    if tool == "ikea_lights" and edition.SIMPLE:
-        return None
-    if tool == "ui_action":
-        act = str((args or {}).get("action") or "").strip().lower()
-        allowed_ui = {"settings", "chats", "usage", "home", "mute_voice", "unmute_voice", "pin", "unpin"}
-        if act == "home" and edition.SIMPLE:
-            return None
-        if act in allowed_ui and callable(ui_action):
+_MODE_ALIASES: dict[str, str] = {
+    "local": "local",
+    "local ai": "local",
+    "local_ai": "local",
+    "ollama": "local",
+    "orbi tools": "local",
+    "antigravity": "antigravity",
+    "agy": "antigravity",
+    "claude pro": "claude_pro",
+    "claude_pro": "claude_pro",
+    "pro": "claude_pro",
+    "claude": "claude",
+    "claude api": "claude",
+    "gemini": "gemini",
+    "openrouter": "openrouter",
+    "open router": "openrouter",
+    "opencode": "opencode",
+    "open code": "opencode",
+}
+
+_UI_ACTION_REPLIES: dict[str, tuple[str, str]] = {
+    "settings": ("Opened Orbi settings.", "Avasin Orbin asetukset."),
+    "settings_ai": ("Opened AI & PC settings.", "Avasin AI & PC -asetukset."),
+    "settings_voice": ("Opened Voice settings.", "Avasin ääniasetukset."),
+    "settings_quick": ("Opened Quick Bar settings.", "Avasin pikapalkin asetukset."),
+    "chats": ("Opened Chats.", "Avasin keskustelut."),
+    "usage": ("Opened Usage.", "Avasin käyttötiedot."),
+    "steps": ("Opened Steps.", "Avasin vaiheet."),
+    "home": ("Opened Home controls.", "Avasin kodin hallinnan."),
+    "close_panel": ("Closed the side panel.", "Suljin sivupaneelin."),
+    "pin": ("Pinned Orbi on top.", "Orbi kiinnitetty päällimmäiseksi."),
+    "unpin": ("Unpinned Orbi.", "Orbin kiinnitys poistettu."),
+    "popup": ("Opened Orbi popup.", "Avasin Orbi-pikaikkunan."),
+    "close_popup": ("Returned to the main Orbi window.", "Palattiin Orbin pääikkunaan."),
+    "minimize": ("Minimized Orbi.", "Pienensin Orbin."),
+    "mute_voice": ("Orbi voice muted.", "Orbin ääni mykistetty."),
+    "unmute_voice": ("Orbi voice enabled.", "Orbin ääni päällä."),
+}
+
+
+def _execute_orbi_control(args: dict, cfg: dict, ui_action=None, assistant=None) -> tuple[str | None, bool]:
+    """Execute a command targeting Orbi itself. Returns (reply_text, is_exit)."""
+    act = str((args or {}).get("action") or "").strip().lower().replace("-", "_").replace(" ", "_")
+    val = str((args or {}).get("value") or (args or {}).get("mode") or (args or {}).get("language") or "").strip()
+
+    if act in ("exit", "quit", "close_orbi", "close_app"):
+        return t("Closing Orbi.", "Suljetaan Orbi."), True
+
+    if act == "new_chat":
+        if assistant is not None:
+            assistant.new_chat()
+        if callable(ui_action):
+            ui_action("new_chat")
+        return t("New chat started.", "Uusi keskustelu aloitettu."), False
+
+    if act in ("set_language", "language", "switch_language"):
+        low_v = val.lower()
+        code = "fi" if low_v.startswith(("fi", "suom")) else ("en" if low_v.startswith(("en", "engl")) else "")
+        if not code:
+            return None, False
+        if assistant is not None:
+            return assistant.set_language(code), False
+        lang.apply(cfg, code)
+        return t("Language: English.", "Kieli: suomi."), False
+
+    if act in ("switch_mode", "set_mode", "mode"):
+        target = _MODE_ALIASES.get(val.lower(), "")
+        if not target:
+            return None, False
+        import core
+        allowed = set(core.allowed_modes(cfg)) | {"local"}
+        if target not in allowed:
+            return t(f"{target} mode is not enabled in this edition.", f"{target}-tila ei ole käytössä tässä versiossa."), False
+        if assistant is not None:
+            return assistant.set_mode(target), False
+        return t(f"Switched to {target}.", f"Vaihdettu tilaan {target}."), False
+
+    if act == "home" and edition.SIMPLE:
+        return None, False
+
+    if act in _UI_ACTION_REPLIES:
+        if callable(ui_action):
             ui_action(act)
-            return t(f"Done ({act.replace('_', ' ')}).", f"Tehty ({act.replace('_', ' ')}).")
-        return None
+        en, fi = _UI_ACTION_REPLIES[act]
+        return t(en, fi), False
+
+    return None, False
+
+
+def _execute_router_action(tool: str, args: dict, cfg: dict, ui_action=None, assistant=None) -> tuple[str | None, bool]:
+    """Execute one whitelisted router tool safely. Returns (output_text, is_exit)."""
+    if tool not in ROUTER_TOOLS:
+        return None, False
+    if tool == "ikea_lights" and edition.SIMPLE:
+        return None, False
+    if tool in ("orbi_control", "ui_action"):
+        return _execute_orbi_control(args, cfg, ui_action=ui_action, assistant=assistant)
     if tool not in skills.TOOLS:
-        return None
+        return None, False
     clean_args = dict(args) if isinstance(args, dict) else {}
     for int_k in ("seconds", "seconds_left", "level", "brightness"):
         if int_k in clean_args and isinstance(clean_args[int_k], str):
@@ -771,30 +867,36 @@ def _execute_router_action(tool: str, args: dict, ui_action=None) -> str | None:
                 clean_args[int_k] = int(float(clean_args[int_k].strip()))
             except ValueError:
                 pass
-    return skills.run_tool(tool, clean_args)
+    return skills.run_tool(tool, clean_args), False
 
 
-def route_command(
+def route_command_ex(
     text: str,
     cfg: dict,
     ui_action=None,
+    assistant=None,
     on_step=None,
     on_step_event=None,
     on_tool=None,
-) -> str | None:
-    """Use the local Ollama model to understand natural-language PC commands without hard-coded regexes.
+) -> tuple[str, str | None]:
+    """Use the local Ollama model to execute PC & Orbi commands directly instead of hard-coded fast_commands.
 
-    Returns a reply string if handled locally, or None so the chosen AI handles the message normally.
+    Returns (status, reply):
+      - ("skip", None): smart local routing is off, Ollama not ready, or message is long/coding.
+      - ("error", None): Ollama failed or returned invalid JSON (caller may fall back to fast_commands).
+      - ("ai", None): Local AI deliberately decided this belongs to the cloud AI (skip fast_commands).
+      - ("exit", None): Local AI executed orbi_control(action="exit").
+      - ("handled", reply): Local AI executed 1..4 tools and produced a reply.
     """
     if not should_route(text, cfg):
-        return None
+        return "skip", None
     model = selected_model(cfg)
     payload = {
         "model": model,
         "stream": False,
         "format": "json",
         "keep_alive": "10m",
-        "options": {"temperature": 0.0, "num_predict": 220},
+        "options": {"temperature": 0.0, "num_predict": 240},
         "messages": [
             {"role": "system", "content": _router_system_prompt(cfg)},
             {"role": "user", "content": text.strip()},
@@ -803,30 +905,32 @@ def route_command(
     try:
         code, data, _ = _http_json("POST", f"{OLLAMA_HOST}/api/chat", payload, timeout=12.0)
         if code != 200:
-            return None
+            return "error", None
         content = (data.get("message") or {}).get("content") or ""
     except Exception:
-        return None
+        return "error", None
 
     parsed = _extract_json_object(content)
-    if not parsed or parsed.get("route") != "tools":
-        return None
+    if not parsed:
+        return "error", None
+    if parsed.get("route") != "tools":
+        return "ai", None
     actions = parsed.get("actions")
     if not isinstance(actions, list) or not (1 <= len(actions) <= 4):
-        return None
+        return "ai", None
 
     valid_actions: list[tuple[str, dict]] = []
     for item in actions:
         if not isinstance(item, dict):
-            return None
+            return "ai", None
         tname = str(item.get("tool") or "").strip()
         targs = item.get("args") if isinstance(item.get("args"), dict) else {}
         if tname not in ROUTER_TOOLS:
-            return None
+            return "ai", None
         if tname == "ikea_lights" and edition.SIMPLE:
-            return None
-        if tname != "ui_action" and tname not in skills.TOOLS:
-            return None
+            return "ai", None
+        if tname not in ("orbi_control", "ui_action") and tname not in skills.TOOLS:
+            return "ai", None
         valid_actions.append((tname, targs))
 
     class _Shim:
@@ -838,27 +942,91 @@ def route_command(
     shim.on_tool = on_tool
 
     outputs: list[str] = []
+    exit_requested = False
     for tname, targs in valid_actions:
-        res = step_text.run_api_tool_step(
-            shim,
-            tname,
-            targs,
-            lambda n=tname, a=targs: _execute_router_action(n, a, ui_action=ui_action) or "",
-        )
+        box = {"exit": False}
+
+        def _run_one(n=tname, a=targs, b=box):
+            res_text, is_exit = _execute_router_action(n, a, cfg, ui_action=ui_action, assistant=assistant)
+            b["exit"] = is_exit
+            return res_text or ""
+
+        res = step_text.run_api_tool_step(shim, tname, targs, _run_one)
+        if box["exit"]:
+            exit_requested = True
         if res:
             outputs.append(str(res))
 
+    if exit_requested:
+        if callable(on_step_event):
+            on_step_event({"type": "done", "name": "", "desc": "Completed", "duration": 0.0})
+        return "exit", None
     if not outputs:
-        return None
+        return "ai", None
     if callable(on_step_event):
         on_step_event({"type": "done", "name": "", "desc": "Completed", "duration": 0.0})
-    return " ".join(outputs)
+    return "handled", " ".join(outputs)
+
+
+def route_command(
+    text: str,
+    cfg: dict,
+    ui_action=None,
+    assistant=None,
+    on_step=None,
+    on_step_event=None,
+    on_tool=None,
+) -> str | None:
+    """Backwards-compatible wrapper around route_command_ex returning reply text or None."""
+    st, reply = route_command_ex(
+        text,
+        cfg,
+        ui_action=ui_action,
+        assistant=assistant,
+        on_step=on_step,
+        on_step_event=on_step_event,
+        on_tool=on_tool,
+    )
+    return reply if st == "handled" else None
 
 
 # ------------------------------------------------------------------ Full Local AI Brain (Offline Mode)
+def _orbi_control_tool_schema() -> dict:
+    actions = [
+        "settings", "settings_ai", "settings_voice", "settings_quick",
+        "chats", "usage", "steps", "close_panel",
+        "pin", "unpin", "popup", "close_popup", "minimize",
+        "mute_voice", "unmute_voice", "new_chat", "set_language", "switch_mode", "exit",
+    ]
+    if not edition.SIMPLE:
+        actions.insert(7, "home")
+    return {
+        "type": "function",
+        "function": {
+            "name": "orbi_control",
+            "description": (
+                "Control Orbi itself: open Settings/Chats/Usage/Steps/Home panels, mute/unmute Orbi's voice, "
+                "pin/unpin or minimize/popup Orbi window, start a new chat, switch Orbi language (en/fi), "
+                "switch Orbi's AI mode, or close/quit Orbi."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": actions},
+                    "value": {
+                        "type": "string",
+                        "description": "Optional value: 'en' or 'fi' for set_language; AI mode name (e.g. 'gemini', 'antigravity', 'openrouter', 'claude_pro', 'local') for switch_mode.",
+                    },
+                },
+                "required": ["action"],
+            },
+        },
+    }
+
+
 def _ollama_tools() -> list[dict]:
-    """Convert Orbi's skills.TOOLS (excluding vision-only look_at_screen) to Ollama tool schemas."""
-    out = []
+    """Convert Orbi's skills.TOOLS (excluding vision-only look_at_screen) + orbi_control to Ollama tool schemas."""
+    out = [_orbi_control_tool_schema()]
     for name, (_, desc, schema) in skills.TOOLS.items():
         if name in ("look_at_screen", "mouse_action", "keyboard_action", "uia_tree", "uia_action"):
             continue
@@ -878,8 +1046,9 @@ class LocalBrain:
 
     MAX_TOOL_ROUNDS = 6
 
-    def __init__(self, cfg: dict):
+    def __init__(self, cfg: dict, assistant=None):
         self.cfg = cfg
+        self.assistant = assistant
         self.messages: list[dict] = []
         self.last_used = time.time()
         self.last_model = f"local:{selected_model(cfg)}"
@@ -889,7 +1058,9 @@ class LocalBrain:
         self.on_step = None
         self.on_step_event = None
         self.on_confirm = None
+        self.on_ui_action = None
         self.on_text = None
+        self.exit_requested = False
         self._stop_flag = False
 
     def reset(self) -> None:
@@ -902,13 +1073,18 @@ class LocalBrain:
     def _system_prompt(self, model: str) -> str:
         from brain_smart import ENGLISH, FINNISH, SYSTEM, VISION_NO, WEB_NO
         language = FINNISH if lang.is_fi(self.cfg) else ENGLISH
-        return SYSTEM.format(
+        base = SYSTEM.format(
             model=model_display_name(model),
             maker="Local Ollama",
             vision=VISION_NO,
             web=WEB_NO,
             language=language,
             memory=skills.recall(),
+        )
+        return (
+            base
+            + "\nYou also have the orbi_control tool to control Orbi directly (open Settings/Chats/Usage/Steps/Home, "
+            "mute/unmute voice, pin/popup/minimize Orbi, start a new chat, switch language EN/FI, switch AI mode, or exit Orbi)."
         )
 
     def _call_ollama(self, payload: dict) -> dict:
@@ -919,6 +1095,7 @@ class LocalBrain:
 
     def respond(self, text: str, spoken: bool = True) -> str:
         self._stop_flag = False
+        self.exit_requested = False
         model = selected_model(self.cfg)
         self.last_model = f"local:{model}"
 
@@ -1005,7 +1182,21 @@ class LocalBrain:
                 else:
                     targs = {}
 
-                if tname in skills.TOOLS:
+                if tname in ("orbi_control", "ui_action"):
+                    box = {"exit": False}
+
+                    def _run_orbi(a=targs, b=box):
+                        out_txt, is_exit = _execute_orbi_control(
+                            a, self.cfg, ui_action=self.on_ui_action, assistant=self.assistant
+                        )
+                        b["exit"] = is_exit
+                        return out_txt or "Could not perform Orbi action."
+
+                    res = step_text.run_api_tool_step(self, "orbi_control", targs, _run_orbi)
+                    if box["exit"]:
+                        self.exit_requested = True
+                        return ""
+                elif tname in skills.TOOLS:
                     res = step_text.run_api_tool_step(
                         self,
                         tname,

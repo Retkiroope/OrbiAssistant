@@ -421,8 +421,8 @@ const LocalAiSection: React.FC<{
                 label={tr(lang, 'Smart local command understanding', 'Älykäs paikallinen komentojen tulkinta')}
                 hint={tr(
                   lang,
-                  'Lets the local model understand natural PC requests (e.g. "too loud in here") without hard-coded phrasing or cloud quota.',
-                  'Antaa paikallisen mallin tulkita luonnollisia PC-komentoja ilman jäykkiä avainsanoja tai pilvikiintiötä.'
+                  'Lets Local AI handle PC & Orbi commands directly instead of hard-coded fast commands (falls back automatically if Ollama is stopped).',
+                  'Antaa paikallisen AI:n suorittaa PC- ja Orbi-komennot suoraan jäykkien pikakomentojen sijaan (palaa pikakomentoihin jos Ollama on pois päältä).'
                 )}
                 value={smartRouting}
                 onChange={(v) => void setSetting('local_ai_router', v)}

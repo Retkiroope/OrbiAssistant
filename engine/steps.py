@@ -58,6 +58,8 @@ MCP_FRIENDLY = {
     "run_ahk": ("Running AHK script: {val}", "Ajan AHK-skriptiä: {val}", ("name", "script")),
     "power": ("Power action: {val}", "Virtatoiminto: {val}", ("action",)),
     "ikea_lights": ("Controlling IKEA lights ({val})", "Ohjaan IKEA-valoja ({val})", ("target", "action")),
+    "orbi_control": ("Controlling Orbi: {val}", "Ohjaan Orbia: {val}", ("action", "value")),
+    "ui_action": ("Controlling Orbi: {val}", "Ohjaan Orbia: {val}", ("action",)),
 }
 
 PATH_KEYS = ("file_path", "filePath", "FilePath", "path", "Path", "AbsolutePath", "TargetFile", "target_file",

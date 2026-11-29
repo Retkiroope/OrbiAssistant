@@ -359,7 +359,7 @@ class Assistant:
                 self.brains[mode] = OpenCodeBrain(self.cfg)
             elif mode == "local":
                 import local_ai
-                self.brains[mode] = local_ai.LocalBrain(self.cfg)
+                self.brains[mode] = local_ai.LocalBrain(self.cfg, assistant=self)
             else:
                 from brain_claude_pro import ClaudeProBrain
                 self.brains[mode] = ClaudeProBrain(self.cfg)
@@ -370,6 +370,8 @@ class Assistant:
         b.on_warn, b.on_step = self.on_warn, self.on_step
         b.on_step_event = self.on_step_event
         b.on_confirm = self.on_confirm
+        if hasattr(b, "on_ui_action"):
+            b.on_ui_action = self.on_ui_action
         b.on_text = self.on_text if mode in LIVE_TEXT else None
         return b
 
@@ -585,54 +587,84 @@ class Assistant:
         low = text.lower().strip()
         if re.search(EXIT_WORDS, low):
             return self.EXIT
-        if spoken or len(low.split()) <= 4:     # control phrases only when short / spoken
-            if re.search(TO_FINNISH, low):
-                return self.set_language("fi")
-            if re.search(TO_ENGLISH, low):
-                return self.set_language("en")
-            if re.search(PRO_WORDS, low) and "claude_pro" in allowed_modes(self.cfg):
-                return self.set_mode("claude_pro")
-            if re.search(CLAUDE_WORDS, low) and "claude" in allowed_modes(self.cfg):
-                return self.set_mode("claude")
-            if re.search(ANTIGRAVITY_WORDS, low):
-                return self.set_mode("antigravity")
-            if re.search(OPENCODE_WORDS, low) and "opencode" in allowed_modes(self.cfg):
-                return self.set_mode("opencode")
-            if re.search(GEMINI_WORDS, low) and "gemini" in allowed_modes(self.cfg):
-                return self.set_mode("gemini")
-            if re.search(OPENROUTER_WORDS, low) and "openrouter" in allowed_modes(self.cfg):
-                return self.set_mode("openrouter")
-            if re.search(LOCAL_WORDS, low):
-                return self.set_mode("local")
-            if re.search(NEW_CHAT, low):
-                self.new_chat()
-                return t("New chat started.", "Uusi keskustelu aloitettu.")
-
-        import fast_commands
-        fast = fast_commands.fast_command(text, self.cfg, ui_action=self.on_ui_action)
-        if fast is not None:
-            self.last_answer_by = "orbi:tools"
-            return fast
-
         import local_ai
-        if self.mode != "local" and local_ai.should_route(text, self.cfg):
-            routed = local_ai.route_command(
-                text,
-                self.cfg,
-                ui_action=self.on_ui_action,
-                on_step=self.on_step,
-                on_step_event=self.on_step_event,
-                on_tool=self.on_tool,
-            )
-            if routed is not None:
-                self.last_answer_by = f"local:{local_ai.selected_model(self.cfg)}"
-                return routed
+        smart_local_on = local_ai.router_enabled(self.cfg)
+
+        # When Smart local command understanding is ON and Local AI is active, let Local AI
+        # handle PC & Orbi commands FIRST (replacing hard-coded fast_commands and rigid regexes).
+        skip_fast_commands = False
+        if smart_local_on:
+            if self.mode == "local":
+                # In Local AI mode with Smart understanding ON, LocalBrain handles PC & Orbi commands directly
+                try:
+                    b = self.brain("local")
+                    reply = b.respond(text, spoken=spoken)
+                    if getattr(b, "exit_requested", False):
+                        return self.EXIT
+                    self.last_used_mode = "local"
+                    self.last_answer_by = b.last_model or f"local:{local_ai.selected_model(self.cfg)}"
+                    return reply
+                except Exception as e:
+                    if self._stop_waiting:
+                        return ""
+                    # Fall through to hard-coded commands if Ollama is temporarily unavailable
+                    pass
+            elif local_ai.should_route(text, self.cfg):
+                route_status, routed = local_ai.route_command_ex(
+                    text,
+                    self.cfg,
+                    ui_action=self.on_ui_action,
+                    assistant=self,
+                    on_step=self.on_step,
+                    on_step_event=self.on_step_event,
+                    on_tool=self.on_tool,
+                )
+                if route_status == "exit":
+                    return self.EXIT
+                if route_status == "handled" and routed is not None:
+                    self.last_answer_by = f"local:{local_ai.selected_model(self.cfg)}"
+                    return routed
+                if route_status == "ai":
+                    # Local AI deliberately judged this is for the cloud AI — do not let regexes hijack it
+                    skip_fast_commands = True
+
+        if not skip_fast_commands:
+            if spoken or len(low.split()) <= 4:     # control phrases only when short / spoken
+                if re.search(TO_FINNISH, low):
+                    return self.set_language("fi")
+                if re.search(TO_ENGLISH, low):
+                    return self.set_language("en")
+                if re.search(PRO_WORDS, low) and "claude_pro" in allowed_modes(self.cfg):
+                    return self.set_mode("claude_pro")
+                if re.search(CLAUDE_WORDS, low) and "claude" in allowed_modes(self.cfg):
+                    return self.set_mode("claude")
+                if re.search(ANTIGRAVITY_WORDS, low):
+                    return self.set_mode("antigravity")
+                if re.search(OPENCODE_WORDS, low) and "opencode" in allowed_modes(self.cfg):
+                    return self.set_mode("opencode")
+                if re.search(GEMINI_WORDS, low) and "gemini" in allowed_modes(self.cfg):
+                    return self.set_mode("gemini")
+                if re.search(OPENROUTER_WORDS, low) and "openrouter" in allowed_modes(self.cfg):
+                    return self.set_mode("openrouter")
+                if re.search(LOCAL_WORDS, low):
+                    return self.set_mode("local")
+                if re.search(NEW_CHAT, low):
+                    self.new_chat()
+                    return t("New chat started.", "Uusi keskustelu aloitettu.")
+
+            import fast_commands
+            fast = fast_commands.fast_command(text, self.cfg, ui_action=self.on_ui_action)
+            if fast is not None:
+                self.last_answer_by = "orbi:tools"
+                return fast
 
         if self.mode == "local":
             if local_ai.is_enabled(self.cfg):
                 try:
                     b = self.brain("local")
                     reply = b.respond(text, spoken=spoken)
+                    if getattr(b, "exit_requested", False):
+                        return self.EXIT
                     self.last_used_mode = "local"
                     self.last_answer_by = b.last_model or f"local:{local_ai.selected_model(self.cfg)}"
                     return reply

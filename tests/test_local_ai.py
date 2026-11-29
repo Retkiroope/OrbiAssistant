@@ -13,7 +13,13 @@ import orbi_engine
 
 class LocalAiTests(unittest.TestCase):
     def setUp(self):
+        import lang
+        self._prev_lang_cfg = dict(lang.CFG)
         local_ai._invalidate_probe()
+
+    def tearDown(self):
+        import lang
+        lang.CFG = self._prev_lang_cfg
 
     def test_default_off_in_config_and_public_template(self):
         self.assertFalse(local_ai.is_enabled({}))
@@ -126,6 +132,98 @@ class LocalAiTests(unittest.TestCase):
             settings = eng.get_settings()
             self.assertTrue(settings["local_ai_enabled"])
             self.assertTrue(settings["local_ai"]["model_ready"])
+
+    def test_smart_local_replaces_fast_commands_and_handles_orbi_commands(self):
+        cfg = {
+            "brain": "antigravity",
+            "local_ai_enabled": True,
+            "local_ai_router": True,
+            "local_ai_model": "qwen2.5:7b",
+            "language": "en-US",
+        }
+        a = core.Assistant(cfg)
+        ui_actions = []
+        a.on_ui_action = ui_actions.append
+
+        # 1) Even a classic fast_command ("volume 50") goes to Local AI FIRST when Smart is ON
+        vol_json = {
+            "message": {
+                "content": json.dumps({
+                    "route": "tools",
+                    "actions": [{"tool": "set_volume", "args": {"action": "set", "level": 50}}],
+                    "reply": "",
+                })
+            }
+        }
+        with mock.patch.object(local_ai, "probe", return_value=(True, ["qwen2.5:7b"])), \
+             mock.patch.object(local_ai, "_http_json", return_value=(200, vol_json, "")), \
+             mock.patch.object(local_ai.skills, "run_tool", return_value="Volume set to 50%."), \
+             mock.patch("fast_commands.fast_command", side_effect=AssertionError("fast_commands must NOT run first")):
+            reply = a.handle("volume 50", spoken=False)
+        self.assertEqual(reply, "Volume set to 50%.")
+        self.assertEqual(a.last_answer_by, "local:qwen2.5:7b")
+
+        # 2) Commands to Orbi itself (open settings, switch language, switch mode, new chat, exit)
+        orbi_json = {
+            "message": {
+                "content": json.dumps({
+                    "route": "tools",
+                    "actions": [
+                        {"tool": "orbi_control", "args": {"action": "settings_ai"}},
+                        {"tool": "orbi_control", "args": {"action": "set_language", "value": "fi"}},
+                    ],
+                    "reply": "",
+                })
+            }
+        }
+        with mock.patch.object(local_ai, "probe", return_value=(True, ["qwen2.5:7b"])), \
+             mock.patch.object(local_ai, "_http_json", return_value=(200, orbi_json, "")), \
+             mock.patch.object(core, "save_config"):
+            reply2 = a.handle("open your ai settings and speak finnish", spoken=False)
+        self.assertIn("settings_ai", ui_actions)
+        self.assertEqual(cfg["language"], "fi-FI")
+        self.assertTrue(bool(reply2))
+
+        # 3) Exit command via orbi_control returns Assistant.EXIT
+        exit_json = {
+            "message": {
+                "content": json.dumps({
+                    "route": "tools",
+                    "actions": [{"tool": "orbi_control", "args": {"action": "exit"}}],
+                    "reply": "",
+                })
+            }
+        }
+        with mock.patch.object(local_ai, "probe", return_value=(True, ["qwen2.5:7b"])), \
+             mock.patch.object(local_ai, "_http_json", return_value=(200, exit_json, "")):
+            res_exit = a.handle("please close yourself now", spoken=False)
+        self.assertIs(res_exit, core.Assistant.EXIT)
+
+    def test_local_brain_handles_orbi_control_without_fast_commands(self):
+        cfg = {
+            "brain": "local",
+            "local_ai_enabled": True,
+            "local_ai_router": True,
+            "local_ai_model": "qwen2.5:7b",
+            "language": "en-US",
+        }
+        a = core.Assistant(cfg)
+        ui_actions = []
+        a.on_ui_action = ui_actions.append
+        r1 = (200, {
+            "message": {
+                "content": "",
+                "tool_calls": [{"function": {"name": "orbi_control", "arguments": {"action": "mute_voice"}}}],
+            }
+        }, "")
+        r2 = (200, {"message": {"content": "Muted my voice."}}, "")
+        with mock.patch.object(local_ai, "ensure_running", return_value=True), \
+             mock.patch.object(local_ai, "installed_models", return_value=["qwen2.5:7b"]), \
+             mock.patch.object(local_ai, "_http_json", side_effect=[r1, r2]), \
+             mock.patch("fast_commands.fast_command", side_effect=AssertionError("fast_commands must NOT intercept LocalBrain")):
+            out = a.handle("mute orbi voice", spoken=False)
+        self.assertEqual(out, "Muted my voice.")
+        self.assertIn("mute_voice", ui_actions)
 
 
 if __name__ == "__main__":

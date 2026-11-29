@@ -143,6 +143,16 @@ class Engine:
         self._turn_used_orbi_tools = True
         self._state("thinking", t("Working...", "Työskentelen..."))
 
+    def _handle_ui_action(self, action: str) -> None:
+        act = str(action or "").strip().lower()
+        if act == "mute_voice":
+            self.set_muted(True)
+        elif act == "unmute_voice":
+            self.set_muted(False)
+        elif act == "new_chat":
+            self.log.start()
+        self.emit({"type": "ui_action", "action": act})
+
     def _wire(self):
         a = self.assistant
         self._turn_used_orbi_tools = False
@@ -152,7 +162,7 @@ class Engine:
         a.on_step = lambda text: self._state("thinking", text)
         a.on_step_event = lambda ev: self.emit({"type": "step", "event": ev})
         a.on_confirm = self.ask_confirm
-        a.on_ui_action = lambda action: self.emit({"type": "ui_action", "action": action})
+        a.on_ui_action = self._handle_ui_action
         skills.say = lambda text: self._speak(text)
         skills.confirm = lambda question: bool(self.ask_confirm(question)[0])
         skills.on_timer_event = self._timer_event

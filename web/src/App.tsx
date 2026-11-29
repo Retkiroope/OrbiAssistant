@@ -254,6 +254,46 @@ export const App: React.FC = () => {
             }
           }
           break;
+        case 'ui_action': {
+          const act = String(e.action || '').trim().toLowerCase();
+          if (act === 'settings') {
+            setSideTab('settings');
+            setSideOpen(true);
+          } else if (act === 'settings_ai') {
+            setSettingsSub('ai');
+            setSideTab('settings');
+            setSideOpen(true);
+          } else if (act === 'settings_voice') {
+            setSettingsSub('voice');
+            setSideTab('settings');
+            setSideOpen(true);
+          } else if (act === 'settings_quick') {
+            setSettingsSub('quick');
+            setSideTab('settings');
+            setSideOpen(true);
+          } else if (act === 'chats' || act === 'usage' || act === 'steps' || act === 'home') {
+            setSideTab(act);
+            setSideOpen(true);
+          } else if (act === 'close_panel') {
+            setSideOpen(false);
+          } else if (act === 'pin') {
+            setPinned(true);
+            void engine.current?.window('on_top', true);
+          } else if (act === 'unpin') {
+            setPinned(false);
+            void engine.current?.window('on_top', false);
+          } else if (act === 'popup') {
+            void engine.current?.window('compact', true);
+          } else if (act === 'close_popup') {
+            void engine.current?.window('open_main');
+          } else if (act === 'minimize') {
+            void engine.current?.window('minimize');
+          } else if (act === 'new_chat') {
+            setMessages([]);
+            setSteps([]);
+          }
+          break;
+        }
         case 'quit':
           setStatus('…');
           break;
