@@ -31,17 +31,17 @@ jobs:
 
       - name: Verify pywebview Cocoa/WebKit and engine imports on macOS
         run: |
-          python -c "
+          python - <<'PY'
           import os, sys
-          sys.path.insert(0, os.path.abspath('engine'))
+          sys.path.insert(0, os.path.abspath("engine"))
           import webview, edition, keystore, mac_keys, recorder, skills, startup, orbi_engine, orbi_web
-          assert sys.platform == 'darwin'
+          assert sys.platform == "darwin"
           assert keystore.available() is True
-          assert os.path.isfile('web/dist/index.html')
+          assert os.path.isfile("web/dist/index.html")
           eng = orbi_engine.Engine(lambda e: None)
-          assert eng.get_settings()['version'] == edition.VERSION
-          print('MAC ENGINE & PYWEBVIEW OK:', edition.VERSION, webview.__version__)
-          "
+          assert eng.get_settings()["version"] == edition.VERSION
+          print("MAC ENGINE & PYWEBVIEW OK:", edition.VERSION, webview.__version__)
+          PY
 
       - name: Run unit tests on macOS
         run: |
@@ -50,30 +50,21 @@ jobs:
 
       - name: Test Mac public build & installer bundle creation
         run: |
-          python -c "
-          import sys, tempfile
+          TMPD="$(mktemp -d)"
+          python - "$TMPD" <<'PY'
+          import sys
           from pathlib import Path
-          sys.path.insert(0, 'public')
+          sys.path.insert(0, "public")
           import build_public as bp
-          out = Path(tempfile.mkdtemp(prefix='orbi_mac_pkg_'))
+          out = Path(sys.argv[1]) / "pkg"
           bp.copy_app(out, mac=True)
           bp.copy_installer(out, mac=True)
           bad = bp.check_private(out)
           assert not bad, bad
-          assert (out / 'files' / 'jarvis' / 'web' / 'dist' / 'index.html').is_file()
-          assert (out / 'files' / 'jarvis' / 'engine' / 'orbi_web.py').is_file()
-          print('MAC PACKAGE OK:', out)
-          "
-          TMPD="$(mktemp -d)"
-          python -c "
-          import sys
-          from pathlib import Path
-          sys.path.insert(0, 'public')
-          import build_public as bp
-          out = Path('$TMPD/pkg')
-          bp.copy_app(out, mac=True)
-          bp.copy_installer(out, mac=True)
-          "
+          assert (out / "files" / "jarvis" / "web" / "dist" / "index.html").is_file()
+          assert (out / "files" / "jarvis" / "engine" / "orbi_web.py").is_file()
+          print("MAC PACKAGE OK:", out)
+          PY
           bash "$TMPD/pkg/files/installer/install_mac.sh" \
             --install-dir "$TMPD/install" \
             --app-dir "$TMPD/Apps" \
