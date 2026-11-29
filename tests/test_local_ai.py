@@ -133,7 +133,7 @@ class LocalAiTests(unittest.TestCase):
             self.assertTrue(settings["local_ai_enabled"])
             self.assertTrue(settings["local_ai"]["model_ready"])
 
-    def test_smart_local_replaces_fast_commands_and_handles_orbi_commands(self):
+    def test_simple_commands_stay_instant_and_natural_orbi_commands_use_local_ai(self):
         cfg = {
             "brain": "antigravity",
             "local_ai_enabled": True,
@@ -145,25 +145,14 @@ class LocalAiTests(unittest.TestCase):
         ui_actions = []
         a.on_ui_action = ui_actions.append
 
-        # 1) Even a classic fast_command ("volume 50") goes to Local AI FIRST when Smart is ON
-        vol_json = {
-            "message": {
-                "content": json.dumps({
-                    "route": "tools",
-                    "actions": [{"tool": "set_volume", "args": {"action": "set", "level": 50}}],
-                    "reply": "",
-                })
-            }
-        }
-        with mock.patch.object(local_ai, "probe", return_value=(True, ["qwen2.5:7b"])), \
-             mock.patch.object(local_ai, "_http_json", return_value=(200, vol_json, "")), \
-             mock.patch.object(local_ai.skills, "run_tool", return_value="Volume set to 50%."), \
-             mock.patch("fast_commands.fast_command", side_effect=AssertionError("fast_commands must NOT run first")):
-            reply = a.handle("volume 50", spoken=False)
-        self.assertEqual(reply, "Volume set to 50%.")
-        self.assertEqual(a.last_answer_by, "local:qwen2.5:7b")
+        # 1) Simple unmistakable command ("open spotify") runs INSTANTLY via Orbi Tools without calling Ollama
+        with mock.patch.object(local_ai, "_http_json", side_effect=AssertionError("Ollama must NOT be called for simple fast commands")), \
+             mock.patch("skills.open_app", return_value="Opened Spotify."):
+            reply = a.handle("open spotify", spoken=False)
+        self.assertEqual(reply, "Opened Spotify.")
+        self.assertEqual(a.last_answer_by, "orbi:tools")
 
-        # 2) Commands to Orbi itself (open settings, switch language, switch mode, new chat, exit)
+        # 2) Natural / compound commands to Orbi itself go to Local AI (zero cloud quota)
         orbi_json = {
             "message": {
                 "content": json.dumps({
@@ -182,9 +171,10 @@ class LocalAiTests(unittest.TestCase):
             reply2 = a.handle("open your ai settings and speak finnish", spoken=False)
         self.assertIn("settings_ai", ui_actions)
         self.assertEqual(cfg["language"], "fi-FI")
+        self.assertEqual(a.last_answer_by, "local:qwen2.5:7b")
         self.assertTrue(bool(reply2))
 
-        # 3) Exit command via orbi_control returns Assistant.EXIT
+        # 3) Natural exit command via orbi_control returns Assistant.EXIT
         exit_json = {
             "message": {
                 "content": json.dumps({
@@ -199,7 +189,7 @@ class LocalAiTests(unittest.TestCase):
             res_exit = a.handle("please close yourself now", spoken=False)
         self.assertIs(res_exit, core.Assistant.EXIT)
 
-    def test_local_brain_handles_orbi_control_without_fast_commands(self):
+    def test_local_brain_handles_natural_orbi_control(self):
         cfg = {
             "brain": "local",
             "local_ai_enabled": True,
@@ -219,9 +209,8 @@ class LocalAiTests(unittest.TestCase):
         r2 = (200, {"message": {"content": "Muted my voice."}}, "")
         with mock.patch.object(local_ai, "ensure_running", return_value=True), \
              mock.patch.object(local_ai, "installed_models", return_value=["qwen2.5:7b"]), \
-             mock.patch.object(local_ai, "_http_json", side_effect=[r1, r2]), \
-             mock.patch("fast_commands.fast_command", side_effect=AssertionError("fast_commands must NOT intercept LocalBrain")):
-            out = a.handle("mute orbi voice", spoken=False)
+             mock.patch.object(local_ai, "_http_json", side_effect=[r1, r2]):
+            out = a.handle("stop talking out loud please", spoken=False)
         self.assertEqual(out, "Muted my voice.")
         self.assertIn("mute_voice", ui_actions)
 

@@ -421,8 +421,8 @@ const LocalAiSection: React.FC<{
                 label={tr(lang, 'Smart local command understanding', 'Älykäs paikallinen komentojen tulkinta')}
                 hint={tr(
                   lang,
-                  'Lets Local AI handle PC & Orbi commands directly instead of hard-coded fast commands (falls back automatically if Ollama is stopped).',
-                  'Antaa paikallisen AI:n suorittaa PC- ja Orbi-komennot suoraan jäykkien pikakomentojen sijaan (palaa pikakomentoihin jos Ollama on pois päältä).'
+                  'Simple commands (e.g. "open spotify") stay instant via Orbi Tools; natural PC & Orbi commands run on Local AI with zero cloud quota.',
+                  'Selkeät pikakomennot (esim. "avaa spotify") ajetaan heti Orbi Toolsilla; luonnolliset PC- ja Orbi-komennot tulkitaan paikallisella AI:lla ilman pilvikiintiötä.'
                 )}
                 value={smartRouting}
                 onChange={(v) => void setSetting('local_ai_router', v)}
