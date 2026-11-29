@@ -197,11 +197,12 @@ const SettingsBody: React.FC<{
   muted: boolean;
   onLang: (l: LangCode) => void;
   onMute: () => void;
+  onTalkKey?: (name: string) => void;
   quick: QuickItem[];
   onQuick: (items: QuickItem[]) => void;
   onRunCommand?: (cmd: string) => void;
   initialSub?: SettingsSubTab;
-}> = ({ engine, lang, muted, onLang, onMute, quick, onQuick, onRunCommand, initialSub = 'general' }) => {
+}> = ({ engine, lang, muted, onLang, onMute, onTalkKey, quick, onQuick, onRunCommand, initialSub = 'general' }) => {
   const [sub, setSub] = useState<SettingsSubTab>(initialSub);
   const [s, setS] = useState<Settings | null>(null);
   const [capturing, setCapturing] = useState(false);
@@ -232,9 +233,13 @@ const SettingsBody: React.FC<{
   };
   const captureKey = async () => {
     setCapturing(true);
-    const name = await engine.capture_key();
-    setCapturing(false);
-    setS((p) => (p ? { ...p, talkKey: name } : p));
+    try {
+      const name = await engine.capture_key();
+      setS((p) => (p ? { ...p, talkKey: name } : p));
+      onTalkKey?.(name);
+    } finally {
+      setCapturing(false);
+    }
   };
   const saveItems = async (next: QuickItem[]) => {
     setItems(next);
@@ -1325,6 +1330,7 @@ export const DesktopSidePanel: React.FC<{
   onClose: () => void;
   onLang: (l: LangCode) => void;
   onMute: () => void;
+  onTalkKey?: (name: string) => void;
   onQuick: (items: QuickItem[]) => void;
   onRunCommand?: (cmd: string) => void;
   onOpenChat: (id: string) => void;
@@ -1344,6 +1350,7 @@ export const DesktopSidePanel: React.FC<{
   onClose,
   onLang,
   onMute,
+  onTalkKey,
   onQuick,
   onRunCommand,
   onOpenChat,
@@ -1406,6 +1413,7 @@ export const DesktopSidePanel: React.FC<{
             muted={muted}
             onLang={onLang}
             onMute={onMute}
+            onTalkKey={onTalkKey}
             quick={quick}
             onQuick={onQuick}
             onRunCommand={onRunCommand}

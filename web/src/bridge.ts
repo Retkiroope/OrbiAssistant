@@ -102,7 +102,20 @@ export interface Engine {
   test_voice?(): Promise<boolean>;
   open_url?(url: string): Promise<boolean>;
   ui_ready?(): Promise<boolean>;
-  window(what: 'on_top' | 'size' | 'minimize' | 'compact' | 'dismiss_popup' | 'drag' | 'resize_drag' | 'open_main', value?: unknown): Promise<boolean>;
+  window(
+    what:
+      | 'on_top'
+      | 'size'
+      | 'minimize'
+      | 'compact'
+      | 'dismiss_popup'
+      | 'drag'
+      | 'resize_drag'
+      | 'open_main'
+      | 'popup_height'
+      | 'popup_border',
+    value?: unknown
+  ): Promise<boolean>;
   log?(text: string): Promise<boolean>;
 }
 

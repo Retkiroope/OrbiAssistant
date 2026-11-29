@@ -27,6 +27,8 @@ interface SidePanelProps {
   activeChatId: string | null;
   lights: SmartLight[];
   availableVoices: SpeechSynthesisVoice[];
+  capturingKey: boolean;
+  onToggleCaptureKey: () => void;
   onClose: () => void;
   onSelectTab: (tab: SidePanelTab) => void;
   onSelectMode: (mode: AssistantMode) => void;
@@ -56,6 +58,8 @@ export const SidePanel: React.FC<SidePanelProps> = ({
   activeChatId,
   lights,
   availableVoices,
+  capturingKey,
+  onToggleCaptureKey,
   onClose,
   onSelectTab,
   onSelectMode,
@@ -826,6 +830,29 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                       Test
                     </button>
                   </div>
+                </div>
+
+                <div className="bg-[#161A22] border border-[#242A37] rounded-[12px] p-3 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-[12px] font-bold text-[#F1F3F5]">
+                      {tr(lang, 'Voice hotkey', 'Puhenäppäin')}:{' '}
+                      <span className="font-mono text-[#B8FF00]">{config.talkKeyLabel}</span>
+                    </div>
+                    <div className="text-[11px] text-[#8B919D]">
+                      {tr(lang, 'Hold this key to talk anywhere', 'Pidä tätä näppäintä pohjassa puhuaksesi')}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onToggleCaptureKey}
+                    className={`shrink-0 border rounded-[8px] px-3 py-1.5 text-[11px] font-bold cursor-pointer transition-colors ${
+                      capturingKey
+                        ? 'bg-[#2B2009] border-[#FFB020] text-[#FFB020]'
+                        : 'bg-[#181C24] border-[#282E3B] text-[#F1F3F5] hover:border-[#B8FF00]'
+                    }`}
+                  >
+                    {capturingKey ? tr(lang, 'Press key…', 'Paina näppäin…') : tr(lang, 'Change', 'Vaihda')}
+                  </button>
                 </div>
 
                 <label className="bg-[#161A22] border border-[#242A37] rounded-[12px] p-3 flex items-center justify-between cursor-pointer">

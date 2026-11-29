@@ -1065,6 +1065,18 @@ export function App() {
               >
                 DEV
               </button>
+              <button
+                type="button"
+                onClick={() => openPanel('usage')}
+                title={`${formatTokens(totalTokensToday)} tok · ${usage.localCommands} ${tr(lang, 'local', 'paik.')}`}
+                className={`border rounded-[11px] px-2.5 h-[28px] text-[11px] font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+                  sideOpen && sideTab === 'usage'
+                    ? 'bg-[#1D2808] border-[#B8FF00]/50 text-[#B8FF00]'
+                    : 'bg-[#191C24] border-[#2B3140] text-[#969EAE] hover:text-[#F1F3F7] hover:border-[#3D4559]'
+                }`}
+              >
+                {tr(lang, 'Usage', 'Käyttö')}
+              </button>
             </div>
 
             <div className="flex-1 min-w-[8px]" />
@@ -1083,19 +1095,14 @@ export function App() {
               type="button"
               onClick={() => openPanel('home')}
               title={tr(lang, 'Smart Home', 'Älykoti')}
-              className="bg-[#191C24] border border-[#2B3140] hover:border-[#3D4559] hover:text-[#F1F3F7] rounded-[12px] px-2.5 h-[28px] text-[11px] font-semibold text-[#969EAE] inline-flex items-center gap-1 cursor-pointer transition-colors"
+              className={`border rounded-[12px] px-2.5 h-[28px] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                sideOpen && sideTab === 'home'
+                  ? 'bg-[#1D2808] border-[#B8FF00]/50 text-[#B8FF00]'
+                  : 'bg-[#191C24] border-[#2B3140] text-[#969EAE] hover:border-[#3D4559] hover:text-[#F1F3F7]'
+              }`}
             >
               <Home className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">{tr(lang, 'Home', 'Koti')}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setCapturingKey((v) => !v)}
-              title={tr(lang, 'Hold this key to talk (click to rebind)', 'Pidä pohjassa puhuaksesi (klikkaa vaihtaaksesi)')}
-              className="bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00]/60 rounded-[12px] px-2.5 h-[28px] text-[11px] font-bold text-[#F1F3F7] cursor-pointer hidden md:inline-flex items-center transition-colors"
-            >
-              {capturingKey ? tr(lang, 'Press key…', 'Paina näppäin…') : config.talkKeyLabel}
             </button>
 
             <button
@@ -1113,9 +1120,22 @@ export function App() {
 
             <button
               type="button"
+              onClick={() => setCompactPopup((v) => !v)}
+              title={tr(lang, 'Open floating mini popup', 'Avaa kelluva mini-popup')}
+              className="border rounded-[11px] px-2.5 h-[28px] text-[11px] font-bold bg-[#191C24] border-[#2B3140] text-[#969EAE] hover:text-[#B8FF00] hover:border-[#B8FF00]/55 cursor-pointer whitespace-nowrap transition-colors"
+            >
+              {tr(lang, 'Popup', 'Popup')}
+            </button>
+
+            <button
+              type="button"
               onClick={() => openPanel('settings')}
               title={tr(lang, 'Settings', 'Asetukset')}
-              className="w-[30px] h-[28px] rounded-[12px] bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00] text-[#B8FF00] flex items-center justify-center cursor-pointer transition-colors"
+              className={`w-[30px] h-[28px] rounded-[12px] border flex items-center justify-center cursor-pointer transition-colors ${
+                sideOpen && sideTab === 'settings'
+                  ? 'bg-[#1D2808] border-[#B8FF00] text-[#B8FF00]'
+                  : 'bg-[#191C24] border-[#2B3140] hover:border-[#B8FF00] text-[#B8FF00]'
+              }`}
             >
               <SettingsIcon className="w-3.5 h-3.5" />
             </button>
@@ -1125,91 +1145,27 @@ export function App() {
             </span>
           </div>
 
-          {/* Row 2: Uncrowded Model Selector Pill + Usage Pill + Timer Pill */}
-          <div className="flex items-center gap-2 flex-wrap">
-            <div className="relative" ref={menuRef}>
-              <button
-                type="button"
-                onClick={() => setModelMenuOpen((v) => !v)}
-                className="bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00]/60 rounded-[14px] px-3 h-[30px] text-[12px] font-bold text-[#F1F3F7] flex items-center gap-2 cursor-pointer transition-colors"
-              >
-                <span className={`text-[10px] ${modelDotColor}`}>●</span>
-                <span className="truncate max-w-[200px]">{currentModelMeta.shortLabel}</span>
-                <span className="text-[10px] text-[#969EAE]">▾</span>
-              </button>
-
-              {modelMenuOpen && (
-                <div className="absolute left-0 mt-1.5 w-[280px] bg-[#12141A] border border-[#2B3140] rounded-[16px] p-1.5 shadow-2xl z-40 orbi-fade-in">
-                  <div className="px-2.5 py-1 text-[10px] font-bold tracking-wider text-[#646C7C]">
-                    {tr(lang, 'GOOGLE GEMINI (LIVE API)', 'GOOGLE GEMINI (LIVE API)')}
-                  </div>
-                  {ORBI_MODELS.filter((m) => m.group === 'gemini').map((m) => {
-                    const sel = config.mode === m.id;
-                    return (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => {
-                          updateConfig({ mode: m.id });
-                          setModelMenuOpen(false);
-                        }}
-                        className="w-full text-left px-2.5 py-1.5 rounded-[10px] hover:bg-[#191C24] flex items-center gap-2 text-[12px] cursor-pointer"
-                      >
-                        <span className={`w-3 text-[10px] ${sel ? 'text-[#B8FF00]' : 'text-transparent'}`}>●</span>
-                        <span className={sel ? 'text-[#B8FF00] font-bold' : 'text-[#F1F3F7]'}>{m.label}</span>
-                      </button>
-                    );
-                  })}
-                  <div className="my-1 border-t border-[#1E222D]" />
-                  <div className="px-2.5 py-1 text-[10px] font-bold tracking-wider text-[#646C7C]">
-                    {tr(lang, 'ORBI TOOLS (BUILT-IN, NO AI)', 'ORBI TOOLS (PAIKALLINEN)')}
-                  </div>
-                  {ORBI_MODELS.filter((m) => m.group === 'local').map((m) => {
-                    const sel = config.mode === m.id;
-                    return (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => {
-                          updateConfig({ mode: m.id });
-                          setModelMenuOpen(false);
-                        }}
-                        className="w-full text-left px-2.5 py-1.5 rounded-[10px] hover:bg-[#191C24] flex items-center gap-2 text-[12px] cursor-pointer"
-                      >
-                        <span className={`w-3 text-[10px] ${sel ? 'text-[#B8FF00]' : 'text-transparent'}`}>●</span>
-                        <span className={sel ? 'text-[#B8FF00] font-bold' : 'text-[#F1F3F7]'}>{m.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => openPanel('usage')}
-              className="inline-flex items-center bg-[#12141A] border border-[#1E222D] hover:border-[#2B3140] hover:text-[#F1F3F7] rounded-[14px] px-3 h-[30px] text-[11px] font-semibold text-[#969EAE] cursor-pointer transition-colors"
-            >
-              {formatTokens(totalTokensToday)} tok · {usage.localCommands} {tr(lang, 'local', 'paik.')}
-            </button>
-
-            {timers.map((tm) => (
-              <span
-                key={tm.id}
-                className="inline-flex items-center gap-1.5 bg-[#1D2808] border border-[#B8FF00]/45 text-[#B8FF00] rounded-full px-3 h-[30px] text-[11px] font-mono font-bold whitespace-nowrap tabular-nums"
-              >
-                <span>⏱ {tm.label ? `${tm.label} ` : ''}{formatMmSs(tm.remainingSec)}</span>
-                <button
-                  type="button"
-                  onClick={() => setTimers((prev) => prev.filter((x) => x.id !== tm.id))}
-                  title={tr(lang, 'Cancel timer', 'Peruuta ajastin')}
-                  className="ml-0.5 w-4 h-4 rounded-full hover:bg-black/30 flex items-center justify-center text-[11px] leading-none cursor-pointer"
+          {/* Active Timers (only shown when running) */}
+          {timers.length > 0 && (
+            <div className="flex items-center gap-2 flex-wrap">
+              {timers.map((tm) => (
+                <span
+                  key={tm.id}
+                  className="inline-flex items-center gap-1.5 bg-[#1D2808] border border-[#B8FF00]/45 text-[#B8FF00] rounded-full px-3 h-[28px] text-[11px] font-mono font-bold whitespace-nowrap tabular-nums"
                 >
-                  ×
-                </button>
-              </span>
-            ))}
-          </div>
+                  <span>⏱ {tm.label ? `${tm.label} ` : ''}{formatMmSs(tm.remainingSec)}</span>
+                  <button
+                    type="button"
+                    onClick={() => setTimers((prev) => prev.filter((x) => x.id !== tm.id))}
+                    title={tr(lang, 'Cancel timer', 'Peruuta ajastin')}
+                    className="ml-0.5 w-4 h-4 rounded-full hover:bg-black/30 flex items-center justify-center text-[11px] leading-none cursor-pointer"
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
         </header>
 
         {/* 2. Main Body — Clean Android Empty-Chat Orb vs Full-Height Active Chat Stream */}
@@ -1343,79 +1299,149 @@ export function App() {
           )}
         </div>
 
-        {/* 3. Android Circular Composer Dock */}
-        <footer className="bg-[#0A0B0E] border-t border-[#1E222D] px-3 sm:px-4 py-2.5 flex items-end gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={handleNewChat}
-            title={tr(lang, 'New chat', 'Uusi chat')}
-            className="h-[42px] w-[42px] rounded-full bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00] hover:text-[#B8FF00] text-[#F1F3F7] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
-          >
-            <Plus className="w-4 h-4" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => openPanel('chats')}
-            title={tr(lang, 'Chat history', 'Keskusteluhistoria')}
-            className="h-[42px] w-[42px] rounded-full bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00] hover:text-[#B8FF00] text-[#969EAE] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
-          >
-            <History className="w-4 h-4" />
-          </button>
-
-          <textarea
-            ref={inputRef}
-            rows={1}
-            value={inputText}
-            onChange={(e) => setInputText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                submitPrompt(inputText, false);
+        {/* 3. Unified Composer Card (textarea + bottom toolbar with Model Selector inside) */}
+        <div className="px-3 sm:px-4 pb-3 pt-1 shrink-0">
+          <footer className="bg-[#12141A] border border-[#2B3140] focus-within:border-[#B8FF00]/65 rounded-[20px] px-3 pt-2.5 pb-2 flex flex-col gap-1.5 transition-colors">
+            <textarea
+              ref={inputRef}
+              rows={1}
+              value={inputText}
+              onChange={(e) => setInputText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  submitPrompt(inputText, false);
+                }
+              }}
+              placeholder={
+                busy
+                  ? tr(lang, 'Queue next message…', 'Jonota seuraava viesti…')
+                  : tr(lang, 'Message Orbi…', 'Viesti Orbille…')
               }
-            }}
-            placeholder={
-              busy
-                ? tr(lang, 'Queue next message…', 'Jonota seuraava viesti…')
-                : tr(lang, 'Message Orbi…', 'Viesti Orbille…')
-            }
-            className="flex-1 min-w-0 min-h-[42px] max-h-28 resize-none bg-[#12141A] border border-[#2B3140] focus:border-[#B8FF00] rounded-[22px] px-4 py-2.5 text-[13.5px] text-[#F1F3F7] placeholder-[#646C7C] outline-none leading-snug transition-colors"
-          />
+              className="w-full min-h-[36px] max-h-32 resize-none bg-transparent px-1 py-0.5 text-[14px] text-[#F1F3F7] placeholder-[#646C7C] outline-none leading-snug"
+            />
 
-          <button
-            type="button"
-            onClick={() => (orbState === 'listening' ? stopListening() : startListening())}
-            title={tr(lang, 'Tap or hold to speak', 'Klikkaa puhuaksesi')}
-            className={`h-[42px] w-[42px] rounded-full border flex items-center justify-center cursor-pointer shrink-0 transition-colors ${
-              orbState === 'listening'
-                ? 'bg-[#B8FF00] border-[#B8FF00] text-[#0A0B0E]'
-                : 'bg-[#191C24] border-[#2B3140] text-[#F1F3F7] hover:border-[#B8FF00] hover:text-[#B8FF00]'
-            }`}
-          >
-            <Mic className="w-4 h-4" />
-          </button>
+            <div className="flex items-center gap-1.5 pt-0.5">
+              <button
+                type="button"
+                onClick={handleNewChat}
+                title={tr(lang, 'New chat', 'Uusi chat')}
+                className="h-[32px] w-[32px] rounded-full bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00] hover:text-[#B8FF00] text-[#F1F3F7] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+              >
+                <Plus className="w-4 h-4" />
+              </button>
 
-          {busy ? (
-            <button
-              type="button"
-              onClick={handleCancel}
-              title={tr(lang, 'Stop', 'Pysäytä')}
-              className="h-[42px] w-[42px] rounded-full bg-[#2C1218] border border-[#FF5A6E] text-[#FF5A6E] hover:bg-[#3F1922] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
-            >
-              <Square className="w-3.5 h-3.5 fill-current" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => submitPrompt(inputText, false)}
-              disabled={!inputText.trim()}
-              title={tr(lang, 'Send', 'Lähetä')}
-              className="h-[42px] w-[42px] rounded-full bg-[#B8FF00] hover:bg-[#C9FF3A] active:bg-[#9FE000] disabled:bg-[#191C24] disabled:text-[#646C7C] disabled:border disabled:border-[#2B3140] text-[#0A0B0E] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
-            >
-              <ArrowUp className="w-4 h-4 stroke-[2.5]" />
-            </button>
-          )}
-        </footer>
+              <button
+                type="button"
+                onClick={() => openPanel('chats')}
+                title={tr(lang, 'Chat history', 'Keskusteluhistoria')}
+                className={`h-[32px] w-[32px] rounded-full border flex items-center justify-center cursor-pointer shrink-0 transition-colors ${
+                  sideOpen && sideTab === 'chats'
+                    ? 'bg-[#1D2808] border-[#B8FF00] text-[#B8FF00]'
+                    : 'bg-[#191C24] border-[#2B3140] hover:border-[#B8FF00] hover:text-[#B8FF00] text-[#969EAE]'
+                }`}
+              >
+                <History className="w-4 h-4" />
+              </button>
+
+              {/* Model selector inside the composer bar (opens upwards) */}
+              <div className="relative min-w-0" ref={menuRef}>
+                <button
+                  type="button"
+                  onClick={() => setModelMenuOpen((v) => !v)}
+                  title={tr(lang, 'Switch AI model', 'Vaihda tekoälymalli')}
+                  className="h-[32px] px-2.5 rounded-full bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00]/60 text-[12px] font-bold text-[#F1F3F7] flex items-center gap-1.5 max-w-[250px] cursor-pointer transition-colors"
+                >
+                  <span className={`text-[8px] shrink-0 ${modelDotColor}`}>●</span>
+                  <span className="truncate">{currentModelMeta.shortLabel}</span>
+                  <span className="text-[10px] text-[#969EAE] shrink-0">▾</span>
+                </button>
+
+                {modelMenuOpen && (
+                  <div className="absolute left-0 bottom-full mb-1.5 w-[280px] bg-[#12141A] border border-[#2B3140] rounded-[16px] p-1.5 shadow-2xl z-40 orbi-fade-in">
+                    <div className="px-2.5 py-1 text-[10px] font-bold tracking-wider text-[#646C7C]">
+                      {tr(lang, 'GOOGLE GEMINI (LIVE API)', 'GOOGLE GEMINI (LIVE API)')}
+                    </div>
+                    {ORBI_MODELS.filter((m) => m.group === 'gemini').map((m) => {
+                      const sel = config.mode === m.id;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => {
+                            updateConfig({ mode: m.id });
+                            setModelMenuOpen(false);
+                          }}
+                          className="w-full text-left px-2.5 py-1.5 rounded-[10px] hover:bg-[#191C24] flex items-center gap-2 text-[12px] cursor-pointer"
+                        >
+                          <span className={`w-3 text-[10px] ${sel ? 'text-[#B8FF00]' : 'text-transparent'}`}>●</span>
+                          <span className={sel ? 'text-[#B8FF00] font-bold' : 'text-[#F1F3F7]'}>{m.label}</span>
+                        </button>
+                      );
+                    })}
+                    <div className="my-1 border-t border-[#1E222D]" />
+                    <div className="px-2.5 py-1 text-[10px] font-bold tracking-wider text-[#646C7C]">
+                      {tr(lang, 'ORBI TOOLS (BUILT-IN, NO AI)', 'ORBI TOOLS (PAIKALLINEN)')}
+                    </div>
+                    {ORBI_MODELS.filter((m) => m.group === 'local').map((m) => {
+                      const sel = config.mode === m.id;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => {
+                            updateConfig({ mode: m.id });
+                            setModelMenuOpen(false);
+                          }}
+                          className="w-full text-left px-2.5 py-1.5 rounded-[10px] hover:bg-[#191C24] flex items-center gap-2 text-[12px] cursor-pointer"
+                        >
+                          <span className={`w-3 text-[10px] ${sel ? 'text-[#B8FF00]' : 'text-transparent'}`}>●</span>
+                          <span className={sel ? 'text-[#B8FF00] font-bold' : 'text-[#F1F3F7]'}>{m.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex-1" />
+
+              <button
+                type="button"
+                onClick={() => (orbState === 'listening' ? stopListening() : startListening())}
+                title={tr(lang, 'Tap or hold to speak', 'Klikkaa puhuaksesi')}
+                className={`h-[34px] w-[34px] rounded-full border flex items-center justify-center cursor-pointer shrink-0 transition-colors ${
+                  orbState === 'listening'
+                    ? 'bg-[#B8FF00] border-[#B8FF00] text-[#0A0B0E]'
+                    : 'bg-[#191C24] border-[#2B3140] text-[#F1F3F7] hover:border-[#B8FF00] hover:text-[#B8FF00]'
+                }`}
+              >
+                <Mic className="w-4 h-4" />
+              </button>
+
+              {busy ? (
+                <button
+                  type="button"
+                  onClick={handleCancel}
+                  title={tr(lang, 'Stop', 'Pysäytä')}
+                  className="h-[34px] w-[34px] rounded-full bg-[#2C1218] border border-[#FF5A6E] text-[#FF5A6E] hover:bg-[#3F1922] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                >
+                  <Square className="w-3.5 h-3.5 fill-current" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => submitPrompt(inputText, false)}
+                  disabled={!inputText.trim()}
+                  title={tr(lang, 'Send', 'Lähetä')}
+                  className="h-[34px] w-[34px] rounded-full bg-[#B8FF00] hover:bg-[#C9FF3A] active:bg-[#9FE000] disabled:bg-[#191C24] disabled:text-[#646C7C] disabled:border disabled:border-[#2B3140] text-[#0A0B0E] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                >
+                  <ArrowUp className="w-4 h-4 stroke-[2.5]" />
+                </button>
+              )}
+            </div>
+          </footer>
+        </div>
       </div>
 
       {/* Right Sliding Studio Side Panel */}
@@ -1432,6 +1458,8 @@ export function App() {
         activeChatId={activeChatId}
         lights={lights}
         availableVoices={availableVoices}
+        capturingKey={capturingKey}
+        onToggleCaptureKey={() => setCapturingKey((v) => !v)}
         onClose={() => setSideOpen(false)}
         onSelectTab={(tab) => {
           setSideTab(tab);
@@ -1512,212 +1540,181 @@ export function App() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-[440px] max-h-[380px] flex flex-col bg-[#12141A]/[0.97] border-[1.5px] rounded-[24px] p-3 pt-2 gap-2 shadow-2xl orbi-fade-in ${
+            className={`w-full max-w-[460px] max-h-[540px] flex flex-col bg-[#12141A] border rounded-[12px] overflow-hidden shadow-2xl orbi-fade-in transition-colors ${
               orbState === 'thinking'
-                ? 'border-[#FFB020]/60'
+                ? 'border-[#D99416]'
                 : orbState === 'speaking'
-                  ? 'border-[#38BDF8]/55'
+                  ? 'border-[#38BDF8]'
                   : orbState === 'error'
-                    ? 'border-[#FF5A6E]/60'
-                    : 'border-[#B8FF00]/50'
+                    ? 'border-[#E14B5F]'
+                    : orbState === 'listening'
+                      ? 'border-[#84CC16]'
+                      : 'border-[#2B3140]'
             }`}
           >
-            <div className="w-full flex justify-center py-0.5 shrink-0">
-              <div className="w-9 h-[3.5px] rounded-full bg-[#2B3140]" />
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              <OrbiOrb
-                state={orbState}
-                size={26}
-                audioLevel={audioLevel}
-                reducedMotion={config.reducedMotion}
-                glowIntensity={config.orbGlowIntensity}
-                tooltip={tr(lang, 'Hold to talk', 'Pidä pohjassa ja puhu')}
-                onPress={startListening}
-                onRelease={stopListening}
-              />
-              <div className="min-w-0 flex-1 flex flex-col leading-tight">
-                <span className={`font-display text-[13.5px] font-bold truncate ${heroTitleColor}`}>
+            <div className="flex-1 min-h-0 flex flex-col px-3 py-2.5 gap-2">
+              <div className="flex items-center gap-2 shrink-0">
+                <OrbiOrb
+                  state={orbState}
+                  size={22}
+                  audioLevel={audioLevel}
+                  reducedMotion={config.reducedMotion}
+                  glowIntensity={config.orbGlowIntensity}
+                  tooltip={tr(lang, 'Hold to talk', 'Pidä pohjassa ja puhu')}
+                  onPress={startListening}
+                  onRelease={stopListening}
+                />
+                <span className={`text-[13px] font-bold tracking-tight shrink-0 ${heroTitleColor}`}>
                   {heroTitleText}
                 </span>
-                <span className="text-[10.5px] font-semibold text-[#969EAE] truncate">
+                <span className="text-[#2B3140] text-[12px] shrink-0">·</span>
+                <span className="text-[11.5px] font-medium text-[#969EAE] truncate flex-1 min-w-0">
                   {currentModelMeta.shortLabel}
                 </span>
+                <button
+                  type="button"
+                  onClick={() => updateConfig({ voiceMuted: !config.voiceMuted })}
+                  className={`w-[26px] h-[26px] rounded-[8px] border flex items-center justify-center cursor-pointer shrink-0 ${
+                    config.voiceMuted
+                      ? 'bg-[#2C1218] border-[#FF5A6E]/50 text-[#FF5A6E]'
+                      : 'bg-[#191C24] border-[#262B38] text-[#969EAE] hover:text-[#F1F3F7]'
+                  }`}
+                >
+                  {config.voiceMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCompactPopup(false)}
+                  className="h-[26px] px-2.5 rounded-[8px] bg-[#191C24] border border-[#262B38] hover:border-[#B8FF00]/70 hover:text-[#B8FF00] text-[11px] font-semibold text-[#CFD5E2] cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  {tr(lang, 'Open Full', 'Avaa')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCompactPopup(false)}
+                  title={tr(lang, 'Close popup (×)', 'Sulje popup')}
+                  className="w-[26px] h-[26px] rounded-[8px] bg-[#191C24] border border-[#262B38] hover:border-[#FF5A6E]/70 hover:text-[#FF5A6E] text-[13px] font-semibold text-[#969EAE] flex items-center justify-center cursor-pointer shrink-0"
+                >
+                  ×
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => updateConfig({ voiceMuted: !config.voiceMuted })}
-                className={`w-[28px] h-[28px] rounded-full border flex items-center justify-center cursor-pointer ${
-                  config.voiceMuted
-                    ? 'bg-[#2C1218] border-[#FF5A6E]/50 text-[#FF5A6E]'
-                    : 'bg-[#191C24] border-[#2B3140] text-[#969EAE] hover:text-[#F1F3F7]'
-                }`}
-              >
-                {config.voiceMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-              </button>
-              <button
-                type="button"
-                onClick={() => setCompactPopup(false)}
-                className="h-[28px] px-2.5 rounded-full bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00] hover:text-[#B8FF00] text-[11px] font-bold text-[#F1F3F7] cursor-pointer whitespace-nowrap"
-              >
-                {tr(lang, 'Open Full', 'Avaa')}
-              </button>
-              <button
-                type="button"
-                onClick={() => setCompactPopup(false)}
-                title={tr(lang, 'Close popup (×)', 'Sulje popup')}
-                className="w-[28px] h-[28px] rounded-full bg-[#191C24] border border-[#2B3140] hover:border-[#FF5A6E] hover:text-[#FF5A6E] text-[12px] font-bold text-[#969EAE] flex items-center justify-center cursor-pointer"
-              >
-                ×
-              </button>
-            </div>
 
-            {orbState === 'idle' && quickItems.length > 0 && (
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 shrink-0">
-                {quickItems.slice(0, 5).map((q) => {
-                  const isCustom = Boolean(q.trigger) || q.accent === 'lime';
-                  return (
-                    <button
-                      key={q.id}
-                      type="button"
-                      onClick={() => submitPrompt(q.cmd, false)}
-                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
-                        isCustom
-                          ? 'bg-[#1D2808]/80 border-[#B8FF00]/40 text-[#B8FF00] hover:bg-[#1D2808] hover:border-[#B8FF00]'
-                          : 'bg-[#191C24] border-[#2B3140] text-[#F1F3F7] hover:bg-[#222631] hover:border-[#B8FF00]/50'
-                      }`}
-                    >
-                      {isCustom && <span className="text-[10px]">⚡</span>}
-                      <span>{q.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-2">
               {(() => {
                 const lastAns = [...messages].reverse().find((m) => m.role === 'jarvis');
                 const lastUsr = [...messages].reverse().find((m) => m.role === 'user');
-                if (!lastAns) {
-                  return (
-                    <div className="py-5 text-center text-[12.5px] text-[#969EAE]">
-                      {tr(lang, `Hold ${config.talkKeyLabel} or the mic to talk`, `Pidä ${config.talkKeyLabel} tai mikrofonia pohjassa`)}
-                    </div>
-                  );
-                }
+                const hasBody = Boolean(lastAns || lastUsr || busy || orbState !== 'idle');
+                if (!hasBody) return null;
                 return (
-                  <div className="flex flex-col gap-1.5">
+                  <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-2 pr-0.5">
                     {lastUsr && (
-                      <div className="self-end max-w-[85%] bg-[#1D2808] border border-[#B8FF00]/38 rounded-[16px] rounded-br-[5px] px-3 py-1.5 text-[12.5px] text-[#F1F3F7]">
+                      <div className="self-end max-w-[88%] bg-[#1D2808]/90 border border-[#B8FF00]/30 rounded-[12px] rounded-br-[4px] px-3 py-1.5 text-[13px] text-[#F1F3F7]">
                         {lastUsr.text}
                       </div>
                     )}
-                    <div className="bg-[#191C24]/70 border border-[#1E222D] rounded-[16px] rounded-bl-[5px] px-3 py-2 flex flex-col gap-1">
-                      <div className="text-[13px] text-[#F1F3F7] whitespace-pre-wrap leading-relaxed">
-                        {lastAns.text}
+                    <InlineSteps lang={lang} state={orbState} status={statusSub} steps={liveSteps} busy={busy} compact />
+                    {lastAns && (
+                      <div className="bg-[#181B23] border border-[#242936] rounded-[12px] px-3 py-2.5 flex flex-col gap-1.5">
+                        <div className="text-[13.5px] text-[#F1F3F7] whitespace-pre-wrap leading-[1.55] break-words">
+                          {lastAns.text}
+                        </div>
+                        <div className="flex items-center justify-between pt-1 border-t border-[#222733]">
+                          <span className="text-[10.5px] text-[#646C7C]">{lastAns.model || 'Orbi'}</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(lastAns.text).catch(() => {});
+                              setCopiedPopup(true);
+                              window.setTimeout(() => setCopiedPopup(false), 1200);
+                            }}
+                            className="text-[11px] font-semibold text-[#969EAE] hover:text-[#B8FF00] cursor-pointer"
+                          >
+                            {copiedPopup ? tr(lang, 'Copied ✓', 'Kopioitu ✓') : tr(lang, 'Copy', 'Kopioi')}
+                          </button>
+                        </div>
                       </div>
-                      <div className="flex items-center justify-between pt-0.5">
-                        <span className="text-[10.5px] text-[#646C7C]">{lastAns.model || 'Orbi'}</span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            navigator.clipboard?.writeText(lastAns.text).catch(() => {});
-                            setCopiedPopup(true);
-                            window.setTimeout(() => setCopiedPopup(false), 1200);
-                          }}
-                          className="text-[10.5px] font-semibold text-[#969EAE] hover:text-[#B8FF00] cursor-pointer"
-                        >
-                          {copiedPopup ? tr(lang, 'Copied ✓', 'Kopioitu ✓') : tr(lang, 'Copy', 'Kopioi')}
-                        </button>
+                    )}
+                    {lastAns && (
+                      <div className="flex items-center justify-between gap-2 px-0.5 pt-0.5">
+                        {popupSaved ? (
+                          <>
+                            <span className="text-[11px] font-medium text-[#B8FF00] truncate">
+                              {tr(lang, 'Saved · continues here', 'Tallennettu · jatkaa tätä')}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPopupSaved(false);
+                                handleNewChat();
+                              }}
+                              className="h-[22px] px-2.5 rounded-[7px] bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00] text-[10.5px] font-semibold text-[#F1F3F7] cursor-pointer whitespace-nowrap shrink-0"
+                            >
+                              {tr(lang, 'New', 'Uusi')}
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setPopupSaved(true)}
+                              className="h-[22px] px-2.5 rounded-[7px] bg-[#1D2808] border border-[#B8FF00]/45 hover:border-[#B8FF00] text-[11px] font-semibold text-[#B8FF00] cursor-pointer whitespace-nowrap shrink-0"
+                            >
+                              {tr(lang, 'Save chat', 'Tallenna chat')}
+                            </button>
+                            <span className="text-[10.5px] text-[#646C7C] truncate">
+                              {tr(lang, 'Close (×) to discard', 'Sulje (×) hylätäksesi')}
+                            </span>
+                          </>
+                        )}
                       </div>
-                    </div>
+                    )}
                   </div>
                 );
               })()}
-            </div>
 
-            <InlineSteps lang={lang} state={orbState} status={statusSub} steps={liveSteps} busy={busy} compact />
-
-            {messages.some((m) => m.role === 'jarvis') && (
-              <div className="flex items-center justify-between gap-2 px-1 shrink-0">
-                {popupSaved ? (
-                  <>
-                    <span className="text-[11px] font-semibold text-[#B8FF00] truncate">
-                      {tr(lang, 'Saved · next voice continues here', 'Tallennettu · seuraava puhe jatkaa tätä')}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPopupSaved(false);
-                        handleNewChat();
-                      }}
-                      className="h-[24px] px-2.5 rounded-full bg-[#191C24] border border-[#2B3140] hover:border-[#B8FF00] text-[10.5px] font-bold text-[#F1F3F7] cursor-pointer whitespace-nowrap shrink-0"
-                    >
-                      {tr(lang, 'New', 'Uusi')}
-                    </button>
-                  </>
+              <div className="flex items-end gap-1.5 shrink-0">
+                <textarea
+                  rows={1}
+                  value={inputText}
+                  onChange={(e) => setInputText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      submitPrompt(inputText, false);
+                    }
+                  }}
+                  placeholder={tr(lang, 'Message Orbi…', 'Viesti Orbille…')}
+                  className="flex-1 min-w-0 min-h-[34px] max-h-20 resize-none bg-[#181B23] border border-[#262B38] focus:border-[#B8FF00]/75 rounded-[10px] px-3 py-1.5 text-[13px] text-[#F1F3F7] placeholder-[#646C7C] outline-none leading-snug"
+                />
+                <button
+                  type="button"
+                  onClick={() => (orbState === 'listening' ? stopListening() : startListening())}
+                  className={`h-[34px] w-[34px] rounded-[10px] border flex items-center justify-center cursor-pointer shrink-0 ${
+                    orbState === 'listening'
+                      ? 'bg-[#B8FF00] border-[#B8FF00] text-[#0A0B0E]'
+                      : 'bg-[#181B23] border-[#262B38] text-[#B8FF00] hover:border-[#B8FF00]'
+                  }`}
+                >
+                  <Mic className="w-4 h-4" />
+                </button>
+                {busy ? (
+                  <button
+                    type="button"
+                    onClick={handleCancel}
+                    className="h-[34px] w-[34px] rounded-[10px] bg-[#2C1218] border border-[#FF5A6E] text-[#FF5A6E] flex items-center justify-center cursor-pointer shrink-0"
+                  >
+                    <Square className="w-3.5 h-3.5 fill-current" />
+                  </button>
                 ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setPopupSaved(true)}
-                      className="h-[24px] px-2.5 rounded-full bg-[#1D2808] border border-[#B8FF00]/45 hover:border-[#B8FF00] text-[11px] font-bold text-[#B8FF00] cursor-pointer whitespace-nowrap shrink-0"
-                    >
-                      {tr(lang, 'Save chat', 'Tallenna chat')}
-                    </button>
-                    <span className="text-[10.5px] text-[#646C7C] truncate">
-                      {tr(lang, 'Close (×) to discard', 'Sulje (×) hylätäksesi')}
-                    </span>
-                  </>
+                  <button
+                    type="button"
+                    onClick={() => submitPrompt(inputText, false)}
+                    disabled={!inputText.trim()}
+                    className="h-[34px] w-[34px] rounded-[10px] bg-[#B8FF00] hover:bg-[#C9FF3A] disabled:bg-[#181B23] disabled:text-[#646C7C] disabled:border disabled:border-[#262B38] text-[#0A0B0E] flex items-center justify-center cursor-pointer shrink-0"
+                  >
+                    <ArrowUp className="w-4 h-4 stroke-[2.5]" />
+                  </button>
                 )}
               </div>
-            )}
-
-            <div className="flex items-end gap-1.5 shrink-0 pt-0.5">
-              <textarea
-                rows={1}
-                value={inputText}
-                onChange={(e) => setInputText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    submitPrompt(inputText, false);
-                  }
-                }}
-                placeholder={tr(lang, 'Message Orbi…', 'Viesti Orbille…')}
-                className="flex-1 min-w-0 min-h-[36px] max-h-20 resize-none bg-[#191C24] border border-[#2B3140] focus:border-[#B8FF00] rounded-[18px] px-3.5 py-2 text-[13px] text-[#F1F3F7] placeholder-[#646C7C] outline-none leading-snug"
-              />
-              <button
-                type="button"
-                onClick={() => (orbState === 'listening' ? stopListening() : startListening())}
-                className={`h-[36px] w-[36px] rounded-full border flex items-center justify-center cursor-pointer shrink-0 ${
-                  orbState === 'listening'
-                    ? 'bg-[#B8FF00] border-[#B8FF00] text-[#0A0B0E]'
-                    : 'bg-[#191C24] border-[#2B3140] text-[#B8FF00] hover:border-[#B8FF00]'
-                }`}
-              >
-                <Mic className="w-4 h-4" />
-              </button>
-              {busy ? (
-                <button
-                  type="button"
-                  onClick={handleCancel}
-                  className="h-[36px] w-[36px] rounded-full bg-[#2C1218] border border-[#FF5A6E] text-[#FF5A6E] flex items-center justify-center cursor-pointer shrink-0"
-                >
-                  <Square className="w-3.5 h-3.5 fill-current" />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => submitPrompt(inputText, false)}
-                  disabled={!inputText.trim()}
-                  className="h-[36px] w-[36px] rounded-full bg-[#B8FF00] hover:bg-[#C9FF3A] disabled:bg-[#191C24] disabled:text-[#646C7C] disabled:border disabled:border-[#2B3140] text-[#0A0B0E] flex items-center justify-center cursor-pointer shrink-0"
-                >
-                  <ArrowUp className="w-4 h-4 stroke-[2.5]" />
-                </button>
-              )}
             </div>
           </div>
         </div>

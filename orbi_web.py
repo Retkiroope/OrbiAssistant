@@ -451,6 +451,14 @@ class Api:
                 fn = self._window.get("set_popup")
                 if callable(fn):
                     fn(want, user_initiated=True)
+            elif what == "popup_height":
+                fn = self._window.get("set_popup_height")
+                if callable(fn) and value is not None:
+                    fn(target, int(value))
+            elif what == "popup_border":
+                fn = self._window.get("style_popup_frame")
+                if callable(fn) and isinstance(value, str):
+                    fn(target, value)
         except Exception as e:
             log(f"window({what}) failed: {e}")
             return False
@@ -578,7 +586,20 @@ def run() -> None:
         except Exception as e:
             log(f"form_call failed: {e}")
 
-    def _apply_rounded_region(win, radius_px: int = 24) -> None:
+    def _hex_to_colorref(hex_color: str, fallback: int = 0x0040312B) -> int:
+        try:
+            s = hex_color.strip().lstrip("#")
+            if len(s) == 6:
+                r = int(s[0:2], 16)
+                g = int(s[2:4], 16)
+                b = int(s[4:6], 16)
+                return (b << 16) | (g << 8) | r
+        except Exception:
+            pass
+        return fallback
+
+    def _style_popup_frame(win, border_hex: str = "#2B3140") -> None:
+        """Apply crisp hardware-antialiased Windows 11 DWM rounded corners & 1px border (no jagged GDI SetWindowRgn)."""
         if os.name != "nt":
             return
 
@@ -588,33 +609,88 @@ def run() -> None:
             if not hwnd:
                 return
             try:
+                build = getattr(sys.getwindowsversion(), "build", 0)
+            except Exception:
+                build = 0
+            try:
                 dwmapi = ctypes.WinDLL("dwmapi")
-                pref = ctypes.c_int(2)      # DWMWCP_ROUND on Windows 11
-                dwmapi.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(pref), ctypes.sizeof(pref))
+                dark = ctypes.c_int(1)
+                dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(dark), ctypes.sizeof(dark))
+                if build >= 22000:
+                    pref = ctypes.c_int(2)          # DWMWCP_ROUND: native GPU-antialiased rounded corners
+                    dwmapi.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(pref), ctypes.sizeof(pref))
+                    colorref = ctypes.c_uint32(_hex_to_colorref(border_hex))
+                    dwmapi.DwmSetWindowAttribute(hwnd, 34, ctypes.byref(colorref), ctypes.sizeof(colorref))
+            except Exception as e:
+                log(f"popup DWM frame style failed: {e}")
+
+        _ui_call(win, _do, async_call=True)
+
+    def _set_popup_height(win, height_css: int) -> None:
+        """Smoothly rescale popup height (growing upward from bottom edge so the input bar stays anchored)."""
+        if os.name != "nt" or win is None:
+            return
+
+        def _do(form):
+            import ctypes
+            from ctypes import wintypes
+            hwnd = int(form.Handle.ToInt64())
+            if not hwnd:
+                return
+            user32 = ctypes.WinDLL("user32")
+            scale = float(getattr(form, "_scale", 1.0) or 1.0)
+            rc = wintypes.RECT()
+            if not user32.GetWindowRect(hwnd, ctypes.byref(rc)):
+                return
+            cur_w = int(rc.right - rc.left)
+            cur_h = int(rc.bottom - rc.top)
+            if cur_w <= 0:
+                cur_w = int(460 * scale)
+
+            # Active monitor work area (falls back to primary work area)
+            work = wintypes.RECT()
+            got_work = False
+            try:
+                class _MONITORINFO(ctypes.Structure):
+                    _fields_ = [
+                        ("cbSize", wintypes.DWORD),
+                        ("rcMonitor", wintypes.RECT),
+                        ("rcWork", wintypes.RECT),
+                        ("dwFlags", wintypes.DWORD),
+                    ]
+
+                hmon = user32.MonitorFromWindow(hwnd, 2)  # MONITOR_DEFAULTTONEAREST
+                if hmon:
+                    mi = _MONITORINFO()
+                    mi.cbSize = ctypes.sizeof(_MONITORINFO)
+                    if user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+                        work = mi.rcWork
+                        got_work = True
+            except Exception:
+                got_work = False
+            if not got_work:
+                user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(work), 0)
+
+            pad = int(12 * scale)
+            work_h = max(int(200 * scale), int(work.bottom - work.top))
+            min_h = int(94 * scale)
+            max_h = max(min_h, min(int(560 * scale), work_h - pad * 2))
+            new_h = max(min_h, min(max_h, int(round(height_css * scale))))
+            if abs(new_h - cur_h) < max(2, int(2 * scale)):
+                return
+
+            new_y = int(rc.bottom - new_h)
+            if new_y < work.top + pad:
+                new_y = int(work.top + pad)
+            if new_y + new_h > work.bottom - pad:
+                new_y = max(int(work.top + pad), int(work.bottom - pad - new_h))
+
+            # SWP_NOACTIVATE (0x0010) | SWP_NOZORDER (0x0004)
+            user32.SetWindowPos(hwnd, 0, int(rc.left), int(new_y), int(cur_w), int(new_h), 0x0010 | 0x0004)
+            try:
+                form.PerformLayout()
             except Exception:
                 pass
-            try:
-                from ctypes import wintypes
-                scale = float(getattr(form, "_scale", 1.0) or 1.0)
-                gdi32 = ctypes.WinDLL("gdi32")
-                user32 = ctypes.WinDLL("user32")
-                rc = wintypes.RECT()
-                if user32.GetWindowRect(hwnd, ctypes.byref(rc)):
-                    w_px = int(rc.right - rc.left)
-                    h_px = int(rc.bottom - rc.top)
-                else:
-                    w_px = int(form.Width)
-                    h_px = int(form.Height)
-                if w_px <= 0 or h_px <= 0:
-                    return
-                diam = max(4, int(radius_px * scale) * 2)
-                rgn = gdi32.CreateRoundRectRgn(0, 0, w_px + 1, h_px + 1, diam, diam)
-                if rgn:
-                    # SetWindowRgn takes ownership of rgn on success (do not DeleteObject)
-                    if not user32.SetWindowRgn(hwnd, rgn, True):
-                        gdi32.DeleteObject(rgn)
-            except Exception as e:
-                log(f"rounded region failed: {e}")
 
         _ui_call(win, _do, async_call=True)
 
@@ -649,6 +725,8 @@ def run() -> None:
     window_box["native_drag"] = _native_drag
     window_box["set_on_top"] = _set_on_top
     window_box["set_size"] = _set_size
+    window_box["set_popup_height"] = _set_popup_height
+    window_box["style_popup_frame"] = _style_popup_frame
 
     icon_path = os.path.join(HERE, "icon.ico")
     _icon_handles = []
@@ -741,23 +819,22 @@ def run() -> None:
             url_popup = pathlib.Path(DIST).as_uri() + "#orbi-popup"
             pw_win = webview.create_window(
                 "Orbi", url_popup, js_api=Api(engine, window_box, is_popup=True),
-                width=480, height=340, min_size=(380, 220),
-                frameless=True, easy_drag=False, on_top=True, resizable=True, hidden=True, shadow=False,
-                background_color="#0A0B0E", text_select=True,
+                width=460, height=104, min_size=(340, 92),
+                frameless=True, easy_drag=False, on_top=True, resizable=True, hidden=True, shadow=True,
+                background_color="#12141A", text_select=True,
             )
             window_box["popup_w"] = pw_win
 
             def on_popup_loaded():
                 popup_ready.set()
-                _apply_rounded_region(pw_win, 24)
+                _style_popup_frame(pw_win)
 
             def on_popup_shown():
-                _apply_rounded_region(pw_win, 24)
+                _style_popup_frame(pw_win)
 
             def on_popup_resized(_w=None, _h=None):
                 if window_box.get("is_compact"):
                     _ui_call(pw_win, lambda f: f.PerformLayout(), async_call=True)
-                    _apply_rounded_region(pw_win, 24)
 
             def on_popup_moved(_x=None, _y=None):
                 if window_box.get("is_compact"):
@@ -778,7 +855,7 @@ def run() -> None:
             pw_win.events.closing += on_popup_closing
             return pw_win
 
-    # ------------------------------------------------------------ dedicated rounded floating popup window
+    # ------------------------------------------------------------ dedicated crisp floating popup window
     def _set_popup(want: bool, user_initiated: bool = False) -> None:
         if closing.is_set():
             return
@@ -810,8 +887,8 @@ def run() -> None:
                         if not window_box.get("popup_moved"):
                             rect = wintypes.RECT()
                             if user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(rect), 0):
-                                pw_px = int(480 * scale)
-                                ph_px = int(340 * scale)
+                                pw_px = int(460 * scale)
+                                ph_px = int(104 * scale)
                                 tx = rect.left + (rect.right - rect.left - pw_px) // 2
                                 ty = max(rect.top + 16, rect.bottom - ph_px - 24)
                                 user32.SetWindowPos(hwnd, -1, int(tx), int(ty), pw_px, ph_px, 0x0010 | 0x0040)
@@ -828,8 +905,8 @@ def run() -> None:
                         form.Show()
 
                 _ui_call(pw_win, _show_popup, async_call=True)
-                _apply_rounded_region(pw_win, 24)
-                threading.Timer(0.15, lambda: _apply_rounded_region(pw_win, 24)).start()
+                _style_popup_frame(pw_win)
+                emit_queue.put({"type": "popup", "active": True})
 
             if popup_ready.is_set():
                 _open_after_ready()

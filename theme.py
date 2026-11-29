@@ -256,14 +256,14 @@ QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0px; bor
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
 QMenu::item {{ padding: 7px 22px 7px 26px; }}
 QPushButton#modelBtn {{ background: {CARD_HI}; border: 1px solid rgba(184, 255, 0, 0.35); border-radius: 14px;
-                        padding: 0 12px; min-height: 30px; max-height: 30px; font-size: 12px; font-weight: 700; }}
+                        padding: 4px 12px; min-height: 30px; font-size: 12px; font-weight: 700; }}
 QPushButton#modelBtn:hover {{ background: #222631; border-color: {LIME}; }}
 QPushButton#costChip {{ background: {CARD}; border: 1px solid {BORDER_SUBTLE}; border-radius: 14px;
-                        padding: 0 11px; min-height: 30px; max-height: 30px; font-size: 11px; font-weight: 600; color: {MUTED}; }}
+                        padding: 4px 11px; min-height: 30px; font-size: 11px; font-weight: 600; color: {MUTED}; }}
 QPushButton#costChip:hover {{ border-color: {BORDER}; color: {TEXT}; background: {CARD_HI}; }}
 QFrame#topBarGroup {{ background: transparent; border: none; }}
 QFrame#topBarGroup QPushButton {{ background: transparent; border: none; border-radius: 10px;
-                                  padding: 0 8px; min-height: 28px; max-height: 28px;
+                                  padding: 4px 8px; min-height: 28px;
                                   font-size: 11px; font-weight: 600; color: {MUTED}; }}
 QFrame#topBarGroup QPushButton:hover {{ background: {CARD_HI}; color: {TEXT}; }}
 QFrame#topBarGroup QPushButton#talkKey {{ background: {CARD_HI}; border: 1px solid {BORDER};
