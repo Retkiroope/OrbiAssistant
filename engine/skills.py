@@ -594,7 +594,8 @@ def cancel_timers(label: str = "") -> str:
     low = (label or "").strip().lower()
     cancelled = 0
     for e in list(_timers):
-        if not low or low in (e.get("label") or "").lower():
+        raw_lbl = (e.get("label") or "").strip().lower()
+        if not low or low in raw_lbl or (not raw_lbl and low in ("timer", "ajastin")):
             e["timer"].cancel()
             for cp in e.get("checkpoints", ()):
                 cp.cancel()

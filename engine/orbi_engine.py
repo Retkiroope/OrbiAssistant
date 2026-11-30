@@ -481,6 +481,11 @@ class Engine:
         self.queue.clear()
         self._emit_queue()
         self.assistant.stop()
+        if self.recorder is not None and getattr(self.recorder, "recording", False):
+            try:
+                self.recorder.stop()
+            except Exception:
+                pass
         if self.voice is not None:
             self.voice.stop()
         for h in list(self._confirms.values()):
