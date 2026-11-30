@@ -171,6 +171,7 @@ class Engine:
         skills.say = lambda text: self._speak(text)
         skills.confirm = lambda question: bool(self.ask_confirm(question)[0])
         skills.on_timer_event = self._timer_event
+        skills.MEDIA_RESOLUTION = str(self.cfg.get("media_resolution", "default") or "default").strip().lower()
         try:
             import brain_claude_pro
             brain_claude_pro.pick_folder = lambda title: self.pick_folder(title) if self.pick_folder else ""
@@ -668,8 +669,11 @@ class Engine:
     BOOL_SETTINGS = {"review_speech": True, "read_typed_replies": False, "start_minimized": False,
                      "popup_on_background": True, "popup_when_minimized": False,
                      "reopen_last_chat": True, "shell_access": False, "smart_model_suggest": True,
-                     "local_ai_enabled": False, "local_ai_router": True, "remote_autostart": False}
+                     "local_ai_enabled": False, "local_ai_router": True, "remote_autostart": False,
+                     "google_search_grounding": False, "url_context": False}
     PERMISSION_MODES = ("ask_once", "always_ask", "dont_ask", "never")
+    MEDIA_RESOLUTIONS = ("default", "low", "medium", "high")
+    SAFETY_LEVELS = ("default", "only_high", "off")
 
     def get_settings(self) -> dict:
         import edition
@@ -696,6 +700,15 @@ class Engine:
             out["start_with_windows"] = False
         out["project_folders"] = list(self.cfg.get("project_folders") or [])
         out["apps"] = dict(self.cfg.get("apps") or {})
+        out["custom_instructions"] = str(self.cfg.get("custom_instructions") or "")
+        res = str(self.cfg.get("media_resolution", "default") or "default").strip().lower()
+        out["media_resolution"] = res if res in self.MEDIA_RESOLUTIONS else "default"
+        safety = str(self.cfg.get("safety_level", "default") or "default").strip().lower()
+        out["safety_level"] = safety if safety in self.SAFETY_LEVELS else "default"
+        try:
+            out["max_output_tokens"] = max(0, min(65536, int(self.cfg.get("max_output_tokens") or 0)))
+        except (TypeError, ValueError):
+            out["max_output_tokens"] = 0
         try:
             out["notes"] = list(skills._load_memory())
         except Exception:
@@ -720,6 +733,23 @@ class Engine:
             self.cfg["edge_rate"] = f"{max(-50, min(50, int(value))):+d}%"
         elif key == "permission_mode" and value in self.PERMISSION_MODES:
             self.cfg[key] = value
+        elif key == "custom_instructions":
+            self.cfg["custom_instructions"] = str(value or "").strip()[:8000]
+        elif key == "media_resolution":
+            res = str(value or "default").strip().lower()
+            if res in self.MEDIA_RESOLUTIONS:
+                self.cfg["media_resolution"] = res
+                skills.MEDIA_RESOLUTION = res
+        elif key == "safety_level":
+            safety = str(value or "default").strip().lower()
+            if safety in self.SAFETY_LEVELS:
+                self.cfg["safety_level"] = safety
+        elif key == "max_output_tokens":
+            try:
+                tok = int(value or 0)
+            except (TypeError, ValueError):
+                tok = 0
+            self.cfg["max_output_tokens"] = 0 if tok <= 0 else max(512, min(65536, tok))
         elif key == "free_only":
             self.cfg["model_set"] = "free" if value else "all"
             allowed = core.allowed_modes(self.cfg)

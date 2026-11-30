@@ -149,9 +149,18 @@ class OpenRouterBrain(GeminiBrain):
             for round_i in range(MAX_ROUNDS):
                 if round_i > 0 and getattr(self, "on_step", None):
                     self.on_step(lang.t("Thinking…", "Ajattelen…"))
-                data = self._post({"model": self.model,
-                                   "messages": [{"role": "system", "content": system}] + self.contents,
-                                   "tools": tool_declarations()})
+                req_body = {
+                    "model": self.model,
+                    "messages": [{"role": "system", "content": system}] + self.contents,
+                    "tools": tool_declarations(),
+                }
+                try:
+                    cfg_max = int(self.cfg.get("max_output_tokens") or 0)
+                except (TypeError, ValueError):
+                    cfg_max = 0
+                if cfg_max > 0:
+                    req_body["max_tokens"] = min(65536, max(512, cfg_max))
+                data = self._post(req_body)
                 self.last_model = "openrouter:" + (data.get("model") or self.model)
                 choices = data.get("choices") or []
                 if not choices:

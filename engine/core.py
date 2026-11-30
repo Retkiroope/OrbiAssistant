@@ -654,11 +654,14 @@ class Assistant:
                 self.last_answer_by = f"local:{local_ai.selected_model(self.cfg)}"
                 return routed
 
+        import url_context_helper
+        enriched_text = url_context_helper.enrich_with_url_context(text, self.cfg, on_step=self.on_step)
+
         if self.mode == "local":
             if local_ai.is_enabled(self.cfg):
                 try:
                     b = self.brain("local")
-                    reply = b.respond(text, spoken=spoken)
+                    reply = b.respond(enriched_text, spoken=spoken)
                     if getattr(b, "exit_requested", False):
                         return self.EXIT
                     self.last_used_mode = "local"
@@ -683,7 +686,7 @@ class Assistant:
                 continue
             try:
                 b = self.brain(mode)
-                reply = self._respond_with_wait(mode, text, spoken=spoken)
+                reply = self._respond_with_wait(mode, enriched_text, spoken=spoken)
                 if getattr(self, "_api_steps", False) and self.on_step_event:
                     self._api_steps = False
                     self.on_step_event({"type": "done", "name": "", "desc": "Completed", "duration": 0.0})
@@ -705,7 +708,7 @@ class Assistant:
                 problems.append(error_reason(NAMES[mode], e))
         if self._stop_waiting:
             return ""
-        reply = self._try_fallback(text, spoken, problems)
+        reply = self._try_fallback(enriched_text, spoken, problems)
         if reply is not None:
             return reply
         if not BACKUPS[self.mode]:

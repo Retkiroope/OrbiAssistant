@@ -401,7 +401,8 @@ class ClaudeProBrain:
 
         persistent = bool(self.cfg.get("warm_cli", True)) and _supports(self.exe, "--input-format")
         warm_key = (self.model, effort, tuple(str(f) for f in folders), handshake,
-                    edition.shell_on(self.cfg), bool(self.on_text), self.session_id)
+                    edition.shell_on(self.cfg), bool(self.on_text), self.session_id,
+                    str(self.cfg.get("custom_instructions") or "").strip())
         reused = (persistent and self._warm_proc is not None and self._warm_proc.poll() is None
                   and self._warm_key == warm_key)
         if reused:

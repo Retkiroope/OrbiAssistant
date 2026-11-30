@@ -111,6 +111,60 @@ def result_parts(name: str, result) -> list:
     return parts
 
 
+SAFETY_CATEGORIES = (
+    "HARM_CATEGORY_HARASSMENT",
+    "HARM_CATEGORY_HATE_SPEECH",
+    "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+    "HARM_CATEGORY_DANGEROUS_CONTENT",
+)
+MEDIA_RES_MAP = {
+    "low": "MEDIA_RESOLUTION_LOW",
+    "medium": "MEDIA_RESOLUTION_MEDIUM",
+    "high": "MEDIA_RESOLUTION_HIGH",
+}
+
+
+def build_gemini_request_body(cfg: dict | None, system: str, contents: list, minimal: bool = False) -> dict:
+    """Construct Gemini generateContent payload with Run Settings (grounding, URL context, safety, media res, max tokens)."""
+    c = cfg or {}
+    tools = tool_declarations()
+    gen_cfg: dict = {}
+    try:
+        max_tok = int(c.get("max_output_tokens") or 0)
+    except (TypeError, ValueError):
+        max_tok = 0
+    if max_tok > 0:
+        gen_cfg["maxOutputTokens"] = min(65536, max(512, max_tok))
+
+    body: dict = {
+        "systemInstruction": {"parts": [{"text": system}]},
+        "contents": contents,
+        "tools": tools,
+    }
+    if minimal:
+        if gen_cfg:
+            body["generationConfig"] = gen_cfg
+        return body
+
+    if bool(c.get("google_search_grounding", False)):
+        tools = tools + [{"googleSearch": {}}]
+    if bool(c.get("url_context", False)):
+        tools = tools + [{"urlContext": {}}]
+    body["tools"] = tools
+
+    res_enum = MEDIA_RES_MAP.get(str(c.get("media_resolution", "default") or "default").strip().lower())
+    if res_enum:
+        gen_cfg["mediaResolution"] = res_enum
+    if gen_cfg:
+        body["generationConfig"] = gen_cfg
+
+    safety_lvl = str(c.get("safety_level", "default") or "default").strip().lower()
+    threshold = {"only_high": "BLOCK_ONLY_HIGH", "off": "BLOCK_NONE"}.get(safety_lvl)
+    if threshold:
+        body["safetySettings"] = [{"category": cat, "threshold": threshold} for cat in SAFETY_CATEGORIES]
+    return body
+
+
 def _text_of(content: dict) -> str:
     return "\n".join(p["text"].strip() for p in content.get("parts", [])
                      if isinstance(p.get("text"), str) and p["text"].strip() and not p.get("thought"))
@@ -192,16 +246,27 @@ class GeminiBrain:
         from brain_claude_pro import project_folders
         folders = project_folders(self.cfg)
         self.files = file_tools.Files(folders, self.cfg.get("file_tools_skip"))
-        system = build_system(self.cfg, self.model, web_search=False, vision=True) + project_prompt(self.cfg, folders)
+        web_on = bool(self.cfg.get("google_search_grounding", False))
+        system = build_system(self.cfg, self.model, web_search=web_on, vision=True) + project_prompt(self.cfg, folders)
         reply = ""
+        minimal_fallback = False
         try:
             reply = ""
             import steps as step_text
             for round_i in range(MAX_ROUNDS):
                 if round_i > 0 and getattr(self, "on_step", None):
                     self.on_step(lang.t("Thinking…", "Ajattelen…"))
-                data = self._post({"systemInstruction": {"parts": [{"text": system}]},
-                                   "contents": self.contents, "tools": tool_declarations()})
+                req_body = build_gemini_request_body(self.cfg, system, self.contents, minimal=minimal_fallback)
+                try:
+                    data = self._post(req_body)
+                except GeminiError as ge:
+                    # Some free/older Gemini models reject combining functionDeclarations + googleSearch/urlContext
+                    # or BLOCK_NONE / mediaResolution; fall back automatically so the turn still succeeds.
+                    if not minimal_fallback and str(ge).startswith("Gemini 400:"):
+                        minimal_fallback = True
+                        data = self._post(build_gemini_request_body(self.cfg, system, self.contents, minimal=True))
+                    else:
+                        raise
                 self.last_model = data.get("modelVersion") or self.model
                 cands = data.get("candidates") or []
                 if not cands:

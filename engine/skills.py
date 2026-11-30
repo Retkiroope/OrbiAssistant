@@ -426,6 +426,26 @@ def take_screenshot() -> str:
     return t(f"Screenshot saved to {path}.", "Kuvakaappaus tallennettu Kuvat-kansioon.")
 
 
+SCREENSHOT_SPECS = {
+    "low": (768, 72),
+    "medium": (1280, 80),
+    "default": (1568, 85),
+    "high": (2304, 92),
+}
+MEDIA_RESOLUTION = "default"
+
+
+def _screenshot_spec() -> tuple[int, int]:
+    res = str(MEDIA_RESOLUTION or "").strip().lower()
+    if res not in SCREENSHOT_SPECS:
+        try:
+            import core
+            res = str((getattr(core, "_cfg_cache", None) or {}).get("media_resolution", "default")).strip().lower()
+        except Exception:
+            res = "default"
+    return SCREENSHOT_SPECS.get(res, SCREENSHOT_SPECS["default"])
+
+
 def look_at_screen(monitor: str = "all", grid: bool = False) -> list:
     """Screenshot sent to the AI as an image so it can see the screen."""
     import base64
@@ -434,12 +454,13 @@ def look_at_screen(monitor: str = "all", grid: bool = False) -> list:
     from PIL import ImageGrab
     import gui_control
 
+    max_dim, jpeg_quality = _screenshot_spec()
     img = ImageGrab.grab(all_screens=(monitor == "all"))
-    img.thumbnail((1568, 1568))          # big enough to read text, not wasteful
+    img.thumbnail((max_dim, max_dim))    # scaled per Run Settings -> Media resolution
     if grid:
         img = gui_control.draw_coordinate_grid(img)
     buf = io.BytesIO()
-    img.convert("RGB").save(buf, format="JPEG", quality=85)
+    img.convert("RGB").save(buf, format="JPEG", quality=jpeg_quality)
     b = gui_control.screen_bounds()
     note = (
         f"Screenshot of the user's screen (image {img.width}x{img.height}; "

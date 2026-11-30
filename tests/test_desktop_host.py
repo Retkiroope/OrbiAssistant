@@ -666,6 +666,59 @@ class DesktopHostTests(unittest.TestCase):
         finally:
             skills.cancel_timers("")
 
+    def test_run_settings_roundtrip_gemini_payload_and_url_context(self):
+        import brain_gemini
+        import brain_smart
+        import skills
+        import url_context_helper
+
+        cfg = {"brain": "gemini", "gemini_model": "gemini-3.8-flash"}
+        with mock.patch.object(orbi_engine, "save_config", lambda c: None):
+            a = core.Assistant(cfg)
+            eng = orbi_engine.Engine(lambda e: None, cfg=cfg, assistant=a, recorder=False, voice=False)
+            eng.set_setting("custom_instructions", "  Always answer in bullet points.  ")
+            eng.set_setting("google_search_grounding", True)
+            eng.set_setting("url_context", True)
+            eng.set_setting("media_resolution", "high")
+            eng.set_setting("safety_level", "only_high")
+            eng.set_setting("max_output_tokens", 32768)
+            st = eng.get_settings()
+
+        self.assertEqual(st["custom_instructions"], "Always answer in bullet points.")
+        self.assertTrue(st["google_search_grounding"])
+        self.assertTrue(st["url_context"])
+        self.assertEqual(st["media_resolution"], "high")
+        self.assertEqual(st["safety_level"], "only_high")
+        self.assertEqual(st["max_output_tokens"], 32768)
+        self.assertEqual(skills._screenshot_spec(), (2304, 92))
+        skills.MEDIA_RESOLUTION = "default"
+
+        # Custom instructions appear in shared system prompt across brains
+        sys_prompt = brain_smart.build_system(cfg, "ag:gemini-4-carbon-high")
+        self.assertIn("Always answer in bullet points.", sys_prompt)
+
+        # Gemini payload includes grounding, urlContext, mediaResolution, maxOutputTokens, and safetySettings
+        body = brain_gemini.build_gemini_request_body(cfg, sys_prompt, [{"role": "user", "parts": [{"text": "hi"}]}])
+        self.assertEqual(body["generationConfig"]["maxOutputTokens"], 32768)
+        self.assertEqual(body["generationConfig"]["mediaResolution"], "MEDIA_RESOLUTION_HIGH")
+        self.assertTrue(any("googleSearch" in t for t in body["tools"]))
+        self.assertTrue(any("urlContext" in t for t in body["tools"]))
+        self.assertEqual(body["safetySettings"][0]["threshold"], "BLOCK_ONLY_HIGH")
+
+        # Minimal fallback keeps maxOutputTokens while dropping unsupported extra tools / safety / mediaResolution
+        min_body = brain_gemini.build_gemini_request_body(cfg, sys_prompt, [{"role": "user", "parts": [{"text": "hi"}]}], minimal=True)
+        self.assertEqual(min_body["generationConfig"], {"maxOutputTokens": 32768})
+        self.assertEqual(len(min_body["tools"]), 1)
+        self.assertNotIn("safetySettings", min_body)
+
+        # URL context SSRF block & HTML stripping
+        self.assertFalse(url_context_helper.is_public_http_url("http://127.0.0.1:8765/api/state"))
+        self.assertFalse(url_context_helper.is_public_http_url("http://localhost:8080/secret"))
+        with mock.patch.object(url_context_helper, "fetch_url_text", return_value="Hello from example page"):
+            enriched = url_context_helper.enrich_with_url_context("Summarize https://example.com/article.", cfg)
+        self.assertIn("Hello from example page", enriched)
+        self.assertIn("https://example.com/article", enriched)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -289,10 +289,14 @@ def build_system(cfg: dict, model_id: str, web_search: bool = True, vision: bool
                                      ("glm", "Zhipu AI")) if k in low), "its maker")
     if model_id.startswith("openrouter:"):  # OpenRouter's free router picks the model per answer: maker unknown
         maker = "its maker (a free model picked by OpenRouter)"
-    return SYSTEM.format(model=model_label(model_id), maker=maker, web=WEB_YES if web_search else WEB_NO,
+    base = SYSTEM.format(model=model_label(model_id), maker=maker, web=WEB_YES if web_search else WEB_NO,
                          vision=VISION_YES if vision else VISION_NO,
                          language=FINNISH if lang.is_fi(cfg) else ENGLISH,
                          memory=skills.recall())
+    custom = str((cfg or {}).get("custom_instructions") or "").strip()
+    if custom:
+        base += f"\n\nCustom user instructions (always follow these unless the user asks otherwise):\n{custom[:8000]}"
+    return base
 
 
 def tag(text: str, spoken: bool) -> str:
@@ -350,9 +354,14 @@ class SmartBrain:
                 if round_i > 0 and getattr(self, "on_step", None):
                     self.on_step(lang.t("Thinking…", "Ajattelen…"))
                 model = self.cfg.get("claude_model", "claude-opus-5-5")
+                try:
+                    cfg_max = int(self.cfg.get("max_output_tokens") or 0)
+                except (TypeError, ValueError):
+                    cfg_max = 0
+                max_tok = min(32000, max(1024, cfg_max)) if cfg_max > 0 else 16000
                 response = self.client.beta.messages.create(
                     model=model,
-                    max_tokens=16000,
+                    max_tokens=max_tok,
                     system=build_system(self.cfg, model),
                     tools=self.tools,
                     messages=self.messages,
