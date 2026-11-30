@@ -12,7 +12,7 @@ import { DesktopSidePanel, type PanelTab } from './Screens';
 import { Icon } from './icons';
 import { tr } from './lib/lang';
 import { getEngine, isPreview, onEvent } from './bridge';
-import type { AutoFixPair, Engine, EngineInfo, EngineMessage, QuickItem, StepEvent, TimerInfo } from './bridge';
+import type { AutoFixPair, Engine, EngineInfo, EngineMessage, QuickItem, RemoteStatus, StepEvent, TimerInfo } from './bridge';
 import type { ChatMessage, LangCode, OrbState, StepItem } from './types';
 
 let nextId = 1;
@@ -74,6 +74,7 @@ export const App: React.FC = () => {
   const [sideTab, setSideTab] = useState<PanelTab>('settings');
   const [settingsSub, setSettingsSub] = useState<'general' | 'voice' | 'ai' | 'quick'>('general');
   const [sandboxArtifact, setSandboxArtifact] = useState<SandboxArtifact | null>(null);
+  const [remoteStatus, setRemoteStatus] = useState<RemoteStatus | null>(null);
 
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [quick, setQuick] = useState<QuickItem[]>([]);
@@ -239,6 +240,20 @@ export const App: React.FC = () => {
         case 'confirm':
           setConfirm({ id: e.id, question: e.question, folder: e.folder, canAlways: e.canAlways });
           break;
+        case 'confirm_done':
+          setConfirm((prev) => (prev && prev.id === e.id ? null : prev));
+          break;
+        case 'chat_reset':
+          if (Array.isArray(e.messages)) {
+            setMessages(e.messages.map((m) => toChat(m)));
+          } else {
+            setMessages([]);
+          }
+          setSteps([]);
+          break;
+        case 'remote':
+          setRemoteStatus(e.status);
+          break;
         case 'info': {
           const { type: _t, ...rest } = e;
           setInfo(rest);
@@ -313,13 +328,14 @@ export const App: React.FC = () => {
       .then(async (en) => {
         engine.current = en;
         const start = await en.start();
-        const { messages: msgs, timers: tm, quick: q, ...rest } = start;
+        const { messages: msgs, timers: tm, quick: q, remote: rem, ...rest } = start;
         setInfo(rest);
         const mapped = msgs.map((m) => toChat(m));
         setMessages(mapped);
         if (isPopupWindow) setPopupStartIdx(mapped.length);
         setQuick(q ?? []);
         setTimers(stamp(tm ?? []));
+        if (rem) setRemoteStatus(rem);
         setReady(true);
         void en.ui_ready?.();
       })
@@ -1106,6 +1122,36 @@ export const App: React.FC = () => {
 
             <button
               type="button"
+              onClick={() => openPanel('remote')}
+              title={
+                remoteStatus?.running
+                  ? tr(lang, `Phone Remote running · ${remoteStatus.url}`, `Etäohjaus käynnissä · ${remoteStatus.url}`)
+                  : tr(lang, 'Phone Remote Control (Android & Browser)', 'Puhelimen etäohjaus (Android & selain)')
+              }
+              className={`border rounded-[11px] px-2.5 h-[28px] text-[11.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+                sideOpen && sideTab === 'remote'
+                  ? 'bg-[#1D2808] border-[#B8FF00]/55 text-[#B8FF00]'
+                  : remoteStatus?.running
+                    ? 'bg-[#1D2808]/65 border-[#B8FF00]/40 text-[#B8FF00] hover:border-[#B8FF00]'
+                    : 'bg-[#191C24] border-[#2B3140] text-[#969EAE] hover:text-[#F1F3F7] hover:border-[#3D4559]'
+              }`}
+            >
+              <span
+                className={`w-[6px] h-[6px] rounded-full shrink-0 ${
+                  remoteStatus?.running ? 'bg-[#B8FF00] orbi-pulse-dot' : 'bg-[#646C7C]'
+                }`}
+                aria-hidden="true"
+              />
+              <span>{tr(lang, 'Remote', 'Etä')}</span>
+              {remoteStatus?.running && remoteStatus.clientCount > 0 && (
+                <span className="font-mono text-[10px] font-extrabold bg-[#B8FF00] text-[#0A0B0E] rounded-full px-1.5 leading-[15px]">
+                  {remoteStatus.clientCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={() => openPanel('home')}
               className={`border rounded-[11px] px-2.5 h-[28px] text-[11.5px] font-semibold cursor-pointer whitespace-nowrap transition-colors ${
                 sideOpen && sideTab === 'home'
@@ -1412,6 +1458,8 @@ export const App: React.FC = () => {
           tab={sideTab}
           settingsSub={settingsSub}
           sandboxArtifact={sandboxArtifact}
+          remoteStatus={remoteStatus}
+          onRemoteStatusChange={setRemoteStatus}
           engine={engine.current}
           info={info}
           messages={messages}

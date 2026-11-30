@@ -28,8 +28,8 @@ DIST = HERE / "dist"
 
 CODE = ("*.py", "*.pyw")
 SKIP_CODE = {"diag.py",
-             # home devices (IKEA lights, Home window) & beta phone remote stay in the user's own Orbi
-             "tradfri_lights.py", "ui_home.py", "remote_server.py", "remote_server_sse.py"}
+             # home devices (IKEA lights, Home window) stay in the user's own Orbi
+             "tradfri_lights.py", "ui_home.py"}
 # words that must never be in the family zip (user's own paths and data)
 PRIVATE = re.compile(r"timih|OneDrive\\\\Desktop\\\\AHK|HyperX", re.I)
 # keys / secrets that must never be in any zip (Claude key, Google key, other API keys)

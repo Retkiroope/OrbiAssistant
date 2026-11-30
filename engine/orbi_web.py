@@ -380,6 +380,22 @@ class Api:
     def open_url(self, url):
         return self._engine.open_url(url)
 
+    # Phone Remote server (LAN HTTP + SSE for Orbi Android & mobile browsers)
+    def remote_status(self):
+        return self._engine.remote_status()
+
+    def remote_start(self, port=None):
+        return self._engine.remote_start(port)
+
+    def remote_stop(self):
+        return self._engine.remote_stop()
+
+    def remote_new_pin(self):
+        return self._engine.remote_new_pin()
+
+    def remote_disconnect_all(self):
+        return self._engine.remote_disconnect_all()
+
     # the window itself (always on top, rounded floating popup, native drag/resize, minimize)
     def window(self, what, value=None):
         target = self._window.get("popup_w") if self._is_popup else self._window.get("w")

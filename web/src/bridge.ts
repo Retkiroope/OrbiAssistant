@@ -66,6 +66,27 @@ export type Usage = Record<string, any>;
 
 export interface AutoFixPair { heard: string; right: string }
 
+export interface RemoteClient {
+  id: string;
+  device: string;
+  ip: string;
+  connectedAt: number;
+}
+export interface RemoteStatus {
+  running: boolean;
+  url: string;
+  pairUrl: string;
+  ip: string;
+  port: number;
+  pin: string;
+  autostart: boolean;
+  clients: RemoteClient[];
+  clientCount: number;
+  apiVersion: number;
+  host: string;
+  version: string;
+}
+
 export type EngineEvent =
   | { type: 'state'; state: OrbState; status: string }
   | ({ type: 'message' } & EngineMessage)
@@ -73,17 +94,20 @@ export type EngineEvent =
   | { type: 'draft'; text: string; alternatives?: Record<string, string[]>; autoFixes?: AutoFixPair[] }
   | { type: 'submit_draft' }
   | { type: 'confirm'; id: string; question: string; folder: string; canAlways: boolean }
+  | { type: 'confirm_done'; id: string }
+  | { type: 'chat_reset'; reason?: string; id?: string; messages?: EngineMessage[] }
   | ({ type: 'info' } & EngineInfo)
   | { type: 'timer'; kind: string; data: string; timers?: TimerInfo[] }
   | { type: 'queue'; items: string[] }
   | { type: 'usage' }
   | { type: 'local_ai'; status: LocalAiStatus }
+  | { type: 'remote'; status: RemoteStatus }
   | { type: 'popup'; active: boolean }
   | { type: 'ui_action'; action: unknown }
   | { type: 'quit' };
 
 export interface Engine {
-  start(): Promise<EngineInfo & { messages: EngineMessage[]; timers?: TimerInfo[]; quick?: QuickItem[] }>;
+  start(): Promise<EngineInfo & { messages: EngineMessage[]; timers?: TimerInfo[]; quick?: QuickItem[]; remote?: RemoteStatus }>;
   info(): Promise<EngineInfo>;
   send(text: string, spoken?: boolean, ephemeral?: boolean): Promise<boolean>;
   remove_queued?(index: number): Promise<string[]>;
@@ -123,6 +147,11 @@ export interface Engine {
   speak_text?(text: string): Promise<boolean>;
   test_voice?(): Promise<boolean>;
   open_url?(url: string): Promise<boolean>;
+  remote_status?(): Promise<RemoteStatus>;
+  remote_start?(port?: number): Promise<RemoteStatus>;
+  remote_stop?(): Promise<RemoteStatus>;
+  remote_new_pin?(): Promise<RemoteStatus>;
+  remote_disconnect_all?(): Promise<RemoteStatus>;
   ui_ready?(): Promise<boolean>;
   window(
     what:
@@ -235,6 +264,20 @@ function makeFake(): Engine {
   ];
   let timer = 0;
   let fakeTimers: TimerInfo[] = [];
+  const fakeRemote: RemoteStatus = {
+    running: false,
+    url: 'http://192.168.1.50:8765',
+    pairUrl: 'http://192.168.1.50:8765/#pin=482910',
+    ip: '192.168.1.50',
+    port: 8765,
+    pin: '482910',
+    autostart: false,
+    clients: [],
+    clientCount: 0,
+    apiVersion: 2,
+    host: 'ORBI-PC',
+    version: '1.5.0',
+  };
   const emitInfo = () => dispatch({ type: 'info', ...info });
 
   const DEMO_SNAKE = `Here is a playable **Neon Snake** mini-game inside Orbi's isolated sandbox, along with the controls:
@@ -331,6 +374,7 @@ function makeFake(): Engine {
         ...info,
         quick: fakeQuick,
         timers: fakeTimers,
+        remote: { ...fakeRemote, clients: [...fakeRemote.clients] },
         messages: [{ role: 'note', text: 'Preview mode: this is a fake engine. In the Orbi window the real Python engine answers.', ts: nowTs() }],
       };
     },
@@ -436,6 +480,10 @@ function makeFake(): Engine {
         fakeLocalAi.model = value;
         fakeLocalAi.model_ready = fakeLocalAi.installed_models.includes(value);
       }
+      if (key === 'remote_autostart') {
+        fakeRemote.autostart = Boolean(value);
+        dispatch({ type: 'remote', status: { ...fakeRemote, clients: [...fakeRemote.clients] } });
+      }
       return { ...fakeSettings, local_ai: { ...fakeLocalAi } };
     },
     async set_key(mode, value) { fakeSettings.keys[mode] = { name: fakeSettings.keys[mode]?.name ?? mode, has: !!value, masked: value ? 'AIza…xYz1' : '' }; return fakeSettings.keys; },
@@ -493,6 +541,38 @@ function makeFake(): Engine {
     async discard_popup_chat() { return true; },
     async test_voice() { return true; },
     async open_url() { return true; },
+    async remote_status() { return { ...fakeRemote, clients: [...fakeRemote.clients] }; },
+    async remote_start() {
+      fakeRemote.running = true;
+      fakeRemote.clients = [
+        { id: 'and-01', device: 'Orbi Android (Preview)', ip: '192.168.1.42', connectedAt: Math.floor(Date.now() / 1000) },
+      ];
+      fakeRemote.clientCount = fakeRemote.clients.length;
+      dispatch({ type: 'remote', status: { ...fakeRemote, clients: [...fakeRemote.clients] } });
+      return { ...fakeRemote, clients: [...fakeRemote.clients] };
+    },
+    async remote_stop() {
+      fakeRemote.running = false;
+      fakeRemote.clients = [];
+      fakeRemote.clientCount = 0;
+      dispatch({ type: 'remote', status: { ...fakeRemote, clients: [] } });
+      return { ...fakeRemote, clients: [] };
+    },
+    async remote_new_pin() {
+      const next = String(100000 + Math.floor(Math.random() * 900000));
+      fakeRemote.pin = next;
+      fakeRemote.pairUrl = `${fakeRemote.url}/#pin=${next}`;
+      fakeRemote.clients = [];
+      fakeRemote.clientCount = 0;
+      dispatch({ type: 'remote', status: { ...fakeRemote, clients: [] } });
+      return { ...fakeRemote, clients: [] };
+    },
+    async remote_disconnect_all() {
+      fakeRemote.clients = [];
+      fakeRemote.clientCount = 0;
+      dispatch({ type: 'remote', status: { ...fakeRemote, clients: [] } });
+      return { ...fakeRemote, clients: [] };
+    },
     async ui_ready() { return true; },
     async window() { return true; },
   };

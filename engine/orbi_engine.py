@@ -103,11 +103,16 @@ def models_for(mode: str, cfg: dict | None = None) -> list:
 
 class Engine:
     def __init__(self, emit=None, cfg: dict | None = None, assistant=None, recorder=None, voice=None):
-        self.emit = emit or (lambda event: None)
+        self._raw_emit = emit or (lambda event: None)
+        self.emit = self._dispatch_event
         self.cfg = cfg if cfg is not None else core.load_config()
         self.assistant = assistant or Assistant(self.cfg)
         self.log = chats.ChatLog()
         self.state = "idle"
+        self._last_status = ""
+        self._live_steps: list = []
+        self._pending_confirm: dict | None = None
+        self._remote = None
         self.busy = False
         self.cancelled = False
         self.queue: list = []                  # [(text, spoken)] sent while Orbi was busy
@@ -178,6 +183,50 @@ class Engine:
             pass
 
     # ------------------------------------------------------------ small helpers
+    def _dispatch_event(self, event: dict) -> None:
+        ev_type = event.get("type") if isinstance(event, dict) else ""
+        if ev_type == "state":
+            self._last_status = str(event.get("status") or "")
+        elif ev_type == "step":
+            ev = event.get("event") or {}
+            t_ev = ev.get("type")
+            if t_ev == "start":
+                self._live_steps.append({
+                    "desc": str(ev.get("desc") or ev.get("name") or "Working"),
+                    "name": str(ev.get("name") or ""),
+                    "status": "running",
+                    "duration": 0.0,
+                })
+            elif self._live_steps:
+                last = self._live_steps[-1]
+                last["status"] = "error" if t_ev == "error" else "done"
+                if ev.get("duration"):
+                    last["duration"] = float(ev.get("duration") or 0.0)
+        elif ev_type == "message" and event.get("role") == "user":
+            self._live_steps = []
+        elif ev_type == "confirm":
+            self._pending_confirm = {
+                "id": str(event.get("id") or ""),
+                "question": str(event.get("question") or ""),
+            }
+        try:
+            self._raw_emit(event)
+        finally:
+            srv = self._remote
+            if srv is not None and srv.running and ev_type in (
+                "state", "message", "step", "info", "timer", "queue", "confirm", "confirm_done", "chat_reset"
+            ):
+                srv.publish(ev_type, self._sanitize_remote_event(event))
+
+    def _sanitize_remote_event(self, event: dict) -> dict:
+        ev = dict(event)
+        if ev.get("type") == "info":
+            ev.pop("isDev", None)
+        if ev.get("type") == "confirm":
+            ev["canAlways"] = False
+            ev.pop("folder", None)
+        return ev
+
     def _state(self, state: str, status: str = "") -> None:
         self.state = state
         self.emit({"type": "state", "state": state, "status": status})
@@ -252,12 +301,18 @@ class Engine:
             if self.recorder is not None:
                 threading.Thread(target=self._mic_ready, daemon=True).start()
             self.start_keys()
+            if self.cfg.get("remote_autostart", False):
+                try:
+                    self.remote_start()
+                except Exception as e:
+                    print(f"remote autostart: {e}")
         else:
             cur = self._current_msgs()
             msgs = self._format_msgs(cur) if cur else []
         out = self.info()
         out["messages"] = msgs
         out["timers"] = self.timers()
+        out["remote"] = self.remote_status()
         try:
             out["quick"] = self.quick_items()
         except Exception:
@@ -291,7 +346,10 @@ class Engine:
     def open_chat(self, chat_id: str) -> list:
         if self.busy:
             return []
-        return self._open(chat_id)
+        msgs = self._open(chat_id)
+        self._live_steps = []
+        self.emit({"type": "chat_reset", "reason": "open_chat", "id": chat_id, "messages": msgs})
+        return msgs
 
     def delete_chat(self, chat_id: str) -> bool:
         return chats.delete(chat_id)
@@ -299,6 +357,8 @@ class Engine:
     def new_chat(self) -> None:
         self.assistant.new_chat()
         self.log.start()
+        self._live_steps = []
+        self.emit({"type": "chat_reset", "reason": "new_chat", "messages": []})
 
     def _sync_chat_to_brains(self) -> None:
         try:
@@ -573,6 +633,9 @@ class Engine:
         if h:
             h["ok"], h["add_trusted"] = bool(ok), bool(add_trusted)
             h["event"].set()
+        if self._pending_confirm and self._pending_confirm.get("id") == cid:
+            self._pending_confirm = None
+        self.emit({"type": "confirm_done", "id": cid})
 
 
     # ------------------------------------------------------------ timers
@@ -600,7 +663,7 @@ class Engine:
     BOOL_SETTINGS = {"review_speech": True, "read_typed_replies": False, "start_minimized": False,
                      "popup_on_background": True, "popup_when_minimized": False,
                      "reopen_last_chat": True, "shell_access": False, "smart_model_suggest": True,
-                     "local_ai_enabled": False, "local_ai_router": True}
+                     "local_ai_enabled": False, "local_ai_router": True, "remote_autostart": False}
     PERMISSION_MODES = ("ask_once", "always_ask", "dont_ask", "never")
 
     def get_settings(self) -> dict:
@@ -880,6 +943,131 @@ class Engine:
             save_config(self.cfg)
         return {"ok": bool(ok), "text": str(text)}
 
+    # ------------------------------------------------------------ Phone Remote Server (LAN HTTP + SSE)
+    def _remote_snapshot(self) -> dict:
+        inf = self.info()
+        inf.pop("isDev", None)
+        try:
+            q_items = self.quick_items()
+        except Exception:
+            q_items = []
+        return {
+            **inf,
+            "status": self._last_status,
+            "model_label": inf.get("modelLabel", ""),
+            "messages": self._format_msgs(self._current_msgs()),
+            "steps": list(self._live_steps),
+            "timers": self.timers(),
+            "quick": q_items,
+            "queue": [str(item[0]) for item in self.queue],
+            "confirm": dict(self._pending_confirm) if self._pending_confirm else None,
+        }
+
+    def _remote_set_mode(self, mode: str) -> str:
+        allowed = {m["id"] for m in self.info().get("modes", [])}
+        if mode not in allowed:
+            return ""
+        return self.set_mode(mode)
+
+    def _remote_set_model(self, mode: str, model_id: str) -> str:
+        modes = self.info().get("modes", [])
+        target = next((m for m in modes if m["id"] == mode), None)
+        if not target:
+            return ""
+        valid_ids = {mm["id"] for mm in target.get("models", [])}
+        if valid_ids and model_id not in valid_ids:
+            return ""
+        return self.set_model(mode, model_id)
+
+    def _emit_remote_status(self) -> None:
+        self._raw_emit({"type": "remote", "status": self.remote_status()})
+
+    def remote_status(self) -> dict:
+        import remote_server
+        import edition
+        srv = self._remote
+        pin = remote_server.ensure_pin(self.cfg)
+        port = srv.actual_port() if (srv and srv.running) else int(self.cfg.get("remote_port") or remote_server.DEFAULT_PORT)
+        ip = remote_server.local_ip()
+        url = srv.url() if (srv and srv.running) else f"http://{ip}:{port}"
+        pair_url = srv.pair_url() if (srv and srv.running) else f"{url}/#pin={pin}"
+        return {
+            "running": bool(srv and srv.running),
+            "url": url,
+            "pairUrl": pair_url,
+            "ip": ip,
+            "port": port,
+            "pin": pin,
+            "autostart": bool(self.cfg.get("remote_autostart", False)),
+            "clients": srv.clients() if (srv and srv.running) else [],
+            "clientCount": srv.client_count() if (srv and srv.running) else 0,
+            "apiVersion": remote_server.REMOTE_API_VERSION,
+            "host": getattr(srv, "host_name", "") or __import__("socket").gethostname(),
+            "version": str(getattr(edition, "VERSION", "1.5.0")),
+        }
+
+    def remote_start(self, port: int | None = None) -> dict:
+        import remote_server
+        import edition
+        if self._remote is not None and self._remote.running:
+            return self.remote_status()
+        pin = remote_server.ensure_pin(self.cfg)
+        save_config(self.cfg)
+        chosen_port = int(port if port is not None else (self.cfg.get("remote_port") or remote_server.DEFAULT_PORT))
+        self._remote = remote_server.RemoteServer(
+            get_state=self._remote_snapshot,
+            on_send=lambda txt: self.send(txt, spoken=False),
+            on_stop=self.stop,
+            on_new_chat=self.new_chat,
+            pin_fn=lambda: str(self.cfg.get("remote_pin") or pin),
+            port=chosen_port,
+            on_set_mode=self._remote_set_mode,
+            on_set_model=self._remote_set_model,
+            on_set_language=self.set_language,
+            on_set_muted=self.set_muted,
+            on_speak=self.speak_text,
+            on_list_chats=lambda: self.list_chats(30),
+            on_open_chat=self.open_chat,
+            on_delete_chat=self.delete_chat,
+            on_remove_queued=self.remove_queued,
+            on_cancel_timer=self.cancel_timer,
+            on_confirm=lambda cid, ok: self.answer_confirm(cid, ok, add_trusted=False),
+            on_clients_changed=self._emit_remote_status,
+            app_version=str(getattr(edition, "VERSION", "1.5.0")),
+        )
+        self._remote.start()
+        st = self.remote_status()
+        self._emit_remote_status()
+        return st
+
+    def remote_stop(self) -> dict:
+        if self._remote is not None:
+            try:
+                self._remote.stop()
+            except Exception as e:
+                print(f"remote stop: {e}")
+            self._remote = None
+        st = self.remote_status()
+        self._emit_remote_status()
+        return st
+
+    def remote_new_pin(self) -> dict:
+        import remote_server
+        remote_server.new_pin(self.cfg)
+        save_config(self.cfg)
+        if self._remote is not None:
+            self._remote.revoke_all_sessions()
+        st = self.remote_status()
+        self._emit_remote_status()
+        return st
+
+    def remote_disconnect_all(self) -> dict:
+        if self._remote is not None:
+            self._remote.revoke_all_sessions()
+        st = self.remote_status()
+        self._emit_remote_status()
+        return st
+
     # ------------------------------------------------------------ talk key (hold to talk, works in games too)
     def start_keys(self) -> None:
         if self._key_thread is None and (os.name == "nt" or sys.platform == "darwin") and self.recorder is not None:
@@ -888,8 +1076,15 @@ class Engine:
 
     def close(self) -> None:
         """The window is closing: stop everything, and send nothing more to the (closing) page."""
+        self._raw_emit = lambda event: None
         self.emit = lambda event: None
         self._key_stop.set()
+        if self._remote is not None:
+            try:
+                self._remote.stop()
+            except Exception:
+                pass
+            self._remote = None
         for step in (self.stop, lambda: self.voice and self.voice.stop(), self.assistant.shutdown):
             try:
                 step()

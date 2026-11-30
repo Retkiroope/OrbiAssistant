@@ -5,12 +5,13 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Icon } from './icons';
 import { QuickBarBuilder } from './components/QuickBarBuilder';
 import { SandboxSideBody, type SandboxArtifact } from './components/SandboxCanvas';
+import { RemotePanel } from './components/RemotePanel';
 import { tr } from './lib/lang';
 import { onEvent } from './bridge';
-import type { Engine, EngineInfo, ChatSummary, Home, LocalAiStatus, QuickItem, Settings, Usage } from './bridge';
+import type { Engine, EngineInfo, ChatSummary, Home, LocalAiStatus, QuickItem, RemoteStatus, Settings, Usage } from './bridge';
 import type { ChatMessage, LangCode, StepItem } from './types';
 
-export type PanelTab = 'usage' | 'steps' | 'chats' | 'home' | 'settings' | 'sandbox';
+export type PanelTab = 'usage' | 'steps' | 'chats' | 'home' | 'remote' | 'settings' | 'sandbox';
 type SettingsSubTab = 'general' | 'voice' | 'ai' | 'quick';
 
 const C = {
@@ -1618,6 +1619,8 @@ export const DesktopSidePanel: React.FC<{
   tab: PanelTab;
   settingsSub?: SettingsSubTab;
   sandboxArtifact?: SandboxArtifact | null;
+  remoteStatus?: RemoteStatus | null;
+  onRemoteStatusChange?: (st: RemoteStatus) => void;
   engine: Engine;
   info: EngineInfo | null;
   messages: ChatMessage[];
@@ -1639,6 +1642,8 @@ export const DesktopSidePanel: React.FC<{
   tab,
   settingsSub = 'general',
   sandboxArtifact = null,
+  remoteStatus = null,
+  onRemoteStatusChange,
   engine,
   info,
   messages,
@@ -1663,6 +1668,7 @@ export const DesktopSidePanel: React.FC<{
     { id: 'usage', label: tr(lang, 'Usage', 'Käyttö') },
     { id: 'steps', label: tr(lang, 'Steps', 'Vaiheet') },
     { id: 'chats', label: tr(lang, 'Chats', 'Chatit') },
+    { id: 'remote', label: tr(lang, 'Remote', 'Etä') },
     { id: 'home', label: tr(lang, 'Home', 'Koti') },
     { id: 'settings', label: tr(lang, 'Settings', 'Asetukset') },
   ];
@@ -1720,6 +1726,14 @@ export const DesktopSidePanel: React.FC<{
         )}
         {tab === 'steps' && <StepsBody lang={lang} steps={steps} />}
         {tab === 'chats' && <ChatsBody engine={engine} lang={lang} onOpen={onOpenChat} />}
+        {tab === 'remote' && (
+          <RemotePanel
+            engine={engine}
+            lang={lang}
+            initial={remoteStatus}
+            onStatusChange={onRemoteStatusChange}
+          />
+        )}
         {tab === 'home' && <HomeBody engine={engine} lang={lang} />}
         {tab === 'settings' && (
           <SettingsBody
