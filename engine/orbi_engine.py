@@ -113,7 +113,6 @@ class Engine:
         self._live_steps: list = []
         self._pending_confirm: dict | None = None
         self._remote = None
-        self._live_watch = None
         self.busy = False
         self.cancelled = False
         self.queue: list = []                  # [(text, spoken)] sent while Orbi was busy
@@ -1104,33 +1103,6 @@ class Engine:
         self._emit_remote_status()
         return st
 
-    # ------------------------------------------------------------ Live Screen Watch
-    def _get_live_watch(self):
-        if self._live_watch is None:
-            import live_watch
-            self._live_watch = live_watch.LiveScreenWatcher(self.cfg, emit=self.emit)
-        return self._live_watch
-
-    def live_watch_status(self, probe_backends: bool = False) -> dict:
-        try:
-            return self._get_live_watch().status(probe_backends=probe_backends)
-        except Exception as e:
-            return {"running": False, "lastError": str(e)}
-
-    def live_watch_start(self, params: dict | None = None) -> dict:
-        return self._get_live_watch().start(params)
-
-    def live_watch_stop(self) -> dict:
-        if self._live_watch is None:
-            return self.live_watch_status(probe_backends=False)
-        return self._live_watch.stop()
-
-    def live_watch_update(self, params: dict | None = None) -> dict:
-        return self._get_live_watch().update(params)
-
-    def live_watch_test(self, params: dict | None = None) -> dict:
-        return self._get_live_watch().check_once(params)
-
     # ------------------------------------------------------------ talk key (hold to talk, works in games too)
     def start_keys(self) -> None:
         if self._key_thread is None and (os.name == "nt" or sys.platform == "darwin") and self.recorder is not None:
@@ -1142,12 +1114,6 @@ class Engine:
         self._raw_emit = lambda event: None
         self.emit = lambda event: None
         self._key_stop.set()
-        if self._live_watch is not None:
-            try:
-                self._live_watch.stop()
-            except Exception:
-                pass
-            self._live_watch = None
         if self._remote is not None:
             try:
                 self._remote.stop()
