@@ -71,6 +71,8 @@ DESKTOP_SSE_EVENTS = frozenset({
     "remote",
     "ui_action",
     "popup",
+    "live_watch",
+    "live_watch_alert",
     "quit",
 })
 
@@ -343,6 +345,13 @@ class DesktopHostServer:
         except Exception:
             remote_st = {}
 
+        # Live Watch status
+        lw_fn = getattr(eng, "live_watch_status", None)
+        try:
+            live_watch_st = dict(lw_fn(False) or {}) if callable(lw_fn) else {}
+        except Exception:
+            live_watch_st = {}
+
         with self._lock:
             steps = list(self._live_steps) if self._live_steps else list(getattr(eng, "_live_steps", []) or [])
             confirm = dict(self._pending_confirm) if self._pending_confirm else None
@@ -387,6 +396,7 @@ class DesktopHostServer:
             "confirm": confirm,
             "draft": draft,
             "remote": remote_st,
+            "liveWatch": live_watch_st,
         }
         return _json_safe(out)
 
@@ -574,6 +584,14 @@ class DesktopHostServer:
                     if path == "/desktop/home_lights":
                         res = dict(srv.engine.home_lights() or {})
                         self._send_json(200, res)
+                        return
+
+                    if path == "/desktop/live_watch_status":
+                        qs = parse_qs(parsed.query)
+                        probe_raw = (qs.get("probe") or ["1"])[0].strip().lower()
+                        probe = probe_raw not in ("0", "false", "no")
+                        st = dict(srv.engine.live_watch_status(probe) or {})
+                        self._send_json(200, {"ok": True, **st, "watch": st})
                         return
 
                     self._send_json(404, {"error": "not_found"})
@@ -867,6 +885,26 @@ class DesktopHostServer:
                     if path == "/desktop/open_url":
                         ok = bool(srv.engine.open_url(str(body.get("url") or "")))
                         self._send_json(200, {"ok": ok})
+                        return
+
+                    if path == "/desktop/live_watch_start":
+                        st = dict(srv.engine.live_watch_start(body) or {})
+                        self._send_json(200, {"ok": True, **st, "watch": st})
+                        return
+
+                    if path == "/desktop/live_watch_stop":
+                        st = dict(srv.engine.live_watch_stop() or {})
+                        self._send_json(200, {"ok": True, **st, "watch": st})
+                        return
+
+                    if path == "/desktop/live_watch_update":
+                        st = dict(srv.engine.live_watch_update(body) or {})
+                        self._send_json(200, {"ok": True, **st, "watch": st})
+                        return
+
+                    if path == "/desktop/live_watch_test":
+                        st = dict(srv.engine.live_watch_test(body if body else None) or {})
+                        self._send_json(200, {"ok": True, **st, "watch": st})
                         return
 
                     if path == "/desktop/shutdown":
