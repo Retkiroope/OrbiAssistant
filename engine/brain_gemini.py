@@ -21,14 +21,17 @@ import skills
 from brain_smart import IDLE_RESET_SECONDS, build_system, tag
 
 API = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-DEFAULT_MODEL = "gemini-3.8-flash"     # newest + best free-tier model (ai.google.dev/pricing, Nov 2026)
+DEFAULT_MODEL = "gemini-4-hydrogen"     # newest + best free/paid default model (aistudio.google.com/docs/models, Dec 2026)
 # Gemini API models (Google AI Studio key). id, name, description
-# More free-key models the user tested in the phone app (28 Nov); ids from ai.google.dev/gemini-api/docs/models.
-MODELS = [("gemini-3.8-flash", "Gemini 3.8 Flash API", "Google AI Studio API model. Fast, lightweight, free tier (or paid token pricing)."),
+MODELS = [("gemini-4-hydrogen", "Gemini 4 Hydrogen API", "Newest default Gemini 4. Fast, accurate, free tier + paid."),
+          ("gemini-3.8-flash", "Gemini 3.8 Flash API", "Fast Flash model. Free tier (or paid token pricing)."),
+          ("gemini-3.5-flash-lite", "Gemini 3.5 Flash Lite API", "Lightest and fastest, highest free daily limit."),
           ("gemini-3.6-flash", "Gemini 3.6 Flash API", "Previous Flash model. Free tier, its own daily limit."),
           ("gemini-3-flash-preview", "Gemini 3 Flash API", "Gemini 3 Flash (preview). Free tier, its own daily limit."),
-          ("gemini-3.5-flash-lite", "Gemini 3.5 Flash Lite API", "Lightest and fastest, highest free daily limit."),
-          ("gemini-3.1-flash-lite", "Gemini 3.1 Flash Lite API", "Older Flash Lite. Free tier, its own daily limit.")]
+          ("gemini-3.1-flash-lite", "Gemini 3.1 Flash Lite API", "Older Flash Lite. Free tier, its own daily limit."),
+          ("gemini-4-neon", "Gemini 4 Neon API", "Frontier Gemini 4 for complex coding & reasoning (paid tier)."),
+          ("gemini-4-carbon", "Gemini 4 Carbon API", "Strongest flagship Gemini 4 for hardest tasks (paid tier)."),
+          ("gemini-4-argon", "Gemini 4 Argon API", "Efficient Gemini 4 frontier reasoning model (paid tier).")]
 TIMEOUT = 90
 MAX_ROUNDS = 10
 
@@ -190,7 +193,13 @@ class GeminiBrain:
     @property
     def model(self) -> str:
         m = self.cfg.get("gemini_model")
-        return m if m in dict((x[0], 1) for x in MODELS) else DEFAULT_MODEL     # an old saved model -> the default
+        allowed = {x[0] for x in MODELS}
+        try:
+            import model_catalog
+            allowed |= model_catalog.custom_model_ids(self.cfg, "gemini")
+        except Exception:
+            pass
+        return m if m in allowed else DEFAULT_MODEL     # an old saved model -> the default
 
     def reset(self) -> None:
         self.messages, self.contents = [], []

@@ -343,6 +343,13 @@ class DesktopHostServer:
         except Exception:
             remote_st = {}
 
+        # Custom models added by user
+        cm_fn = getattr(eng, "custom_models", None)
+        try:
+            custom_models = dict(cm_fn() or {}) if callable(cm_fn) else {}
+        except Exception:
+            custom_models = {}
+
         with self._lock:
             steps = list(self._live_steps) if self._live_steps else list(getattr(eng, "_live_steps", []) or [])
             confirm = dict(self._pending_confirm) if self._pending_confirm else None
@@ -387,6 +394,7 @@ class DesktopHostServer:
             "confirm": confirm,
             "draft": draft,
             "remote": remote_st,
+            "customModels": custom_models,
         }
         return _json_safe(out)
 
@@ -574,6 +582,12 @@ class DesktopHostServer:
                     if path == "/desktop/home_lights":
                         res = dict(srv.engine.home_lights() or {})
                         self._send_json(200, res)
+                        return
+
+                    if path == "/desktop/custom_models":
+                        cm_fn = getattr(srv.engine, "custom_models", None)
+                        cm = dict(cm_fn() or {}) if callable(cm_fn) else {}
+                        self._send_json(200, {"ok": True, "customModels": cm})
                         return
 
                     self._send_json(404, {"error": "not_found"})
@@ -867,6 +881,34 @@ class DesktopHostServer:
                     if path == "/desktop/open_url":
                         ok = bool(srv.engine.open_url(str(body.get("url") or "")))
                         self._send_json(200, {"ok": ok})
+                        return
+
+                    if path == "/desktop/models_search":
+                        provider = str(body.get("provider") or "gemini").strip()
+                        query = str(body.get("query") or "").strip()
+                        free_only = bool(body.get("freeOnly", False))
+                        refresh = bool(body.get("refresh", False))
+                        res = dict(srv.engine.search_models(provider, query, free_only, refresh) or {})
+                        self._send_json(200, res)
+                        return
+
+                    if path == "/desktop/models_add":
+                        mode = str(body.get("mode") or body.get("provider") or "gemini").strip()
+                        mid = str(body.get("id") or body.get("model") or "").strip()
+                        name = str(body.get("name") or "").strip()
+                        desc = str(body.get("desc") or "").strip()
+                        if not mid:
+                            self._send_json(400, {"ok": False, "error": "model id is required"})
+                            return
+                        cm = dict(srv.engine.add_custom_model(mode, mid, name, desc) or {})
+                        self._send_json(200, {"ok": True, "customModels": cm})
+                        return
+
+                    if path == "/desktop/models_remove":
+                        mode = str(body.get("mode") or body.get("provider") or "gemini").strip()
+                        mid = str(body.get("id") or body.get("model") or "").strip()
+                        cm = dict(srv.engine.remove_custom_model(mode, mid) or {})
+                        self._send_json(200, {"ok": True, "customModels": cm})
                         return
 
                     if path == "/desktop/shutdown":

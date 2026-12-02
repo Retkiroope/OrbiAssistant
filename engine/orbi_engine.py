@@ -82,21 +82,27 @@ def models_for(mode: str, cfg: dict | None = None) -> list:
     try:
         if mode == "local":
             import local_ai
-            return local_ai.available_models_for_menu(cfg)
-        if mode == "claude_pro":
+            base = list(local_ai.available_models_for_menu(cfg))
+        elif mode == "claude_pro":
             from brain_claude_pro import PRO_MODELS
-            return [("default", t("Default", "Oletus"), "")] + [(m, n, "") for m, n in PRO_MODELS]
-        if mode == "claude":
+            base = [("default", t("Default", "Oletus"), "")] + [(m, n, "") for m, n in PRO_MODELS]
+        elif mode == "claude":
             import usage
-            return [(m, n, d) for m, n, d in usage.MODELS]
-        if mode == "antigravity":
+            base = [(m, n, d) for m, n, d in usage.MODELS]
+        elif mode == "antigravity":
             import brain_antigravity
-            return [(m[0], m[1], m[2] if len(m) > 2 else "") for m in brain_antigravity.models_for_plan(cfg)]
-        mod = {"gemini": "brain_gemini", "openrouter": "brain_openrouter",
-               "opencode": "brain_opencode"}.get(mode)
-        if not mod:
-            return []
-        return [(m[0], m[1], m[2] if len(m) > 2 else "") for m in __import__(mod).MODELS]
+            base = [(m[0], m[1], m[2] if len(m) > 2 else "") for m in brain_antigravity.models_for_plan(cfg)]
+        else:
+            mod = {"gemini": "brain_gemini", "openrouter": "brain_openrouter",
+                   "opencode": "brain_opencode"}.get(mode)
+            if not mod:
+                return []
+            base = [(m[0], m[1], m[2] if len(m) > 2 else "") for m in __import__(mod).MODELS]
+        try:
+            import model_catalog
+            return model_catalog.merge_with_custom(mode, base, cfg)
+        except Exception:
+            return base
     except Exception:
         return []
 
@@ -1102,6 +1108,34 @@ class Engine:
         st = self.remote_status()
         self._emit_remote_status()
         return st
+
+    # ------------------------------------------------------------ Live Model Search & Custom Models
+    def search_models(self, provider: str = "gemini", query: str = "", free_only: bool = False, refresh: bool = False) -> dict:
+        import model_catalog
+        return model_catalog.search_models(
+            provider=provider,
+            query=query,
+            free_only=free_only,
+            refresh=refresh,
+            cfg=self.cfg,
+        )
+
+    def custom_models(self) -> dict:
+        import model_catalog
+        res = model_catalog.get_custom_models(self.cfg)
+        return dict(res) if isinstance(res, dict) else {}
+
+    def add_custom_model(self, mode: str, model_id: str, name: str = "", desc: str = "") -> dict:
+        import model_catalog
+        model_catalog.add_custom_model(self.cfg, mode, model_id, name=name, desc=desc, save_fn=save_config)
+        self._info_changed()
+        return self.custom_models()
+
+    def remove_custom_model(self, mode: str, model_id: str) -> dict:
+        import model_catalog
+        model_catalog.remove_custom_model(self.cfg, mode, model_id, save_fn=save_config)
+        self._info_changed()
+        return self.custom_models()
 
     # ------------------------------------------------------------ talk key (hold to talk, works in games too)
     def start_keys(self) -> None:

@@ -40,6 +40,8 @@ DEFAULT_MODEL = "qwen2.5:3b"
 # Recommended small local models (ordered best default first)
 MODELS: list[tuple[str, str, str]] = [
     ("qwen2.5:3b", "Qwen 2.5 3B", "Balanced & smart (~1.9 GB, recommended)"),
+    ("qwen3:4b", "Qwen 3 4B", "Newer smart & fast reasoning (~2.5 GB)"),
+    ("gemma4:e4b", "Gemma 4 E4B", "Newest Google local multimodal model (~3.6 GB)"),
     ("qwen2.5:1.5b", "Qwen 2.5 1.5B", "Fastest & lightest (~1.0 GB, low RAM)"),
     ("qwen2.5:7b", "Qwen 2.5 7B", "Smartest local (~4.7 GB, 8+ GB RAM)"),
     ("llama3.2:3b", "Llama 3.2 3B", "Fast everyday chat & commands (~2.0 GB)"),

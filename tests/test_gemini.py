@@ -130,7 +130,7 @@ class Gemini(unittest.TestCase):
              mock.patch.object(usage, "FILE", _setup.temp_dir() / "usage.json"):
             with self.assertRaises(g.GeminiError) as cm:
                 b._post({})
-            self.assertIn("limited_at", usage.gemini_today()["gemini-3.8-flash"])
+            self.assertIn("limited_at", usage.gemini_today()[g.DEFAULT_MODEL])
         self.assertIn("free limit", core.error_reason("Gemini", cm.exception))
 
     def test_phone_app_models_are_offered(self):

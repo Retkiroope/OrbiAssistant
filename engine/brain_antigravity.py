@@ -61,11 +61,9 @@ MODELS = [
     ("gemini-3.8-flash-medium", "Gemini 3.8 Flash (Antigravity)", "Google's newest Flash. Fast, balanced thinking."),
     ("gemini-3.8-flash-low", "Gemini 3.8 Flash Low (Antigravity)", "Quickest thinking, almost never busy."),
 ]
-# Free Antigravity plan (26 Nov 2026): Gemini 4 Hydrogen (weekly quota) is the free default. Gemini 3.8 Flash
-# leaves the free plan on 30 Nov 2026: then remove it here; until then its fallbacks already go to Hydrogen.
+# Free Antigravity plan (Dec 2026): Gemini 4 Hydrogen is the free default (3.8 Flash left free plan on 30 Nov 2026).
 DEFAULT_MODEL = "gemini-4-hydrogen-medium"
-FREE_MODEL_IDS = ("gemini-4-hydrogen-high", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-low",
-                  "gemini-3.8-flash-high", "gemini-3.8-flash-medium", "gemini-3.8-flash-low")
+FREE_MODEL_IDS = ("gemini-4-hydrogen-high", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-low")
 
 
 def is_paid_plan(cfg: dict | None = None) -> bool:

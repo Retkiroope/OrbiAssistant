@@ -91,7 +91,13 @@ class OpenRouterBrain(GeminiBrain):
     @property
     def model(self) -> str:
         m = self.cfg.get("openrouter_model")
-        return m if m in dict((x[0], 1) for x in MODELS) else DEFAULT_MODEL
+        allowed = {x[0] for x in MODELS}
+        try:
+            import model_catalog
+            allowed |= model_catalog.custom_model_ids(self.cfg, "openrouter")
+        except Exception:
+            pass
+        return m if m in allowed else DEFAULT_MODEL
 
     def _seed(self) -> None:
         """A reopened old chat (plain messages) becomes OpenRouter history once."""

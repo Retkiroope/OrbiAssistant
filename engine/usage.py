@@ -23,13 +23,18 @@ PRICES = {
     "claude-opus-5":     (5.00, 25.00, 0.50, 6.25),
     "claude-sonnet-5":   (2.00, 10.00, 0.20, 2.50),
     "claude-opus-4-8":   (5.00, 25.00, 0.50, 6.25),
-    # Gemini API paid tier, ai.google.dev/pricing (checked 24 Nov 2026): intro price until 31 Dec 2026, doubles 1 Jan 2027
+    # Gemini API paid tier, aistudio.google.com/docs/pricing (Dec 2026)
+    "gemini-4-hydrogen": (1.50, 7.50, 0.075, 1.50),
+    "gemini-4-neon":     (3.00, 15.00, 0.15, 3.00),
+    "gemini-4-carbon":   (4.00, 20.00, 0.20, 4.00),
+    "gemini-4-argon":    (4.00, 20.00, 0.20, 4.00),
     "gemini-3.8-flash":  (0.75, 3.75, 0.075, 0.75),
 }
 WEB_SEARCH_USD = 10.00 / 1000   # per search
 
 MODELS = [  # shown in the usage menu
-    ("claude-opus-5-5", "Opus 5.5 Claude", "Smartest. Best for questions, screen reading, tricky requests."),
+    ("claude-fable-5-2", "Fable 5.2 Claude", "Most capable Claude for hardest coding & research (highest API cost)."),
+    ("claude-opus-5-5", "Opus 5.5 Claude", "Smartest everyday Claude. Great for questions, screen reading, tricky requests."),
     ("claude-sonnet-5-5", "Sonnet 5.5 Claude", "Almost as smart, about half the price."),
     ("claude-haiku-5-5", "Haiku 5.5 Claude", "Fast and very cheap. Great for PC commands and simple chat."),
 ]
@@ -212,8 +217,8 @@ def summary(provider: str | None = None) -> dict:
 
 # ---------------------------------------------------------------- Gemini (free tier)
 # free + current models only; paid and old/weak ones aren't shown (user, 24 Nov). 28 Nov: + the ones the phone app uses
-GEMINI_FREE = ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3-flash-preview", "gemini-3.5-flash-lite",
-               "gemini-3.1-flash-lite")
+GEMINI_FREE = ("gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3-flash-preview",
+               "gemini-3.5-flash-lite", "gemini-3.1-flash-lite")
 
 
 def gemini_day(now=None) -> str:
@@ -267,9 +272,13 @@ def record_gemini(model: str, meta: dict | None = None, limited: bool = False) -
 
 
 def gemini_today() -> dict:
-    """{model: {"requests", "input", "output", "limited_at"?}} for the current Pacific day, every free model."""
+    """{model: {"requests", "input", "output", "limited_at"?}} for the current Pacific day, every free + used model."""
     day = _load().get("gemini", {}).get(gemini_day(), {})
-    return {m: dict({"requests": 0, "input": 0, "output": 0}, **day.get(m, {})) for m in GEMINI_FREE}
+    out = {m: dict({"requests": 0, "input": 0, "output": 0}, **day.get(m, {})) for m in GEMINI_FREE}
+    for m, stats in day.items():
+        if m not in out and isinstance(stats, dict):
+            out[m] = dict({"requests": 0, "input": 0, "output": 0}, **stats)
+    return out
 
 
 def record_antigravity(model: str, u: dict, busy: bool = False) -> None:
